@@ -34,6 +34,27 @@ export interface ConversationWithContact extends Conversation {
   } | null
 }
 
+/**
+ * The contact as the detail panel needs it: with the country, which the
+ * panel shows next to the name.
+ */
+export interface ConversationContactDetail {
+  id: string
+  whatsapp_number: string
+  name: string | null
+  country: string | null
+}
+
+/**
+ * The conversation as the detail panel needs it: the contact AND the person
+ * responsible for it. The assignee is resolved by name because the panel
+ * answers "who is in charge of this chat", not "which uuid is in the row".
+ */
+export interface ConversationDetailRow extends Conversation {
+  contact: ConversationContactDetail | null
+  assigned_agent: { id: string; display_name: string | null } | null
+}
+
 /** La fila que devuelve `reassign_conversation` (ver la migración). */
 export interface ReassignedConversation {
   conversation_id: string
@@ -290,16 +311,16 @@ export async function updateMessageStatusBySid(
 }
 
 export async function getConversationDetail(id: string): Promise<{
-  conversation: ConversationWithContact
+  conversation: ConversationDetailRow
   messages: MessageRow[]
 } | null> {
   const admin = createSupabaseAdminClient()
   const [{ data: conv, error: cErr }, { data: msgs, error: mErr }] = await Promise.all([
     admin
       .from('conversations')
-      .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contacts(id, whatsapp_number, name)')
+      .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contacts(id, whatsapp_number, name, country)')
       .eq('id', id)
-      .maybeSingle<ConversationWithContact>(),
+      .maybeSingle<ConversationDetailRow>(),
     admin
       .from('messages')
       .select('id, conversation_id, direction, body, media_urls, twilio_sid, twilio_status, sent_by_id, created_at')
@@ -309,7 +330,23 @@ export async function getConversationDetail(id: string): Promise<{
   if (cErr) throw cErr
   if (mErr) throw mErr
   if (!conv) return null
-  return { conversation: conv, messages: (msgs ?? []) as unknown as MessageRow[] }
+
+  // The name of the person in charge: one extra round trip, and only when
+  // there IS somebody in charge.
+  let assignedAgent: { id: string; display_name: string | null } | null = null
+  if (conv.assigned_agent_id) {
+    const { data: agent } = await admin
+      .from('profiles')
+      .select('id, display_name')
+      .eq('id', conv.assigned_agent_id)
+      .maybeSingle<{ id: string; display_name: string | null }>()
+    assignedAgent = agent ?? null
+  }
+
+  return {
+    conversation: { ...conv, assigned_agent: assignedAgent },
+    messages: (msgs ?? []) as unknown as MessageRow[],
+  }
 }
 
 /**

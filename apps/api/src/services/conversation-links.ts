@@ -12,6 +12,8 @@ export interface LinkedTicketSummary {
   status: 'open' | 'in_progress' | 'closed'
   assigned_to: string | null
   updated_at: string
+  /** The plain text of the ticket: the panel shows it under the title. */
+  description_plain: string
 }
 
 export interface LinkedConversationSummary {
@@ -38,10 +40,13 @@ export async function listLinkedTickets(
   const admin = createSupabaseAdminClient()
   const { data, error } = await admin
     .from('conversation_tickets')
-    .select('ticket_id, tickets(id, name, status, assigned_to, updated_at)')
+    .select('ticket_id, tickets(id, name, status, assigned_to, updated_at, description_plain)')
     .eq('conversation_id', conversationId)
   if (error) throw error
-  // Supabase returns embedded selects as arrays; flatten to first match.
+  // PostgREST devuelve el recurso embebido como arreglo aunque la relación sea
+  // de uno a uno (`tickets` sale por la FK de `conversation_tickets`). Se toma
+  // el primero: el PK compuesto garantiza que hay a lo sumo un ticket por
+  // par (conversación, ticket).
   const rows = (data ?? []) as Array<{ tickets: LinkedTicketSummary[] | null }>
   const out: LinkedTicketSummary[] = []
   for (const r of rows) {
