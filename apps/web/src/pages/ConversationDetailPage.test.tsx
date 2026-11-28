@@ -161,6 +161,11 @@ function setupGets() {
     if (path === '/api/conversations/conv-2') return Promise.resolve(otherDetail)
     if (path === '/api/conversations/conv-1/tickets') return Promise.resolve({ data: [] })
     if (path === '/api/conversations/conv-2/tickets') return Promise.resolve({ data: [] })
+    // The detail panel reads its two sections from their own routes.
+    if (path === '/api/conversations/conv-1/incidents') return Promise.resolve({ data: [] })
+    if (path === '/api/conversations/conv-2/incidents') return Promise.resolve({ data: [] })
+    if (path === '/api/conversations/conv-1/notes') return Promise.resolve({ data: [] })
+    if (path === '/api/conversations/conv-2/notes') return Promise.resolve({ data: [] })
     if (path === '/api/users/assignable') return Promise.resolve(agents)
     return Promise.reject(new Error(`Unexpected GET ${path}`))
   })
@@ -181,7 +186,7 @@ beforeEach(() => {
 async function renderLoaded() {
   setupGets()
   const view = render(<ConversationDetailPage />)
-  await waitFor(() => expect(screen.getByText('Juan')).toBeTruthy())
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Juan' })).toBeTruthy())
   return view
 }
 
@@ -304,7 +309,7 @@ describe('ConversationDetailPage — borrador aislado por (agente, chat)', () =>
     currentConversationId = 'conv-2'
     view.rerender(<ConversationDetailPage />)
 
-    await waitFor(() => expect(screen.getByText('María')).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'María' })).toBeTruthy())
     expect(draftBox().value).toBe('')
     expect(localStorage.getItem('crm:draft:admin-1:conv-1')).toBe('Secreto de conv-1')
   })
@@ -348,6 +353,39 @@ describe('ConversationDetailPage — borrador aislado por (agente, chat)', () =>
   })
 })
 
+describe('ConversationDetailPage — el panel de detalle', () => {
+  it('se abre desde «Detalle del contacto» y vuelve al chat con el foco', async () => {
+    await renderLoaded()
+
+    const trigger = screen.getByRole('button', { name: /detalle del contacto/i })
+    fireEvent.click(trigger)
+
+    // The panel is open: it offers the way back and takes the focus.
+    const back = await screen.findByRole('button', { name: /volver al chat/i })
+    await waitFor(() => expect(document.activeElement).toBe(back))
+
+    fireEvent.click(back)
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /volver al chat/i })).toBeNull(),
+    )
+    // The focus goes back to the button that opened it.
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+
+  it('el borrador sobrevive a la apertura del panel', async () => {
+    await renderLoaded()
+
+    fireEvent.change(draftBox(), { target: { value: 'Respuesta a medias' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /detalle del contacto/i }))
+    await screen.findByRole('button', { name: /volver al chat/i })
+
+    // The chat is not unmounted: the half-written answer is still there.
+    expect(draftBox().value).toBe('Respuesta a medias')
+  })
+})
+
 describe('ConversationDetailPage — 403 (ya no tienes acceso)', () => {
   it('retira el historial y el borrador de la pantalla', async () => {
     localStorage.setItem('crm:draft:admin-1:conv-1', 'Secreto del agente')
@@ -385,7 +423,7 @@ describe('ConversationDetailPage — 403 (ya no tienes acceso)', () => {
     currentConversationId = 'conv-2'
     view.rerender(<ConversationDetailPage />)
 
-    await waitFor(() => expect(screen.getByText('María')).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'María' })).toBeTruthy())
     expect(screen.queryByText(/ya no tienes acceso a esta conversación/i)).toBeNull()
   })
 })

@@ -1,24 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Link2, Send, Unlink, Hand, UserPlus, Paperclip } from 'lucide-react'
+import { ArrowLeft, Send, Hand, UserPlus, Paperclip, UserRound } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import clsx from 'clsx'
 import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
 import { clearDraft, draftKey, readDraft, writeDraft } from '@/lib/drafts'
+import { ConversationDetailPanel } from '@/components/conversation/ConversationDetailPanel'
 import type {
   ConversationDetail,
   ConversationMessage,
 } from '@/lib/conversations'
-
-interface LinkedTicket {
-  id: string
-  name: string
-  status: 'open' | 'in_progress' | 'closed'
-  assigned_to: string | null
-  updated_at: string
-}
 
 interface AssignableAgent {
   id: string
@@ -27,7 +20,12 @@ interface AssignableAgent {
 }
 
 /**
- * Conversation detail with thread + reply composer + linked-tickets panel.
+ * Conversation detail with thread + reply composer + the detail panel.
+ *
+ * The panel (contact, responsible, incidents, internal notes) lives to the
+ * right of the chat on desktop and opens as an overlay on narrow screens.
+ * The chat is NOT unmounted when the panel opens: that is what keeps the
+ * draft and the reading position.
  *
  * Ownership controls: "Tomar" (unassigned queue), "Pedir apoyo" (W3) and
  * "Reasignar" (W4, admin/supervisor only).
@@ -38,11 +36,25 @@ export default function ConversationDetailPage() {
   const canReply = canWith(profile, 'conversation.assign')
   const canReassign = canWith(profile, 'conversation.reassign')
 
+  /**
+   * The permissions of the panel are the permissions of EACH SECTION, not of
+   * the screen: reading the incidents needs `ticket.read` and opening one
+   * needs `ticket.create`; reading the notes needs `conversation.read` and
+   * writing one needs `conversation.assign`. The server checks them again.
+   */
+  const canReadIncidents = canWith(profile, 'ticket.read')
+  const canCreateIncidents = canWith(profile, 'ticket.create')
+  const canUnlinkIncidents = canWith(profile, 'ticket.assign')
+  const canReadNotes = canWith(profile, 'conversation.read')
+  const canCreateNotes = canWith(profile, 'conversation.assign')
+
   const [detail, setDetail] = useState<ConversationDetail | null>(null)
-  const [linked, setLinked] = useState<LinkedTicket[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
+  /** The panel is an overlay on narrow screens and a column on desktop. */
+  const [panelOpen, setPanelOpen] = useState(false)
+  const panelButtonRef = useRef<HTMLButtonElement>(null)
   /**
    * The draft belongs to ONE (agent, chat) pair. The agent id comes from the
    * resolved profile (the API decides who the agent is, never the browser),
@@ -56,8 +68,6 @@ export default function ConversationDetailPage() {
   const [accessLost, setAccessLost] = useState(false)
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
-  const [linkInput, setLinkInput] = useState('')
-  const [linkError, setLinkError] = useState<string | null>(null)
   const [agents, setAgents] = useState<AssignableAgent[]>([])
   const [ownerChoice, setOwnerChoice] = useState('')
   const [reason, setReason] = useState('')
@@ -67,6 +77,24 @@ export default function ConversationDetailPage() {
   const [selectedMessages, setSelectedMessages] = useState<Set<string>>(new Set())
   const [attachTicket, setAttachTicket] = useState('')
   const [attachError, setAttachError] = useState<string | null>(null)
+
+  /**
+   * The conversation the screen is showing. When the route changes, the
+   * previous conversation leaves the screen BEFORE the new one arrives: the
+   * panel must never show the contact of one client next to the incidents of
+   * another.
+   */
+  const [detailScope, setDetailScope] = useState<string | null>(null)
+  if (detailScope !== id) {
+    setDetailScope(id)
+    setDetail(null)
+    setError(null)
+    setAccessLost(false)
+    setAttachMode(false)
+    setSelectedMessages(new Set())
+    setAttachTicket('')
+    setAttachError(null)
+  }
 
   function toggleMessage(messageId: string) {
     setSelectedMessages((prev) => {
@@ -104,7 +132,6 @@ export default function ConversationDetailPage() {
   function withdrawAccess() {
     setAccessLost(true)
     setDetail(null)
-    setLinked([])
     setDraft('')
     if (agentId) clearDraft(agentId, id)
   }
@@ -130,12 +157,8 @@ export default function ConversationDetailPage() {
     setLoading(true)
     setError(null)
     try {
-      const [d, lt] = await Promise.all([
-        api.get<{ data: ConversationDetail }>(`/api/conversations/${id}`),
-        api.get<{ data: LinkedTicket[] }>(`/api/conversations/${id}/tickets`),
-      ])
+      const d = await api.get<{ data: ConversationDetail }>(`/api/conversations/${id}`)
       setDetail(d.data)
-      setLinked(lt.data)
       // The chat is readable: the withdrawal notice of a previous chat (or a
       // previous attempt) does not follow the operator to this one.
       setAccessLost(false)
@@ -273,40 +296,6 @@ export default function ConversationDetailPage() {
     }
   }
 
-  async function linkTicket() {
-    const tid = linkInput.trim()
-    if (!tid) return
-    setBusy(true)
-    setLinkError(null)
-    try {
-      await api.post(`/api/conversations/${id}/tickets`, { ticket_id: tid })
-      setLinkInput('')
-      const lt = await api.get<{ data: LinkedTicket[] }>(`/api/conversations/${id}/tickets`)
-      setLinked(lt.data)
-    } catch (err) {
-      setLinkError((err as ApiError).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function unlink(ticketId: string) {
-    if (!confirm('¿Quitar este ticket de la conversación?')) return
-    setBusy(true)
-    setLinkError(null)
-    try {
-      await api.del(`/api/conversations/${id}/tickets/${ticketId}`)
-      setLinked((prev) => prev.filter((t) => t.id !== ticketId))
-    } catch (err) {
-      setLinkError((err as ApiError).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  if (loading) {
-    return <div className="card p-6 text-sm text-slate-500">Cargando…</div>
-  }
   if (accessLost) {
     return (
       <div
@@ -328,255 +317,233 @@ export default function ConversationDetailPage() {
       </div>
     )
   }
-  if (!detail) return null
 
-  const { conversation, messages } = detail
-  const isUnassigned = conversation.assigned_agent_id === null
+  const conversation = detail?.conversation ?? null
+  const messages = detail?.messages ?? []
+  const isUnassigned = conversation?.assigned_agent_id === null
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Link to="/inbox" className="btn-ghost p-2" aria-label="Volver">
-          <ArrowLeft size={16} />
-        </Link>
-        <h1 className="text-2xl font-semibold text-slate-900">
-          {conversation.contact?.name ?? conversation.contact?.whatsapp_number ?? 'Conversación'}
-        </h1>
-        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-          {conversation.status}
-        </span>
-      </div>
-
-      <section className="card flex flex-wrap items-center gap-3 p-3">
-        <span className="text-sm text-slate-500">
-          {isUnassigned ? (
-            <span className="font-medium text-amber-700">Sin dueño</span>
-          ) : (
-            'Responsable'
-          )}
-        </span>
-
-        {canWith(profile, 'ticket.reply') && (
-          <button
-            type="button"
-            onClick={() => setAttachMode((v) => !v)}
-            disabled={messages.length === 0}
-            className="btn-ghost text-sm"
-          >
-            <Paperclip size={14} />
-            {attachMode ? 'Terminar' : 'Adjuntar al ticket'}
-          </button>
-        )}
-
-        {isUnassigned && (
-          <button type="button" onClick={take} disabled={busy} className="btn-primary text-sm">
-            <Hand size={14} />
-            Tomar
-          </button>
-        )}
-
-        {canReassign && agents.length > 0 && (
+    <div className="flex gap-6">
+      <div className="min-w-0 flex-1 space-y-4">
+        {loading || !conversation ? (
+          <div className="card p-6 text-sm text-slate-500">Cargando…</div>
+        ) : (
           <>
-            <select
-              value={ownerChoice}
-              onChange={(e) => setOwnerChoice(e.target.value)}
-              disabled={busy}
-              className="input text-sm"
-              aria-label="Reasignar conversación"
-            >
-              <option value="">Reasignar a…</option>
-              <option value="__unassign__">— Devolver a la cola —</option>
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.display_name ?? a.id.slice(0, 8)} ({a.role})
-                </option>
-              ))}
-            </select>
-            <input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Motivo de la transferencia"
-              className="input text-sm"
-              aria-label="Motivo de la transferencia"
-            />
+          <div className="flex items-center gap-2">
+            <Link to="/inbox" className="btn-ghost p-2" aria-label="Volver">
+              <ArrowLeft size={16} />
+            </Link>
+            <h1 className="text-2xl font-semibold text-slate-900">
+              {conversation.contact?.name ?? conversation.contact?.whatsapp_number ?? 'Conversación'}
+            </h1>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+              {conversation.status}
+            </span>
+            {/* On narrow screens the panel is opened from here. */}
             <button
               type="button"
-              onClick={() => {
-                if (ownerChoice === '__unassign__') void reassign(null)
-                else if (ownerChoice) void reassign(ownerChoice)
-              }}
-              disabled={busy || !ownerChoice}
-              className="btn-primary text-sm"
+              ref={panelButtonRef}
+              onClick={() => setPanelOpen(true)}
+              className="btn-ghost ml-auto text-sm lg:hidden"
             >
-              Transferir
+              <UserRound size={14} />
+              Detalle del contacto
             </button>
+          </div>
 
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) void askForHelp(e.target.value)
-              }}
-              disabled={busy}
-              className="input text-sm"
-              aria-label="Pedir apoyo"
-            >
-              <option value="">Pedir apoyo a…</option>
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.display_name ?? a.id.slice(0, 8)} ({a.role})
-                </option>
-              ))}
-            </select>
-          </>
-        )}
+          <section className="card flex flex-wrap items-center gap-3 p-3">
+            <span className="text-sm text-slate-500">
+              {isUnassigned ? (
+                <span className="font-medium text-amber-700">Sin dueño</span>
+              ) : (
+                'Responsable'
+              )}
+            </span>
 
-        {!canReassign && !isUnassigned && (
-          <span className="inline-flex items-center gap-1 text-sm text-slate-400">
-            <UserPlus size={14} />
-            Pide a un supervisor que te lo reasigne
-          </span>
-        )}
-      </section>
+            {canWith(profile, 'ticket.reply') && (
+              <button
+                type="button"
+                onClick={() => setAttachMode((v) => !v)}
+                disabled={messages.length === 0}
+                className="btn-ghost text-sm"
+              >
+                <Paperclip size={14} />
+                {attachMode ? 'Terminar' : 'Adjuntar al ticket'}
+              </button>
+            )}
 
-      <section className="card p-4">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          Tickets vinculados
-        </h2>
-        {linked.length === 0 ? (
-          <p className="text-sm text-slate-500">Sin tickets vinculados.</p>
-        ) : (
-          <ul className="mb-3 space-y-2">
-            {linked.map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-2 rounded border border-slate-200 px-3 py-2">
-                <Link
-                  to={`/tickets/${t.id}`}
-                  className="flex flex-1 items-center gap-2 hover:text-indigo-700"
+            {isUnassigned && (
+              <button type="button" onClick={take} disabled={busy} className="btn-primary text-sm">
+                <Hand size={14} />
+                Tomar
+              </button>
+            )}
+
+            {canReassign && agents.length > 0 && (
+              <>
+                <select
+                  value={ownerChoice}
+                  onChange={(e) => setOwnerChoice(e.target.value)}
+                  disabled={busy}
+                  className="input text-sm"
+                  aria-label="Reasignar conversación"
                 >
-                  <Link2 size={14} className="text-slate-400" />
-                  <span className="truncate font-medium text-slate-900">{t.name}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                    {t.status}
-                  </span>
-                </Link>
+                  <option value="">Reasignar a…</option>
+                  <option value="__unassign__">— Devolver a la cola —</option>
+                  {agents.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.display_name ?? a.id.slice(0, 8)} ({a.role})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Motivo de la transferencia"
+                  className="input text-sm"
+                  aria-label="Motivo de la transferencia"
+                />
                 <button
                   type="button"
-                  onClick={() => unlink(t.id)}
-                  disabled={busy}
-                  className="btn-ghost p-1"
-                  aria-label="Quitar vínculo"
-                  title="Quitar vínculo"
+                  onClick={() => {
+                    if (ownerChoice === '__unassign__') void reassign(null)
+                    else if (ownerChoice) void reassign(ownerChoice)
+                  }}
+                  disabled={busy || !ownerChoice}
+                  className="btn-primary text-sm"
                 >
-                  <Unlink size={14} />
+                  Transferir
                 </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            value={linkInput}
-            onChange={(e) => setLinkInput(e.target.value)}
-            placeholder="UUID del ticket"
-            className="input flex-1 font-mono text-xs"
-          />
-          <button
-            type="button"
-            onClick={linkTicket}
-            disabled={busy || !linkInput.trim()}
-            className="btn-primary text-sm"
-          >
-            <Link2 size={14} />
-            Vincular
-          </button>
-        </div>
-        {linkError && (
-          <p className="mt-2 text-sm text-red-700">{linkError}</p>
-        )}
-      </section>
 
-      <section className="card p-4">
-        {attachMode && (
-          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-brand-200 bg-brand-50 p-2">
-            <span className="text-xs font-medium text-brand-800">
-              {selectedMessages.size} seleccionado
-              {selectedMessages.size === 1 ? '' : 's'}
-            </span>
-            <input
-              value={attachTicket}
-              onChange={(e) => setAttachTicket(e.target.value)}
-              placeholder="UUID del ticket"
-              className="input flex-1 font-mono text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => void attachSelected()}
-              disabled={busy || !attachTicket || selectedMessages.size === 0}
-              className="btn-primary text-xs"
-            >
-              Adjuntar
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAttachMode(false)
-                setSelectedMessages(new Set())
-                setAttachTicket('')
-              }}
-              className="btn-ghost text-xs"
-            >
-              Cancelar
-            </button>
-          </div>
-        )}
-        {attachError && <p className="mb-2 text-xs text-red-700">{attachError}</p>}
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) void askForHelp(e.target.value)
+                  }}
+                  disabled={busy}
+                  className="input text-sm"
+                  aria-label="Pedir apoyo"
+                >
+                  <option value="">Pedir apoyo a…</option>
+                  {agents.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.display_name ?? a.id.slice(0, 8)} ({a.role})
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
 
-        <ol className="space-y-3">
-          {messages.length === 0 ? (
-            <li className="text-sm text-slate-500">Aún no hay mensajes.</li>
-          ) : (
-            messages.map((m) => (
-              <Bubble
-                key={m.id}
-                message={m}
-                attachMode={attachMode}
-                selected={selectedMessages.has(m.id)}
-                onToggle={() => toggleMessage(m.id)}
+            {!canReassign && !isUnassigned && (
+              <span className="inline-flex items-center gap-1 text-sm text-slate-400">
+                <UserPlus size={14} />
+                Pide a un supervisor que te lo reasigne
+              </span>
+            )}
+          </section>
+
+          <section className="card p-4">
+            {attachMode && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-brand-200 bg-brand-50 p-2">
+                <span className="text-xs font-medium text-brand-800">
+                  {selectedMessages.size} seleccionado
+                  {selectedMessages.size === 1 ? '' : 's'}
+                </span>
+                <input
+                  value={attachTicket}
+                  onChange={(e) => setAttachTicket(e.target.value)}
+                  placeholder="UUID del ticket"
+                  className="input flex-1 font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => void attachSelected()}
+                  disabled={busy || !attachTicket || selectedMessages.size === 0}
+                  className="btn-primary text-xs"
+                >
+                  Adjuntar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachMode(false)
+                    setSelectedMessages(new Set())
+                    setAttachTicket('')
+                  }}
+                  className="btn-ghost text-xs"
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
+            {attachError && <p className="mb-2 text-xs text-red-700">{attachError}</p>}
+
+            <ol className="space-y-3">
+              {messages.length === 0 ? (
+                <li className="text-sm text-slate-500">Aún no hay mensajes.</li>
+              ) : (
+                messages.map((m) => (
+                  <Bubble
+                    key={m.id}
+                    message={m}
+                    attachMode={attachMode}
+                    selected={selectedMessages.has(m.id)}
+                    onToggle={() => toggleMessage(m.id)}
+                  />
+                ))
+              )}
+            </ol>
+          </section>
+
+          {canReply && (
+            <section className="card p-4">
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
+                Responder
+              </h2>
+              <textarea
+                value={draft}
+                onChange={(e) => updateDraft(e.target.value)}
+                rows={3}
+                placeholder="Escribe tu respuesta…"
+                className="input"
               />
-            ))
+              {sendError && (
+                <p className="mt-2 text-sm text-red-700" aria-live="polite">
+                  {sendError}
+                </p>
+              )}
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={send}
+                  disabled={busy || !draft.trim()}
+                  className="btn-primary text-sm"
+                >
+                  <Send size={14} />
+                  Enviar
+                </button>
+              </div>
+            </section>
           )}
-        </ol>
-      </section>
+        </>
+        )}
+      </div>
 
-      {canReply && (
-        <section className="card p-4">
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
-            Responder
-          </h2>
-          <textarea
-            value={draft}
-            onChange={(e) => updateDraft(e.target.value)}
-            rows={3}
-            placeholder="Escribe tu respuesta…"
-            className="input"
-          />
-          {sendError && (
-            <p className="mt-2 text-sm text-red-700" aria-live="polite">
-              {sendError}
-            </p>
-          )}
-          <div className="mt-2 flex justify-end">
-            <button
-              type="button"
-              onClick={send}
-              disabled={busy || !draft.trim()}
-              className="btn-primary text-sm"
-            >
-              <Send size={14} />
-              Enviar
-            </button>
-          </div>
-        </section>
-      )}
+      <ConversationDetailPanel
+        conversation={conversation}
+        conversationId={id}
+        canReadIncidents={canReadIncidents}
+        canCreateIncidents={canCreateIncidents}
+        canUnlinkIncidents={canUnlinkIncidents}
+        canReadNotes={canReadNotes}
+        canCreateNotes={canCreateNotes}
+        open={panelOpen}
+        onClose={() => {
+          setPanelOpen(false)
+          // The focus goes back to the button that opened the panel.
+          panelButtonRef.current?.focus()
+        }}
+      />
     </div>
   )
 }

@@ -51,7 +51,14 @@ export type Permission =
 /** Kept as an alias so existing call sites keep compiling. */
 export type Action = Permission
 
-/** Shipped roles, with the keyring the migration seeds for each. */
+/**
+ * Shipped roles, with the keyring the migration seeds for each.
+ *
+ * `ticket.read` is here because the database grants it to the three shipped
+ * roles (migration 20251020030002): the panel needs it to show the
+ * incidents of a chat. The server is the source of truth; this copy only
+ * avoids a flash of hidden content while /api/me is still on its way.
+ */
 const SHIPPED_KEYRINGS: Record<Role, ReadonlySet<Permission>> = {
   admin: new Set<Permission>([
     'admin.createUser',
@@ -70,6 +77,7 @@ const SHIPPED_KEYRINGS: Record<Role, ReadonlySet<Permission>> = {
     'theme.delete',
     'flow.create',
     'flow.delete',
+    'ticket.read',
     'ticket.create',
     'ticket.assign',
     'ticket.close',
@@ -89,6 +97,7 @@ const SHIPPED_KEYRINGS: Record<Role, ReadonlySet<Permission>> = {
     'subcategory.create',
     'theme.create',
     'flow.create',
+    'ticket.read',
     'ticket.create',
     'ticket.assign',
     'ticket.close',
@@ -100,6 +109,7 @@ const SHIPPED_KEYRINGS: Record<Role, ReadonlySet<Permission>> = {
     'conversation.reassign',
   ]),
   soporte: new Set<Permission>([
+    'ticket.read',
     'ticket.create',
     'ticket.reply',
     'conversation.read',
