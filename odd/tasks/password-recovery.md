@@ -102,3 +102,20 @@ El servidor solo intenta mandar el correo **si la cuenta existe**, así que un e
 En el mismo lote se corrigió el **advisory** del primer clic de ratón tragado: el mensaje del error ahora vive siempre en la página y reserva su alto (`min-h-5`), así que al aparecer no mueve el layout y el `mouseup` sigue cayendo en el botón. Y se alineó la página con la guía: una sola región viva (`aria-live="polite"`) anuncia el error que aparece, medio segundo después para no hablar encima del campo que recibe el foco.
 
 **Pruebas nuevas:** la respuesta uniforme aunque el envío falle, el mensaje del error siempre en la página, el anuncio en la región viva, y la higiene de la contraseña (nunca se escribe en el almacenamiento del navegador).
+
+### L7 — Recheck del lote de corrección (2026-11-28)
+
+Mismo verificador, recheck acotado al blocker y al advisory (no es una revisión nueva):
+
+| Punto | Resultado | Evidencia |
+|---|---|---|
+| Blocker S5 (oráculo de enumeración) | **CERRADO** | Existente, inexistente y excepción (fetch abortado): texto renderizado **idéntico**, **0** `[role="alert"]`, el error real solo en `console.warn` (`[auth] no se pudo pedir el enlace…`) |
+| Advisory (primer clic tragado) | **CERRADO** | Un solo clic con el campo enfocado e inválido → `SUBMIT` en el **primer** clic, foco de vuelta en `#reset-email`, 0 llamadas a `/auth/v1/recover` |
+| Nada roto | OK | web 102/102, typecheck limpio, flujo real completo y login con la clave nueva (HTTP 200) |
+| Región `aria-live="polite"` | OK | Tras el blur anuncia «Correo: …» a los ~500 ms; al corregir el correo queda vacía |
+
+Observación (no blocker, fuera del criterio): el botón todavía se desplaza ~20 px cuando el error ocupa dos líneas — el desplazamiento es menor que el alto del botón y el clic no se pierde, pero el layout no queda inmóvil en sentido estricto.
+
+### L8 — Pronóstico de entrega
+
+La rama `feature/password-recovery` suma **914 líneas** (913 agregadas + 1 borrada) sobre `31f50bc`, por encima del presupuesto de ~400. Estrategia `ask-on-risk`: la cadena se decide cuando el usuario pida el PR. El árbol ya está encadenado — `feature/conversation-detail-panel` → `main`, y `feature/password-recovery` → `feature/conversation-detail-panel` — que es la estrategia `feature-branch-chain`.
