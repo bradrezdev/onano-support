@@ -141,3 +141,10 @@ pnpm --filter @crm/web test             # 87 casos en verde
 pnpm --filter @crm/web lint             # 24 warnings (la línea base), 0 errores
 pnpm build                              # api + web
 ```
+
+### L7 — Evaluación nativa (RDD)
+
+`gentle-ai review assess --cwd <repo> --agent opencode --base-ref 6938ced --committed-only --json` → **medium**, `review_due: false` (`under_budget`). No se abrió revisión nativa: la evaluación nativa es la que decide, y esta candidata no está aún en la ventana de revisión. El slice sigue pendiente hasta que un commit posterior alcance el presupuesto.
+
+Riesgo de la unidad (por línea): **3** — se agregan rutas nuevas y se corrige la clave del embed del cliente (`contacts` → `contact`, que es lo que el contrato ya declaraba). La verificación fue la del propio cambio: 464 casos de la API, 87 del web, 4 controles contra la base real y el prototipo en el navegador.
+
