@@ -1,0 +1,84 @@
+# Recuperación de contraseña — Feature Document
+
+**Objective**: Página de recuperación de contraseña enlazada desde el login, construida con la guía `modern-web-guidance`, con los dos momentos del flujo (pedir el enlace y cambiar la contraseña) en una sola ruta.
+**Branch**: `feature/password-recovery` (desde `feature/conversation-detail-panel` en `31f50bc`)
+**Delivery strategy**: `ask-on-risk` — el cambio va en una unidad de trabajo; la estrategia de PR en cadena se decide cuando el usuario pida el PR.
+**Test runner**: `pnpm --filter @crm/web typecheck` + `pnpm --filter @crm/web test` + `pnpm lint` + `pnpm build`; stack local de Supabase para la prueba de punta a punta.
+
+---
+
+## Specs
+
+> Numeradas desde la petición del usuario. Las comillas son textuales.
+
+- **S1** "crear una página de restauración de contraseña" — la página vive en `/recuperar-clave` (`apps/web/src/pages/PasswordResetPage.tsx`).
+- **S2** "enlazada desde la página de login" — el login ofrece «¿Olvidaste tu contraseña?» con `<Link to="/recuperar-clave">`.
+- **S3** "usar la skill `modern-web-guidance`" — la página sigue las guías `forms`, `autofill-sign-in-form` y `validate-input-after-interaction` de esa skill.
+- **S4** El correo de recuperación lo manda **Supabase**, no la aplicación (invariante del proyecto, ya escrita en `AGENTS.md`): la página llama `resetPasswordForEmail` y `updateUser` con el cliente del navegador y la API no participa.
+- **S5** "La respuesta es la misma exista o no la cuenta" (invariante del proyecto): la pantalla de confirmación no dice si el correo existe.
+- **S6** La validación del campo se muestra **cuando el operador ya interactuó con el campo** (o al intentar enviar), nunca mientras escribe; el foco va al campo que falla.
+
+> **Derivado de la guía, no del usuario** (supuestos explícitos): la página valida en el cliente con `noValidate` (el mensaje del navegador no es legible con lector de pantalla y no mueve el foco); el campo de correo lleva `autocomplete="username"` y el de la contraseña `autocomplete="new-password"`, como manda `autofill-sign-in-form`.
+
+---
+
+## Tasks
+
+> Ruta: `inline` = lo escribe el padre (ODD por defecto); `delegated` solo con una razón nombrada del Writer trigger (aquí no aplica: una sola unidad de comportamiento).
+
+### T1 — Página de recuperación + enlace desde el login (S1, S2, S3, S4, S5, S6)
+**Status**: done — commit `5467e31`
+**Route**: inline
+**Spec**: S1, S2, S3, S4, S5, S6
+**Risk**: 2 (toca el acceso a la sesión: el enlace de recuperación establece una sesión y la página cambia la contraseña de esa sesión)
+**Notes**: `PasswordResetPage.tsx` con tres momentos visibles (`request`, `sent`, `new-password`) y una confirmación (`done`). La ruta se registra en `router.tsx`. Las pruebas (`PasswordResetPage.test.tsx`, 12 casos) fijan el contrato: el enlace se pide con el correo, la validación solo después de interactuar, la respuesta uniforme, el error de envío sin confirmación falsa, la sesión de recuperación ausente no cambia nada, la clave corta se rechaza en el campo, y el login enlaza a la página.
+
+### T2 — Documentación (S4, S5)
+**Status**: done — commit `5467e31`
+**Route**: inline
+**Spec**: S4, S5
+**Risk**: none (solo documentación)
+**Notes**: sección de recuperación en `README.md` (incluye el comando `admin/generate_link` para probar el flujo sin SMTP), dos invariantes en `AGENTS.md` y los requisitos RC1-RC3 en `PRODUCT_SPEC.md`.
+
+---
+
+## Log
+
+### L1 — Petición del usuario (2026-11-28)
+> "usar la skill `modern-web-guidance` para crear una página de restauración de contraseña enlazada desde la página de login"
+
+### L2 — El stack local no tiene SMTP (2026-11-28)
+
+La llamada `POST /auth/v1/recover` responde `500 unexpected_failure` con `Error sending recovery email`: el stack local no tiene Mailpit ni SMTP configurado. La página NO inventa una confirmación — muestra el error real («No se pudo enviar el correo. Intenta más tarde.») y deja claro en el README que **sin SMTP el enlace no sale**.
+
+Para ejercitar el flujo completo se usa `POST /auth/v1/admin/generate_link` con `type=recovery`, que devuelve un `action_link` sin enviar correo. Ese enlace devuelve los tokens en el hash (`#access_token=…&type=recovery`), que es exactamente lo que la página espera.
+
+### L3 — Verificación en el navegador (2026-11-28)
+
+Stack local, sesión real, Playwright:
+
+| Control | Resultado |
+|---|---|
+| El login ofrece el camino | `/recuperar-clave` |
+| Correo inválido | El error se explica en la pantalla y el foco queda en el campo |
+| Envío sin SMTP | Alerta visible: «No se pudo enviar el correo. Intenta más tarde.» |
+| Enlace de recuperación | El formulario de la contraseña nueva aparece |
+| Guardar la clave nueva | «Contraseña cambiada» |
+| Entrar con la clave nueva | Entra a `/inbox` |
+
+La contraseña del usuario sintético se restauró a su valor original (`E2E-sintetico-9931`) después de la prueba.
+
+### L4 — Comandos de verificación
+
+```
+pnpm --filter @crm/web typecheck   # limpio
+pnpm --filter @crm/web test        # 99 casos en verde (12 nuevos)
+pnpm --filter @crm/web lint        # 24 warnings (la línea base), 0 errores
+pnpm typecheck && pnpm test && pnpm lint && pnpm build   # verde
+```
+
+### L5 — Evaluación nativa (RDD)
+
+`gentle-ai review assess --cwd . --agent opencode --base-ref 31f50bc --committed-only --json` → **medium**, `review_due: false` (`under_budget`). No se abrió revisión nativa: la evaluación nativa es la que decide y esta candidata no está aún en la ventana de revisión.
+
+Riesgo de la unidad (por línea): **2** — el enlace de recuperación establece una sesión y la página cambia la contraseña de esa sesión. Por eso esta unidad lleva verificador independiente además de sus propias comprobaciones.
