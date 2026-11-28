@@ -34,6 +34,19 @@ export class LinkError extends Error {
   }
 }
 
+/**
+ * An embedded resource: PostgREST returns it as an object when the relation
+ * is many to one, and as an array when it is one to many. Both are read the
+ * same way.
+ */
+type Embedded<T> = T | T[] | null | undefined
+
+function firstEmbedded<T>(value: Embedded<T>): T | null {
+  if (!value) return null
+  if (Array.isArray(value)) return value.length > 0 ? value[0]! : null
+  return value
+}
+
 export async function listLinkedTickets(
   conversationId: string,
 ): Promise<LinkedTicketSummary[]> {
@@ -43,14 +56,15 @@ export async function listLinkedTickets(
     .select('ticket_id, tickets(id, name, status, assigned_to, updated_at, description_plain)')
     .eq('conversation_id', conversationId)
   if (error) throw error
-  // PostgREST devuelve el recurso embebido como arreglo aunque la relación sea
-  // de uno a uno (`tickets` sale por la FK de `conversation_tickets`). Se toma
-  // el primero: el PK compuesto garantiza que hay a lo sumo un ticket por
-  // par (conversación, ticket).
-  const rows = (data ?? []) as Array<{ tickets: LinkedTicketSummary[] | null }>
+  // The embedded resource comes back as an OBJECT (the relation is many to
+  // one) and as an ARRAY in other shapes of the same embed. Both are read
+  // here: the flattening that assumed "always an array" made the list come
+  // back EMPTY against the real database.
+  const rows = (data ?? []) as Array<{ tickets: Embedded<LinkedTicketSummary> }>
   const out: LinkedTicketSummary[] = []
   for (const r of rows) {
-    if (r.tickets && r.tickets.length > 0) out.push(r.tickets[0] as LinkedTicketSummary)
+    const ticket = firstEmbedded(r.tickets)
+    if (ticket) out.push(ticket)
   }
   return out
 }
@@ -64,10 +78,11 @@ export async function listLinkedConversations(
     .select('conversation_id, conversations(id, contact_id, status, last_message_at, last_message_preview)')
     .eq('ticket_id', ticketId)
   if (error) throw error
-  const rows = (data ?? []) as Array<{ conversations: LinkedConversationSummary[] | null }>
+  const rows = (data ?? []) as Array<{ conversations: Embedded<LinkedConversationSummary> }>
   const out: LinkedConversationSummary[] = []
   for (const r of rows) {
-    if (r.conversations && r.conversations.length > 0) out.push(r.conversations[0] as LinkedConversationSummary)
+    const conversation = firstEmbedded(r.conversations)
+    if (conversation) out.push(conversation)
   }
   return out
 }

@@ -168,7 +168,10 @@ export async function listConversations(filter: {
   const admin = createSupabaseAdminClient()
   let q = admin
     .from('conversations')
-    .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contacts(id, whatsapp_number, name)')
+    // The embed is ALIASED as `contact`: without the alias PostgREST returns
+    // it under the table name (`contacts`), and every consumer of this
+    // contract reads `contact`.
+    .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name)')
     .order('last_message_at', { ascending: false, nullsFirst: false })
     .limit(filter.limit ?? 100)
 
@@ -318,7 +321,7 @@ export async function getConversationDetail(id: string): Promise<{
   const [{ data: conv, error: cErr }, { data: msgs, error: mErr }] = await Promise.all([
     admin
       .from('conversations')
-      .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contacts(id, whatsapp_number, name, country)')
+      .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name, country)')
       .eq('id', id)
       .maybeSingle<ConversationDetailRow>(),
     admin

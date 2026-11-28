@@ -85,6 +85,32 @@ describe('listLinkedTickets', () => {
     expect(out.map((t) => t.id)).toEqual(['t-1', 't-3'])
   })
 
+  it('reads the embedded ticket when it comes as an OBJECT (the real shape)', async () => {
+    // PostgREST returns a many-to-one embed as an object, not as an array.
+    // The list came back EMPTY against the real database when the code only
+    // knew about the array.
+    setNextFrom({
+      data: [
+        {
+          ticket_id: 't-1',
+          tickets: {
+            id: 't-1',
+            name: 'Login roto',
+            status: 'open',
+            assigned_to: 'u-1',
+            updated_at: '2026-01-01',
+            description_plain: 'No entra',
+          },
+        },
+      ],
+      error: null,
+    })
+    const out = await links.listLinkedTickets('c-1')
+    expect(out).toHaveLength(1)
+    expect(out[0]!.id).toBe('t-1')
+    expect(out[0]!.name).toBe('Login roto')
+  })
+
   it('skips rows with null embedded select', async () => {
     setNextFrom({ data: [{ ticket_id: 't-x', tickets: null }], error: null })
     const out = await links.listLinkedTickets('c-1')
