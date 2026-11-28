@@ -45,5 +45,14 @@ enable_signup = true
 double_confirm_changes = true
 enable_confirmations = false
 
+# Catcher de correo del stack local (Mailpit). SIN esto GoTrue no puede entregar
+# ningún correo: `resetPasswordForEmail` responde 500 «Error sending recovery
+# email» y el enlace de recuperación nunca sale. La bandeja vive en
+# http://127.0.0.1:54324 (API: /api/v1/messages). El stack de desarrollo copia
+# este archivo; CI arranca con `--exclude ...,mailpit,...`, así que ahí no aplica.
+[local_smtp]
+enabled = true
+port = 54324
+
 [analytics]
 enabled = false

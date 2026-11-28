@@ -49,7 +49,7 @@
 
 ### L2 — El stack local no tiene SMTP (2026-11-28)
 
-La llamada `POST /auth/v1/recover` responde `500 unexpected_failure` con `Error sending recovery email`: el stack local no tiene Mailpit ni SMTP configurado. La página NO inventa una confirmación — muestra el error real («No se pudo enviar el correo. Intenta más tarde.») y deja claro en el README que **sin SMTP el enlace no sale**.
+La llamada `POST /auth/v1/recover` responde `500 unexpected_failure` con `Error sending recovery email`: el stack local no tenía el catcher de correo (el servicio `mailpit` estaba excluido del arranque). La página NO inventa una confirmación — muestra el error real («No se pudo enviar el correo. Intenta más tarde.») y deja claro en el README que **sin SMTP el enlace no sale**.
 
 > **Corregido en L6.** Mostrar ese error en la pantalla convertía la página en un enumerador de cuentas: el servidor solo intenta mandar el correo si la cuenta existe, así que el error distingue «esta cuenta existe» de «esta cuenta no». La respuesta ahora es la misma en todos los casos.
 
@@ -119,3 +119,31 @@ Observación (no blocker, fuera del criterio): el botón todavía se desplaza ~2
 ### L8 — Pronóstico de entrega
 
 La rama `feature/password-recovery` suma **914 líneas** (913 agregadas + 1 borrada) sobre `31f50bc`, por encima del presupuesto de ~400. Estrategia `ask-on-risk`: la cadena se decide cuando el usuario pida el PR. El árbol ya está encadenado — `feature/conversation-detail-panel` → `main`, y `feature/password-recovery` → `feature/conversation-detail-panel` — que es la estrategia `feature-branch-chain`.
+
+### L9 — «No llegan los correos»: el catcher estaba excluido del stack (2026-11-28)
+
+El reporte fue «no estoy recibiendo los correos, seguramente no hay una conexión correcta con Supabase Auth». **La conexión con Auth nunca estuvo rota.** La evidencia:
+
+| Comprobación | Resultado |
+|---|---|
+| `POST /auth/v1/recover` (la llamada que hace la página) | Llega a Auth y responde `500 unexpected_failure` con `Error sending recovery email` — un error **generado por GoTrue**, no un fallo de red ni de credenciales |
+| `POST /auth/v1/admin/generate_link` (mismo servidor, misma clave) | `200` con un `action_link` válido: Auth responde bien |
+| `supabase status` | `supabase_inbucket_*` en **Stopped services** |
+| `docker ps` | No existía el contenedor del catcher de correo |
+| Config del stack | **Sin** sección `[local_smtp]` → deshabilitado |
+
+GoTrue manda el correo por SMTP a `supabase_inbucket_<proyecto>`; si ese contenedor no existe, el envío falla. El stack se había arrancado con `--exclude …,mailpit,…`.
+
+**Corrección:** `[local_smtp] enabled = true, port = 54324` en el config del stack (y en `supabase/ci/config.toml`, que es la base que copia el stack de desarrollo; CI excluye `mailpit` al arrancar, así que ahí no cambia nada) y reinicio del stack conservando el volumen. Datos intactos: 14 usuarios, 178 conversaciones, 1 nota.
+
+**Verificación de punta a punta, ya con el catcher:**
+
+| Paso | Resultado |
+|---|---|
+| «¿Olvidaste tu contraseña?» → correo → «Enviar enlace» | La pantalla confirma (sin decir si la cuenta existe) |
+| Bandeja de Mailpit (`http://127.0.0.1:54324`) | Llega «Reset your password» para el usuario sintético |
+| Abrir el enlace del correo | Aterriza en `/recuperar-clave` y aparece el formulario de la clave nueva |
+| Guardar la clave y entrar | `Contraseña cambiada` → `/inbox` con la clave nueva |
+| `POST /auth/v1/recover` | Ahora `200` (antes `500`) |
+
+**Allowlist de redirección:** el `redirect_to` se valida por **origen**, no por ruta. `http://localhost:5173/otra-ruta` se respeta y `https://evil.example/steal` cae al Site URL desnudo. Por eso `/recuperar-clave` funciona sin agregarla explícitamente al `additional_redirect_urls`; en el proyecto alojado sí hay que agregar la URL de producción a **Redirect URLs**.

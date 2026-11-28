@@ -42,7 +42,7 @@ El chat iba solo: el cliente, el responsable, las incidencias y lo que el equipo
 | RC2 | La respuesta es la misma exista o no la cuenta, y también si el envío falla: la pantalla no enumera cuentas | ✅ | mensaje único de confirmación; el error real queda en la consola |
 | RC3 | El enlace de recuperación llega con los tokens en el hash y cambia la página al formulario de la contraseña nueva | ✅ | `supabase.auth.onAuthStateChange` + `updateUser` |
 
-**El correo lo manda Supabase, no la aplicación.** El stack local no tiene SMTP (ni Mailpit), así que la petición del enlace falla ahí y la página lo dice sin inventar una confirmación. En el proyecto alojado hace falta SMTP configurado.
+**El correo lo manda Supabase, no la aplicación.** El stack local lo entrega a Mailpit (http://127.0.0.1:54324, `[local_smtp]` en el config del stack); si el servicio no está levantado, la petición falla y la página muestra la misma confirmación de siempre. En el proyecto alojado hace falta SMTP configurado.
 
 ---
 

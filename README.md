@@ -236,7 +236,7 @@ La respuesta es la **misma exista o no la cuenta** («Si ese correo tiene una cu
 
 **La respuesta también es la misma si el envío falla.** El servidor solo intenta mandar el correo cuando la cuenta existe, así que un error de envío (`Error sending recovery email`) es un oráculo de existencia: ese error queda en la **consola del navegador**, nunca en la pantalla.
 
-**Sin SMTP configurado, el enlace no sale.** En el stack local no hay Mailpit, así que la llamada responde `Error sending recovery email` y la página muestra la misma confirmación de siempre. Para probarla de punta a punta:
+**El stack local entrega el correo a Mailpit.** La bandeja está en **http://127.0.0.1:54324** (el `[local_smtp]` del config del stack) — ahí aparece el enlace, no en el correo real del operador. Si el stack se levantó sin el servicio `mailpit`, GoTrue responde `Error sending recovery email` y ningún enlace sale; la página muestra la misma confirmación de siempre. Para probarla sin enviar nada:
 
 ```bash
 # Un enlace de recuperación real, sin enviar correo (requiere service_role).
@@ -247,7 +247,7 @@ curl -s -X POST "$SUPABASE_URL/auth/v1/admin/generate_link" \
 # → action_link; ábrelo y el hash lleva la sesión de recuperación.
 ```
 
-El `redirect_to` que la aplicación manda es `<origen>/recuperar-clave`: tiene que estar en la lista de destinos permitidos del proyecto (`additional_redirect_urls` en `supabase/ci/config.toml`).
+El `redirect_to` que la aplicación manda es `<origen>/recuperar-clave`. La allowlist de Auth valida por **origen**, no por ruta: con `http://localhost:5173` en `additional_redirect_urls` cualquier ruta de ese origen se respeta (y un origen ajeno cae al Site URL desnudo). En el proyecto alojado hay que agregar la URL de producción a **Redirect URLs**.
 
 ---
 

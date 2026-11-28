@@ -65,7 +65,10 @@ pnpm --filter @crm/web test:e2e                          # Playwright
 
 - **Entorno de desarrollo = stack LOCAL de Supabase** (Supabase CLI + Docker), persistente (volumen) y aislado tanto del CI como del proyecto alojado anterior. Configuración en `supabase/ci/config.toml`; el stack vive en `~/supabase-dev/onano-support-dev`.
   ```bash
-  cd ~/supabase-dev/onano-support-dev && supabase start   # levanta el stack
+  # Ojo con el --exclude: NO incluyas `mailpit`. Es el catcher de correo, y sin
+  # él GoTrue no puede entregar ningún correo (`Error sending recovery email`).
+  cd ~/supabase-dev/onano-support-dev && supabase start \
+    --exclude realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
   bash scripts/dev/local-env.sh                           # escribe apps/*/.env con sus claves
   pnpm --filter @crm/api db:migrate                       # esquema del repo (todas las migraciones de supabase/migrations/)
   pnpm --filter @crm/api exec tsx scripts/seed-synthetic.ts   # usuarios y datos sintéticos
@@ -99,7 +102,7 @@ pnpm --filter @crm/web test:e2e                          # Playwright
 - **The chat is not unmounted when the detail panel opens** (it is an overlay on narrow screens): that is what keeps the draft and the reading position. Every panel section discards the late answer of the previous conversation — the panel must never show one client's contact next to another client's notes.
 - **Type strictness is per-app, not inherited**: `tsconfig.base.json` is orphaned (nothing extends it). `apps/api/tsconfig.json` runs plain `strict` with **no** `noUncheckedIndexedAccess` — index access there is `T`, not `T | undefined`; only `apps/web/tsconfig.app.json` sets `noUncheckedIndexedAccess: true`. Vitest has `globals: false` (import `describe/it/expect`); alias `@` → `src` in both apps.
 
-- **Supabase sends the password-reset email, not the app.** `/recuperar-clave` calls `resetPasswordForEmail` and `updateUser` with the browser client; the API is not involved. **Without SMTP configured the link never leaves**: the local stack has no Mailpit and the call answers `Error sending recovery email`. To exercise the whole flow, `admin/generate_link` with `type=recovery` returns an `action_link` without sending an email.
+- **Supabase sends the password-reset email, not the app.** `/recuperar-clave` calls `resetPasswordForEmail` and `updateUser` with the browser client; the API is not involved. **The local stack delivers mail to Mailpit** (`[local_smtp] enabled = true` in the stack config), so the recovery email is visible at http://127.0.0.1:54324 — that is the inbox, not the operator's real mail. If the stack was started without the `mailpit` service, GoTrue answers `Error sending recovery email` and no link ever leaves; start it with the `--exclude` list above (which leaves `mailpit` in). To exercise the whole flow without sending anything, `admin/generate_link` with `type=recovery` returns an `action_link`.
 - **The recovery answer is the same whether or not the account exists — and the same if the send fails.** The server only tries to send the email when the account exists, so a send error (`Error sending recovery email`) is an existence oracle: it goes to the browser console, never to the screen. Saying "that email does not exist", or showing the send failure, turns the screen into an account enumerator.
 
 ## Twilio
