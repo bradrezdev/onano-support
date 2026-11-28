@@ -11,8 +11,8 @@ import LoginPage from './LoginPage'
  * - El enlace del correo se pide con el correo del operador.
  * - La validación aparece CUANDO ya interactuó con el campo, no mientras
  *   escribe.
- * - La respuesta es la misma exista o no la cuenta: la pantalla no sirve
- *   para enumerar cuentas.
+ * - La respuesta es la misma exista o no la cuenta, y también si el envío
+ *   falla: la pantalla no sirve para enumerar cuentas.
  * - El enlace de recuperación (tokens en el hash) cambia la página al
  *   formulario de la contraseña nueva, y al guardarla cambia la contraseña.
  */
@@ -108,6 +108,35 @@ describe('PasswordResetPage — pedir el enlace', () => {
     await waitFor(() => expect(screen.queryByText(/no es válido/i)).toBeNull())
   })
 
+  it('el mensaje del error está siempre en la página: el layout no se mueve cuando aparece', () => {
+    renderReset()
+
+    // Si el <p> del error apareciera de golpe, el layout se movería y el
+    // primer clic del ratón se perdería (el mousedown inserta el error y el
+    // mouseup ya no cae en el botón).
+    expect(document.getElementById('reset-email-error')).toBeTruthy()
+    expect(document.getElementById('reset-email-error')?.textContent).toBe('')
+  })
+
+  it('anuncia el error en una región viva, no en cada tecla', async () => {
+    renderReset()
+
+    const email = screen.getByLabelText('Correo') as HTMLInputElement
+    fireEvent.change(email, { target: { value: 'no-es-un-correo' } })
+    fireEvent.blur(email)
+
+    await waitFor(() => expect(screen.getByText(/no es válido/i)).toBeTruthy())
+
+    // Una sola región viva para toda la página: un error que APARECE se
+    // anuncia; una región viva que se muestra por primera vez no se anuncia
+    // de forma fiable.
+    const live = document.querySelector('[aria-live="polite"]')
+    expect(live).toBeTruthy()
+    await waitFor(() => expect(live?.textContent).toMatch(/Correo: .*no es válido/i), {
+      timeout: 2000,
+    })
+  })
+
   it('envía el enlace y confirma sin decir si el correo existe', async () => {
     renderReset()
 
@@ -137,7 +166,11 @@ describe('PasswordResetPage — pedir el enlace', () => {
     expect(document.activeElement).toBe(email)
   })
 
-  it('si el envío falla, lo dice sin inventar una confirmación', async () => {
+  it('responde lo MISMO aunque el envío falle: el error solo ocurre con una cuenta existente', async () => {
+    // El servidor intenta mandar el correo SOLO si la cuenta existe, así que
+    // un error de envío distingue «esta cuenta existe» de «esta cuenta no».
+    // Enseñar el error en la pantalla convierte la página en un enumerador
+    // de cuentas: la respuesta tiene que ser la misma en todos los casos.
     mockResetPasswordForEmail.mockResolvedValue({
       data: {},
       error: { message: 'Error sending recovery email' },
@@ -148,10 +181,11 @@ describe('PasswordResetPage — pedir el enlace', () => {
     fireEvent.change(email, { target: { value: 'ana@empresa.com' } })
     fireEvent.click(screen.getByRole('button', { name: /enviar enlace/i }))
 
-    await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toMatch(/no se pudo enviar/i),
-    )
-    expect(screen.queryByText(/revisa tu correo/i)).toBeNull()
+    await waitFor(() => expect(screen.getByText(/revisa tu correo/i)).toBeTruthy())
+    // Mismo texto que cuando el envío funciona: nada que distinga.
+    expect(screen.getByText(/si ese correo tiene una cuenta/i)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(/no se pudo enviar/i)).toBeNull()
   })
 })
 

@@ -15,7 +15,7 @@
 - **S2** "enlazada desde la página de login" — el login ofrece «¿Olvidaste tu contraseña?» con `<Link to="/recuperar-clave">`.
 - **S3** "usar la skill `modern-web-guidance`" — la página sigue las guías `forms`, `autofill-sign-in-form` y `validate-input-after-interaction` de esa skill.
 - **S4** El correo de recuperación lo manda **Supabase**, no la aplicación (invariante del proyecto, ya escrita en `AGENTS.md`): la página llama `resetPasswordForEmail` y `updateUser` con el cliente del navegador y la API no participa.
-- **S5** "La respuesta es la misma exista o no la cuenta" (invariante del proyecto): la pantalla de confirmación no dice si el correo existe.
+- **S5** "La respuesta es la misma exista o no la cuenta" (invariante del proyecto): la pantalla de confirmación no dice si el correo existe. **El mismo texto aparece aunque el envío falle**: el servidor solo intenta mandar el correo si la cuenta existe, así que el error de envío sería un oráculo de existencia (queda en la consola del navegador).
 - **S6** La validación del campo se muestra **cuando el operador ya interactuó con el campo** (o al intentar enviar), nunca mientras escribe; el foco va al campo que falla.
 
 > **Derivado de la guía, no del usuario** (supuestos explícitos): la página valida en el cliente con `noValidate` (el mensaje del navegador no es legible con lector de pantalla y no mueve el foco); el campo de correo lleva `autocomplete="username"` y el de la contraseña `autocomplete="new-password"`, como manda `autofill-sign-in-form`.
@@ -51,6 +51,8 @@
 
 La llamada `POST /auth/v1/recover` responde `500 unexpected_failure` con `Error sending recovery email`: el stack local no tiene Mailpit ni SMTP configurado. La página NO inventa una confirmación — muestra el error real («No se pudo enviar el correo. Intenta más tarde.») y deja claro en el README que **sin SMTP el enlace no sale**.
 
+> **Corregido en L6.** Mostrar ese error en la pantalla convertía la página en un enumerador de cuentas: el servidor solo intenta mandar el correo si la cuenta existe, así que el error distingue «esta cuenta existe» de «esta cuenta no». La respuesta ahora es la misma en todos los casos.
+
 Para ejercitar el flujo completo se usa `POST /auth/v1/admin/generate_link` con `type=recovery`, que devuelve un `action_link` sin enviar correo. Ese enlace devuelve los tokens en el hash (`#access_token=…&type=recovery`), que es exactamente lo que la página espera.
 
 ### L3 — Verificación en el navegador (2026-11-28)
@@ -82,3 +84,21 @@ pnpm typecheck && pnpm test && pnpm lint && pnpm build   # verde
 `gentle-ai review assess --cwd . --agent opencode --base-ref 31f50bc --committed-only --json` → **medium**, `review_due: false` (`under_budget`). No se abrió revisión nativa: la evaluación nativa es la que decide y esta candidata no está aún en la ventana de revisión.
 
 Riesgo de la unidad (por línea): **2** — el enlace de recuperación establece una sesión y la página cambia la contraseña de esa sesión. Por eso esta unidad lleva verificador independiente además de sus propias comprobaciones.
+
+### L6 — Verificación independiente: oráculo de enumeración (2026-11-28)
+
+El verificador independiente (riesgo 2: la página toca la sesión) encontró un **blocker** contra S5:
+
+| Comprobación | Observado |
+|---|---|
+| `POST /auth/v1/recover` con una cuenta existente | `500 unexpected_failure` («Error sending recovery email») |
+| `POST /auth/v1/recover` con un correo inexistente | `200 {}` |
+| La pantalla | Existente → alerta de error; inexistente → «Revisa tu correo» |
+
+El servidor solo intenta mandar el correo **si la cuenta existe**, así que un error de envío solo ocurre con cuentas reales: la diferencia entre «alertó» y «confirmó» era un oráculo de existencia, de un intento por consulta.
+
+**Corrección (un solo lote):** `resetPasswordForEmail` responde lo mismo en todos los casos —éxito, error o excepción—. El error real va a `console.warn` (consola del desarrollador). El texto único se cambió por uno que además ofrece salida: «Si no te llega en unos minutos, escríbenos y lo vemos».
+
+En el mismo lote se corrigió el **advisory** del primer clic de ratón tragado: el mensaje del error ahora vive siempre en la página y reserva su alto (`min-h-5`), así que al aparecer no mueve el layout y el `mouseup` sigue cayendo en el botón. Y se alineó la página con la guía: una sola región viva (`aria-live="polite"`) anuncia el error que aparece, medio segundo después para no hablar encima del campo que recibe el foco.
+
+**Pruebas nuevas:** la respuesta uniforme aunque el envío falle, el mensaje del error siempre en la página, el anuncio en la región viva, y la higiene de la contraseña (nunca se escribe en el almacenamiento del navegador).

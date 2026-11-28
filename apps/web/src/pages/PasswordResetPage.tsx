@@ -16,12 +16,32 @@ import { supabase } from '@/lib/supabase'
  *      Supabase cambia ese hash por una sesión y el operador escribe la
  *      contraseña nueva.
  *
+ * La respuesta es la misma incluso cuando el envío FALLA. El servidor solo
+ * intenta mandar el correo si la cuenta existe, así que un error de envío
+ * («Error sending recovery email», 500) solo ocurre para una cuenta
+ * existente: enseñarlo en la pantalla convertiría la página en un enumerador
+ * de cuentas. El error real va a la consola del desarrollador.
+ *
  * La validación se muestra CUANDO el operador ya interactuó con el campo
  * (o al intentar enviar), nunca mientras escribe: un error que aparece en
  * cada tecla distrae y hace que la gente cuenta mal.
  */
 
 type Phase = 'request' | 'sent' | 'new-password' | 'done'
+
+/**
+ * `validity.tooShort` solo se activa cuando el navegador sabe que el valor
+ * lo escribió la persona (y no el navegador al rellenar). La longitud se
+ * comprueba también aquí: la regla no puede depender de un aviso del
+ * navegador que en algunos motores no llega.
+ */
+function tooShort(input: HTMLInputElement): boolean {
+  return (
+    input.minLength > 0 &&
+    input.value.length > 0 &&
+    input.value.length < input.minLength
+  )
+}
 
 /** El mensaje que explica cómo arreglar el campo. */
 function messageFor(input: HTMLInputElement, required: string): string | null {
@@ -39,20 +59,6 @@ function messageFor(input: HTMLInputElement, required: string): string | null {
   return 'Revisa este campo.'
 }
 
-/**
- * `validity.tooShort` solo se activa cuando el navegador sabe que el valor
- * lo escribió la persona (y no el navegador al rellenar). La longitud se
- * comprueba también aquí: la regla no puede depender de un aviso del
- * navegador que en algunos motores no llega.
- */
-function tooShort(input: HTMLInputElement): boolean {
-  return (
-    input.minLength > 0 &&
-    input.value.length > 0 &&
-    input.value.length < input.minLength
-  )
-}
-
 export default function PasswordResetPage() {
   const navigate = useNavigate()
   const [phase, setPhase] = useState<Phase>(() =>
@@ -68,6 +74,8 @@ export default function PasswordResetPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+  const announceTimer = useRef<number | undefined>(undefined)
   const emailRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
 
@@ -83,13 +91,36 @@ export default function PasswordResetPage() {
     return () => data.subscription.unsubscribe()
   }, [])
 
+  useEffect(() => () => window.clearTimeout(announceTimer.current), [])
+
+  /**
+   * Una SOLA región viva para toda la página (así lo manda la guía): un error
+   * que APARECE se anuncia, porque una región viva que se muestra por primera
+   * vez no se anuncia de forma fiable. Se anuncia medio segundo después para
+   * no hablar encima del campo que recibe el foco.
+   */
+  function announce(text: string | null) {
+    window.clearTimeout(announceTimer.current)
+    setAnnouncement('')
+    if (!text) return
+    announceTimer.current = window.setTimeout(() => setAnnouncement(text), 500)
+  }
+
+  /** Fija (o limpia) el error de un campo y lo anuncia. */
+  function setFieldError(field: 'email' | 'password', message: string | null) {
+    if (field === 'email') setEmailError(message)
+    else setPasswordError(message)
+    const label = field === 'email' ? 'Correo' : 'Nueva contraseña'
+    announce(message ? `${label}: ${message}` : null)
+  }
+
   async function requestLink(e: FormEvent) {
     e.preventDefault()
     const input = emailRef.current
     if (!input) return
 
     const message = messageFor(input, 'El correo es obligatorio.')
-    setEmailError(message)
+    setFieldError('email', message)
     if (message) {
       // El foco va al primer campo inválido: quien usa teclado no tiene que
       // huntarlo.
@@ -98,19 +129,22 @@ export default function PasswordResetPage() {
     }
 
     setSubmitting(true)
-    setFormError(null)
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         // El enlace vuelve a ESTA página: el hash trae los tokens.
         redirectTo: `${window.location.origin}/recuperar-clave`,
       })
       if (error) {
-        setFormError('No se pudo enviar el correo. Intenta más tarde.')
-        return
+        // El diagnóstico va a la consola, NO a la pantalla: el servidor solo
+        // intenta mandar el correo si la cuenta existe, así que el error
+        // distinguiría «esta cuenta existe» de «esta cuenta no».
+        console.warn('[auth] no se pudo pedir el enlace de recuperación:', error.message)
       }
+      // La respuesta es la misma en TODOS los casos.
       setPhase('sent')
-    } catch {
-      setFormError('No se pudo enviar el correo. Intenta más tarde.')
+    } catch (e) {
+      console.warn('[auth] la petición del enlace de recuperación falló:', e)
+      setPhase('sent')
     } finally {
       setSubmitting(false)
     }
@@ -122,7 +156,7 @@ export default function PasswordResetPage() {
     if (!input) return
 
     const message = messageFor(input, 'La contraseña es obligatoria.')
-    setPasswordError(message)
+    setFieldError('password', message)
     if (message) {
       input.focus()
       return
@@ -155,6 +189,11 @@ export default function PasswordResetPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
       <div className="card w-full max-w-sm p-6">
+        {/* Una sola región viva para toda la página. */}
+        <div aria-live="polite" className="sr-only">
+          {announcement}
+        </div>
+
         {phase === 'request' && (
           <>
             <h1 className="mb-1 text-xl font-semibold text-slate-900">
@@ -185,9 +224,14 @@ export default function PasswordResetPage() {
                     setEmail(e.target.value)
                     // Mientras escribe no se le regaña: el error solo
                     // aparece cuando ya terminó el campo (o al enviar).
-                    if (emailError) setEmailError(null)
+                    if (emailError) setFieldError('email', null)
                   }}
-                  onBlur={(e) => setEmailError(messageFor(e.currentTarget, 'El correo es obligatorio.'))}
+                  onBlur={(e) =>
+                    setFieldError(
+                      'email',
+                      messageFor(e.currentTarget, 'El correo es obligatorio.'),
+                    )
+                  }
                   autoComplete="username"
                   inputMode="email"
                   enterKeyHint="send"
@@ -198,21 +242,14 @@ export default function PasswordResetPage() {
                   aria-describedby={emailError ? 'reset-email-error' : undefined}
                   className="input min-h-12"
                 />
-                {emailError && (
-                  <p id="reset-email-error" className="mt-1 text-sm text-red-700">
-                    {emailError}
-                  </p>
-                )}
+                {/* El mensaje vive siempre en la página y reserva su alto: si
+                    apareciera de golpe, el layout se movería y el primer clic
+                    del ratón se perdería. `aria-describedby` lo apunta solo
+                    mientras el campo está inválido. */}
+                <p id="reset-email-error" className="mt-1 min-h-5 text-sm text-red-700">
+                  {emailError}
+                </p>
               </div>
-
-              {formError && (
-                <div
-                  role="alert"
-                  className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-                >
-                  {formError}
-                </div>
-              )}
 
               <button type="submit" disabled={submitting} className="btn-primary w-full">
                 {submitting ? 'Enviando…' : 'Enviar enlace'}
@@ -232,17 +269,20 @@ export default function PasswordResetPage() {
             <h1 className="mb-1 text-xl font-semibold text-slate-900">
               Revisa tu correo
             </h1>
+            {/* El texto es el MISMO exista o no la cuenta, y también si el
+                envío falló: cualquier diferencia sería un oráculo de
+                existencia. */}
             <p className="mb-5 text-sm text-slate-600" role="status">
               Si ese correo tiene una cuenta, te enviamos un enlace para cambiar
-              la contraseña. Revisa también la carpeta de spam.
+              la contraseña. Revisa también la carpeta de spam. Si no te llega
+              en unos minutos, escríbenos y lo vemos.
             </p>
             <button
               type="button"
               className="btn-primary w-full"
               onClick={() => {
                 setPhase('request')
-                setEmailError(null)
-                setFormError(null)
+                setFieldError('email', null)
               }}
             >
               Usar otro correo
@@ -280,10 +320,13 @@ export default function PasswordResetPage() {
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value)
-                      if (passwordError) setPasswordError(null)
+                      if (passwordError) setFieldError('password', null)
                     }}
                     onBlur={(e) =>
-                      setPasswordError(messageFor(e.currentTarget, 'La contraseña es obligatoria.'))
+                      setFieldError(
+                        'password',
+                        messageFor(e.currentTarget, 'La contraseña es obligatoria.'),
+                      )
                     }
                     autoComplete="new-password"
                     enterKeyHint="done"
@@ -301,11 +344,9 @@ export default function PasswordResetPage() {
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
-                {passwordError && (
-                  <p id="reset-password-error" className="mt-1 text-sm text-red-700">
-                    {passwordError}
-                  </p>
-                )}
+                <p id="reset-password-error" className="mt-1 min-h-5 text-sm text-red-700">
+                  {passwordError}
+                </p>
               </div>
 
               {formError && (

@@ -234,7 +234,9 @@ El login ofrece «¿Olvidaste tu contraseña?», que lleva a `/recuperar-clave`.
 
 La respuesta es la **misma exista o no la cuenta** («Si ese correo tiene una cuenta, te enviamos un enlace»): una pantalla que dice «ese correo no existe» sirve para enumerar cuentas.
 
-**Sin SMTP configurado, el enlace no sale.** En el stack local no hay Mailpit, así que la llamada responde `Error sending recovery email` y la página lo dice sin inventar una confirmación. Para probarla de punta a punta:
+**La respuesta también es la misma si el envío falla.** El servidor solo intenta mandar el correo cuando la cuenta existe, así que un error de envío (`Error sending recovery email`) es un oráculo de existencia: ese error queda en la **consola del navegador**, nunca en la pantalla.
+
+**Sin SMTP configurado, el enlace no sale.** En el stack local no hay Mailpit, así que la llamada responde `Error sending recovery email` y la página muestra la misma confirmación de siempre. Para probarla de punta a punta:
 
 ```bash
 # Un enlace de recuperación real, sin enviar correo (requiere service_role).

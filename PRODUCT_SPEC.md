@@ -39,7 +39,7 @@ El chat iba solo: el cliente, el responsable, las incidencias y lo que el equipo
 | # | Requisito | Estado | Dónde |
 |---|---|---|---|
 | RC1 | Quien olvidó la contraseña pide un enlace desde el login y la cambia sin salir de la aplicación | ✅ | `apps/web/src/pages/PasswordResetPage.tsx` (ruta `/recuperar-clave`) |
-| RC2 | La respuesta es la misma exista o no la cuenta: la pantalla no enumera cuentas | ✅ | mensaje único de confirmación |
+| RC2 | La respuesta es la misma exista o no la cuenta, y también si el envío falla: la pantalla no enumera cuentas | ✅ | mensaje único de confirmación; el error real queda en la consola |
 | RC3 | El enlace de recuperación llega con los tokens en el hash y cambia la página al formulario de la contraseña nueva | ✅ | `supabase.auth.onAuthStateChange` + `updateUser` |
 
 **El correo lo manda Supabase, no la aplicación.** El stack local no tiene SMTP (ni Mailpit), así que la petición del enlace falla ahí y la página lo dice sin inventar una confirmación. En el proyecto alojado hace falta SMTP configurado.
