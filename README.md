@@ -236,6 +236,10 @@ La respuesta es la **misma exista o no la cuenta** («Si ese correo tiene una cu
 
 **La respuesta también es la misma si el envío falla.** El servidor solo intenta mandar el correo cuando la cuenta existe, así que un error de envío (`Error sending recovery email`) es un oráculo de existencia: ese error queda en la **consola del navegador**, nunca en la pantalla.
 
+**Un enlace vencido o ya usado se dice en pantalla.** GoTrue devuelve `#error=…&error_code=otp_expired` en vez de los tokens, y la página avisa («El enlace ya venció o ya se usó. Pide uno nuevo.») y deja pedir otro. Ese aviso es del enlace, no de la cuenta: no rompe la regla de no enumerar.
+
+**Recargar no pierde el formulario de la contraseña.** El hash lo consume el cliente de Supabase al arrancar y lo borra, así que la marca de «esta pestaña viene de un enlace de recuperación» se guarda en `sessionStorage` antes de crear el cliente (`src/lib/recovery-link.ts`) y la página comprueba que la sesión siga viva.
+
 **El stack local entrega el correo a Mailpit.** La bandeja está en **http://127.0.0.1:54324** (el `[local_smtp]` del config del stack) — ahí aparece el enlace, no en el correo real del operador. Si el stack se levantó sin el servicio `mailpit`, GoTrue responde `Error sending recovery email` y ningún enlace sale; la página muestra la misma confirmación de siempre. Para probarla sin enviar nada:
 
 ```bash

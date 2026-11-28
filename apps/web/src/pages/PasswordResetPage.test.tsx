@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import PasswordResetPage from './PasswordResetPage'
 import LoginPage from './LoginPage'
+import { captureRecoveryLink, recoveryPending } from '@/lib/recovery-link'
 
 /**
  * La página de recuperación de contraseña.
@@ -53,6 +54,11 @@ beforeEach(() => {
   mockUpdateUser.mockResolvedValue({ data: {}, error: null })
   mockGetSession.mockResolvedValue({ data: { session: { user: { id: 'u-1' } } }, error: null })
   window.location.hash = ''
+  try {
+    window.sessionStorage.clear()
+  } catch {
+    // Este entorno puede no traer sessionStorage.
+  }
 })
 
 afterEach(() => {
@@ -61,6 +67,9 @@ afterEach(() => {
 
 function renderReset(hash = '') {
   window.location.hash = hash
+  // La página lee lo que capturó `lib/supabase.ts` antes de crear el cliente;
+  // en la prueba el cliente está mockeado, así que se captura aquí.
+  captureRecoveryLink()
   return render(
     <MemoryRouter initialEntries={['/recuperar-clave']}>
       <Routes>
@@ -253,6 +262,59 @@ describe('PasswordResetPage — la contraseña nueva', () => {
 
     await waitFor(() => expect(screen.getByText(/al menos 6 caracteres/i)).toBeTruthy())
     expect(mockUpdateUser).not.toHaveBeenCalled()
+  })
+})
+
+describe('PasswordResetPage — enlaces vencidos y recargas', () => {
+  it('un enlace ya usado avisa y deja pedir otro', () => {
+    // GoTrue devuelve el error en el hash cuando el token venció o ya se usó.
+    // Antes la página caía en el formulario del correo SIN decir nada: el
+    // operador no tenía forma de saber que su enlace ya no servía.
+    renderReset(
+      '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired',
+    )
+
+    expect(screen.getByText(/ya venció o ya se usó/i)).toBeTruthy()
+    expect(screen.getByLabelText('Correo')).toBeTruthy()
+    expect(screen.queryByLabelText('Nueva contraseña')).toBeNull()
+  })
+
+  it('recargar el formulario de la clave no lo pierde', async () => {
+    // Primera carga: llega el enlace con los tokens.
+    const first = renderReset('#access_token=abc&type=recovery')
+    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
+    expect(recoveryPending()).toBe(true)
+    first.unmount()
+
+    // Recarga (o HMR): la URL ya no trae el hash, pero la sesión sigue viva.
+    renderReset('')
+    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
+  })
+
+  it('sin sesión, la recarga vuelve a pedir el enlace', async () => {
+    const first = renderReset('#access_token=abc&type=recovery')
+    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
+    first.unmount()
+
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: null })
+    renderReset('')
+    await waitFor(() => expect(screen.getByLabelText('Correo')).toBeTruthy())
+    expect(screen.queryByLabelText('Nueva contraseña')).toBeNull()
+  })
+
+  it('al guardar la clave la marca se limpia: otra visita no pide cambiarla', async () => {
+    const first = renderReset('#access_token=abc&type=recovery')
+    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Nueva contraseña'), {
+      target: { value: 'una-clave-nueva' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /guardar la nueva contraseña/i }))
+    await waitFor(() => expect(screen.getByText(/contraseña cambiada/i)).toBeTruthy())
+    expect(recoveryPending()).toBe(false)
+    first.unmount()
+
+    renderReset('')
+    expect(screen.getByLabelText('Correo')).toBeTruthy()
   })
 })
 

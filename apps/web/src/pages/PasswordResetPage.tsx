@@ -2,6 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import {
+  clearRecoveryPending,
+  getRecoveryLink,
+  recoveryPending,
+} from '@/lib/recovery-link'
 
 /**
  * Recuperación de contraseña.
@@ -25,9 +30,25 @@ import { supabase } from '@/lib/supabase'
  * La validación se muestra CUANDO el operador ya interactuó con el campo
  * (o al intentar enviar), nunca mientras escribe: un error que aparece en
  * cada tecla distrae y hace que la gente cuenta mal.
+ *
+ * Hay un TERCER momento que no es obvio: el enlace puede llegar vencido o ya
+ * usado. GoTrue entonces devuelve `#error=…&error_code=otp_expired` en vez de
+ * los tokens. Antes esa página caía en el formulario del correo sin decir
+ * nada, y el operador se quedaba sin forma de cambiar su contraseña. Ese
+ * error es del ENLACE, no de la cuenta, así que se puede decir en pantalla
+ * sin convertir la página en un enumerador.
  */
 
-type Phase = 'request' | 'sent' | 'new-password' | 'done'
+type Phase = 'checking' | 'request' | 'sent' | 'new-password' | 'done'
+
+/** Los errores del hash son del enlace, nunca de la cuenta. */
+function linkErrorMessage(code: string | null): string | null {
+  if (!code) return null
+  if (code === 'otp_expired' || code === 'access_denied') {
+    return 'El enlace ya venció o ya se usó. Pide uno nuevo.'
+  }
+  return 'El enlace no es válido. Pide uno nuevo.'
+}
 
 /**
  * `validity.tooShort` solo se activa cuando el navegador sabe que el valor
@@ -61,12 +82,17 @@ function messageFor(input: HTMLInputElement, required: string): string | null {
 
 export default function PasswordResetPage() {
   const navigate = useNavigate()
-  const [phase, setPhase] = useState<Phase>(() =>
-    // El enlace de recuperación llega con los tokens en el hash. La página se
-    // monta con el hash puesto, así que se lee al inicio y no hace falta
-    // esperarlo en un efecto.
-    window.location.hash.includes('type=recovery') ? 'new-password' : 'request',
-  )
+  // El hash lo leyó `lib/supabase.ts` ANTES de crear el cliente, que es lo
+  // único que llega a tiempo: al montar la página el cliente ya lo borró.
+  const link = getRecoveryLink()
+  const [linkError] = useState<string | null>(() => linkErrorMessage(link.errorCode))
+  const [phase, setPhase] = useState<Phase>(() => {
+    if (link.hasTokens) return 'new-password'
+    // Sin hash pero con la marca de la pestaña: una recarga (o el HMR del
+    // servidor de desarrollo). Se comprueba que la sesión siga viva.
+    if (recoveryPending()) return 'checking'
+    return 'request'
+  })
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [emailError, setEmailError] = useState<string | null>(null)
@@ -90,6 +116,28 @@ export default function PasswordResetPage() {
     })
     return () => data.subscription.unsubscribe()
   }, [])
+
+  /**
+   * Una recarga pierde el hash, así que la fase se resuelve con la sesión:
+   * si la marca de la pestaña sigue puesta y hay sesión, el formulario de la
+   * contraseña nueva sigue disponible. Si no hay sesión, el enlace ya no
+   * sirve y se pide otro.
+   */
+  useEffect(() => {
+    if (phase !== 'checking') return
+    let alive = true
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (alive) setPhase(data.session ? 'new-password' : 'request')
+      })
+      .catch(() => {
+        if (alive) setPhase('request')
+      })
+    return () => {
+      alive = false
+    }
+  }, [phase])
 
   useEffect(() => () => window.clearTimeout(announceTimer.current), [])
 
@@ -169,6 +217,7 @@ export default function PasswordResetPage() {
       // usó. Se dice claro y se pide uno nuevo.
       const { data: sessionData } = await supabase.auth.getSession()
       if (!sessionData.session) {
+        clearRecoveryPending()
         setFormError('El enlace ya venció o se usó. Pide uno nuevo.')
         setPhase('request')
         return
@@ -178,6 +227,7 @@ export default function PasswordResetPage() {
         setFormError('No se pudo guardar la contraseña. Intenta de nuevo.')
         return
       }
+      clearRecoveryPending()
       setPhase('done')
     } catch {
       setFormError('No se pudo guardar la contraseña. Intenta de nuevo.')
@@ -194,11 +244,31 @@ export default function PasswordResetPage() {
           {announcement}
         </div>
 
+        {phase === 'checking' && (
+          <>
+            <h1 className="mb-1 text-xl font-semibold text-slate-900">
+              Comprobando el enlace
+            </h1>
+            <p className="text-sm text-slate-600" role="status">
+              Un momento…
+            </p>
+          </>
+        )}
+
         {phase === 'request' && (
           <>
             <h1 className="mb-1 text-xl font-semibold text-slate-900">
               Recuperar contraseña
             </h1>
+            {/* El error es del ENLACE (venció o ya se usó), no de la cuenta:
+                decirlo no convierte la página en un enumerador. Sin este
+                aviso el operador veía el mismo formulario de siempre y no
+                entendía por qué no podía cambiar su contraseña. */}
+            {linkError && (
+              <p className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {linkError}
+              </p>
+            )}
             <p className="mb-5 text-sm text-slate-500">
               Escribe tu correo y te enviamos un enlace para cambiar la
               contraseña.

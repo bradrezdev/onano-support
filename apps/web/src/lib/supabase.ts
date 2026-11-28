@@ -5,6 +5,7 @@
  */
 
 import { createClient, type Session } from '@supabase/supabase-js'
+import { captureRecoveryLink } from '@/lib/recovery-link'
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -15,6 +16,11 @@ if (!url || !key) {
     '[supabase] VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY is missing; auth disabled.',
   )
 }
+
+// El cliente consume el hash del enlace de recuperación al arrancar (lo
+// cambia por una sesión y lo borra). Se lee ANTES de crearlo, o la página de
+// recuperación ya no puede saber de dónde viene.
+captureRecoveryLink()
 
 export const supabase = createClient(url ?? 'http://localhost', key ?? 'anon', {
   auth: {

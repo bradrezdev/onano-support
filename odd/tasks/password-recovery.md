@@ -147,3 +147,20 @@ GoTrue manda el correo por SMTP a `supabase_inbucket_<proyecto>`; si ese contene
 | `POST /auth/v1/recover` | Ahora `200` (antes `500`) |
 
 **Allowlist de redirección:** el `redirect_to` se valida por **origen**, no por ruta. `http://localhost:5173/otra-ruta` se respeta y `https://evil.example/steal` cae al Site URL desnudo. Por eso `/recuperar-clave` funciona sin agregarla explícitamente al `additional_redirect_urls`; en el proyecto alojado sí hay que agregar la URL de producción a **Redirect URLs**.
+
+### L10 — «No obtengo forma de reiniciar mi contraseña»: el hash se perdía (2026-11-28)
+
+El operador abría el enlace del correo y volvía a ver el formulario del correo. Reproducido con navegador real, eran **dos** defectos:
+
+| Escenario | Antes | Ahora |
+|---|---|---|
+| El enlace ya se usó o venció (`#error=…&error_code=otp_expired`) | Formulario del correo, en silencio | Aviso «El enlace ya venció o ya se usó. Pide uno nuevo.» + formulario |
+| Recargar (o un HMR de Vite) en la fase de clave nueva | Volvía al formulario del correo | Sigue en el formulario de la clave nueva |
+
+**Causa del segundo:** la fase se deducía solo de `window.location.hash`, y el cliente de Supabase consume el hash al arrancar (lo cambia por una sesión y lo borra). Leerlo al montar la página es una carrera: en una carga lenta el hash ya no está y el evento `PASSWORD_RECOVERY` pudo emitirse antes de que el efecto se suscribiera.
+
+**Corrección:** `src/lib/recovery-link.ts` captura el hash y lo marca en `sessionStorage` **antes** de `createClient` (`lib/supabase.ts` lo llama al importarse). Sin hash pero con marca, la página entra en la fase `checking` y resuelve con `getSession()`: sesión viva → formulario de la clave; sin sesión → pedir otro enlace. La marca se limpia al guardar la contraseña o al descubrir que ya no hay sesión.
+
+**El aviso del enlace no rompe la regla de enumeración:** habla del token, no de si la cuenta existe.
+
+**Verificado:** sesión normal en `/recuperar-clave` → formulario del correo (no secuestra la sesión); enlace nuevo → clave nueva → `Contraseña cambiada` → login en `/inbox`; mismo enlace otra vez → aviso visible; recarga en la fase de la clave → el formulario sigue. 19 casos del contrato en verde.
