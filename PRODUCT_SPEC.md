@@ -34,6 +34,18 @@ El chat iba solo: el cliente, el responsable, las incidencias y lo que el equipo
 
 ---
 
+## Recuperación de contraseña (2026-11-28)
+
+| # | Requisito | Estado | Dónde |
+|---|---|---|---|
+| RC1 | Quien olvidó la contraseña pide un enlace desde el login y la cambia sin salir de la aplicación | ✅ | `apps/web/src/pages/PasswordResetPage.tsx` (ruta `/recuperar-clave`) |
+| RC2 | La respuesta es la misma exista o no la cuenta: la pantalla no enumera cuentas | ✅ | mensaje único de confirmación |
+| RC3 | El enlace de recuperación llega con los tokens en el hash y cambia la página al formulario de la contraseña nueva | ✅ | `supabase.auth.onAuthStateChange` + `updateUser` |
+
+**El correo lo manda Supabase, no la aplicación.** El stack local no tiene SMTP (ni Mailpit), así que la petición del enlace falla ahí y la página lo dice sin inventar una confirmación. En el proyecto alojado hace falta SMTP configurado.
+
+---
+
 ## Lote de operación (2026-10-21)
 
 Reportado por el operador como "no puedo hacer X desde la UI". La causa no era siempre la misma, así que cada punto dice cuál era — porque el síntoma ("no puedo") escondía tres clases distintas de fallo: una feature nunca escrita, una clave de permiso sin ruta detrás, y un dato que ya existía pero se mostraba como UUID.

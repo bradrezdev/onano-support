@@ -99,6 +99,9 @@ pnpm --filter @crm/web test:e2e                          # Playwright
 - **The chat is not unmounted when the detail panel opens** (it is an overlay on narrow screens): that is what keeps the draft and the reading position. Every panel section discards the late answer of the previous conversation — the panel must never show one client's contact next to another client's notes.
 - **Type strictness is per-app, not inherited**: `tsconfig.base.json` is orphaned (nothing extends it). `apps/api/tsconfig.json` runs plain `strict` with **no** `noUncheckedIndexedAccess` — index access there is `T`, not `T | undefined`; only `apps/web/tsconfig.app.json` sets `noUncheckedIndexedAccess: true`. Vitest has `globals: false` (import `describe/it/expect`); alias `@` → `src` in both apps.
 
+- **Supabase sends the password-reset email, not the app.** `/recuperar-clave` calls `resetPasswordForEmail` and `updateUser` with the browser client; the API is not involved. **Without SMTP configured the link never leaves**: the local stack has no Mailpit and the call answers `Error sending recovery email`. To exercise the whole flow, `admin/generate_link` with `type=recovery` returns an `action_link` without sending an email.
+- **The recovery answer is the same whether or not the account exists.** Saying "that email does not exist" turns the screen into an account enumerator.
+
 ## Twilio
 
 - Inbound is real: `POST /api/webhooks/twilio` (+ `/status`). The signature is validated with the **Twilio SDK** (`twilio.validateRequest`) against the **public** URL (`WEBHOOK_BASE_URL` + path + query string), never against `request.url`: behind a proxy those are different URLs, and every legitimate delivery used to be rejected with 403.

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
 
 interface LocationState {
@@ -110,6 +110,14 @@ export default function LoginPage() {
             {submitting ? 'Enviando…' : mode === 'signin' ? 'Entrar' : 'Crear cuenta'}
           </button>
         </form>
+
+        {mode === 'signin' && (
+          <p className="mt-4 text-center text-sm">
+            <Link to="/recuperar-clave" className="text-brand-700 hover:underline">
+              ¿Olvidaste tu contraseña?
+            </Link>
+          </p>
+        )}
 
         <button
           type="button"

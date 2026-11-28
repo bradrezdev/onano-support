@@ -223,6 +223,32 @@ Los estados vacíos («Sin incidencias abiertas», «Aún no hay notas internas�
 
 ---
 
+## Recuperación de contraseña
+
+El login ofrece «¿Olvidaste tu contraseña?», que lleva a `/recuperar-clave`. Esa página tiene dos momentos:
+
+| Momento | Qué hace | Quién manda el correo |
+|---|---|---|
+| Petición | El operador escribe su correo y la aplicación pide un enlace a Supabase (`resetPasswordForEmail`) | **Supabase**, por SMTP. La aplicación no manda correos |
+| Cambio | El enlace llega con los tokens en el hash; el cliente los cambia por una sesión y el operador escribe la contraseña nueva (`updateUser`) | — |
+
+La respuesta es la **misma exista o no la cuenta** («Si ese correo tiene una cuenta, te enviamos un enlace»): una pantalla que dice «ese correo no existe» sirve para enumerar cuentas.
+
+**Sin SMTP configurado, el enlace no sale.** En el stack local no hay Mailpit, así que la llamada responde `Error sending recovery email` y la página lo dice sin inventar una confirmación. Para probarla de punta a punta:
+
+```bash
+# Un enlace de recuperación real, sin enviar correo (requiere service_role).
+curl -s -X POST "$SUPABASE_URL/auth/v1/admin/generate_link" \
+  -H "apikey: $SUPABASE_SECRET_KEY" -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"recovery","email":"e2e.agent@example.test"}'
+# → action_link; ábrelo y el hash lleva la sesión de recuperación.
+```
+
+El `redirect_to` que la aplicación manda es `<origen>/recuperar-clave`: tiene que estar en la lista de destinos permitidos del proyecto (`additional_redirect_urls` en `supabase/ci/config.toml`).
+
+---
+
 ## Twilio
 
 ### Variables de entorno

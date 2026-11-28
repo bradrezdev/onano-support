@@ -3,6 +3,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
 import { RoleGuard } from '@/components/layout/RoleGuard'
 import LoginPage from '@/pages/LoginPage'
+import PasswordResetPage from '@/pages/PasswordResetPage'
 import DashboardPage from '@/pages/DashboardPage'
 import InboxPage from '@/pages/InboxPage'
 import ConversationDetailPage from '@/pages/ConversationDetailPage'
@@ -27,6 +28,7 @@ import ProfilePage from '@/pages/ProfilePage'
 export const router = createBrowserRouter(
   [
     { path: '/login', element: <LoginPage /> },
+    { path: '/recuperar-clave', element: <PasswordResetPage /> },
     { path: '/403', element: <ForbiddenPage /> },
     {
       element: <ProtectedRoute />,
