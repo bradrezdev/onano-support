@@ -14,6 +14,23 @@
 > **Corregido:** 2026-10-21 — el conteo anterior decía "21/21" y estaba mal. La spec tiene **20** requisitos (C1-C3, T1-T6, P1-P2, R1-R3, A1, W1-W4, D1), no 21.
 > **Actualizada:** 2026-10-21 tras cerrar W1 (adjuntar mensajes al ticket) y acoplar cerrar/reabrir a la fase terminal — **20 ✅ · 0 ⚠️ · 0 ❌ · 0 por decidir**. Verificado con grep, no de memoria. Todos los requisitos de la spec están completos.
 > **Actualizada:** 2026-10-21 tras el lote reportado por el operador (10 correcciones + 2 implementaciones, ver "Lote de operación") — **20 ✅ · 0 ⚠️ · 0 ❌ · 0 por decidir** más **12 requisitos O1-O12** ✅. 344 api + 34 web + 18 Playwright = 396 verde.
+> **Actualizada:** 2026-11-28 tras el panel de detalle del chat (ver "Panel de detalle del chat") — **20 ✅ · 0 ⚠️ · 0 ❌ · 0 por decidir** más **12 requisitos O1-O12** ✅ y **5 requisitos PD1-PD5** ✅.
+
+---
+
+## Panel de detalle del chat (2026-11-28)
+
+El chat iba solo: el cliente, el responsable, las incidencias y lo que el equipo se anotaba quedaban repartidos por la aplicación. El panel los junta al lado del hilo.
+
+| # | Requisito | Estado | Dónde |
+|---|---|---|---|
+| PD1 | Detalle de la conversación: contacto, responsable, incidencias y notas internas, a la derecha del chat | ✅ | `apps/web/src/components/conversation/ConversationDetailPanel.tsx` |
+| PD2 | En pantallas estrechas, abrir el panel desde «Detalle del contacto» y volver al chat conservando el borrador y la posición de lectura | ✅ | `apps/web/src/pages/ConversationDetailPage.tsx` (el chat no se desmonta) |
+| PD3 | Notas internas de la conversación: se leen, se escriben y **nunca** salen por WhatsApp | ✅ | tabla `notes`, `app/api/conversations/[id]/notes/route.ts` |
+| PD4 | Abrir una incidencia desde el chat y vincularla: una sola escritura, y un reintento no abre una segunda | ✅ | `create_conversation_incident` (migración `20251103000000`) |
+| PD5 | Permisos por sección —leer y crear por separado— comprobados en el servidor, no en el navegador | ✅ | `app/api/conversations/[id]/incidents/route.ts`, `.../notes/route.ts` |
+
+**Lo que la implementación destapó de paso:** dos bugs preexistentes que hacían que la bandeja dijera «Sin cliente» en los cien chats y que las incidencias vinculadas nunca se vieran. El embed del cliente volvía bajo el nombre de la tabla (`contacts`) y no bajo el alias que el contrato declara (`contact`), y el recurso embebido volvía como objeto y el aplanado solo sabía leer arreglos. Los dos están corregidos y con prueba.
 
 ---
 
@@ -149,18 +166,20 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 
 ## Por decidir
 
-- (vacío — el último ítem, D1, está resuelto arriba)## Funciones sugeridas (por confirmar, clasificar Must/Should/Later)
+- (vacío — el último ítem, D1, está resuelto arriba)
 
-| Función | Clasificación sugerida |
-|---|---|
-| Responsable del ticket (`assigned_to`) | Must — ya en DB y parcialmente en UI |
-| Prioridad/severidad | Should |
-| SLA o fecha límite (`due_at`) | Should |
-| Etiquetas | Later |
-| Adjuntos (Storage propio, no solo `media_urls` Twilio) | Should |
-| Menciones `@` y notificaciones | Later |
-| Respuestas rápidas | Later |
-| Estado de conversación + indicador de no leídos | Should — `unread_count` ya existe en `conversations` |
+## Funciones sugeridas (por confirmar, clasificar Must/Should/Later)
+
+| Función | Clasificación sugerida | Estado |
+|---|---|---|
+| Responsable del ticket (`assigned_to`) | Must — ya en DB y parcialmente en UI | ✅ 2026-10-21 (O3 y O10: se asigna al crear y desde el detalle) |
+| Prioridad/severidad | Should | ✅ 2026-10-21 (`ticket.priority` + triaje en el detalle) |
+| SLA o fecha límite (`due_at`) | Should | ✅ 2026-10-21 (`tickets.due_at` + tile «Vencidos») |
+| Etiquetas | Later | — |
+| Adjuntos (Storage propio, no solo `media_urls` Twilio) | Should | ✅ 2026-10-21 (W1: adjuntar mensajes al ticket; bucket `whatsapp-media`, los sirve la API) |
+| Menciones `@` y notificaciones | Later | ❌ |
+| Respuestas rápidas | Later | — |
+| Estado de conversación + indicador de no leídos | Should — `unread_count` ya existe en `conversations` | ✅ 2026-10-21 (D1: tile «Sin abrir») |
 | Filtros y vistas guardadas | Should |
 | Búsqueda global | Should |
 | Exportar CSV | Later |
@@ -185,7 +204,7 @@ Todos los requisitos en ✅, los criterios técnicos cumplidos y la sección "Po
 ## Recomendaciones adicionales (del equipo, принято)
 
 1. **Permisos por acción, no por rol.** Definir acciones sueltas ("reabrir tickets", "ver auditoría") y que cada rol sea un paquete de ellas. El Admin puede crear roles nuevos, pero un rol sin nada que configurar es un gafete en blanco — es un llavero: las llaves son los permisos y el rol es el llavero. Además, el sistema debe rechazar la acción por dentro, no solo esconder el botón. Esconder el botón es un letrero de "prohibido pasar" sin puerta.
-   → Estado: ✅. Catálogo `public.permissions` (27 llaves), `public.roles` (nombre + color + is_system), `public.role_permissions` (el llavero). `requirePermission` en el backend; la UI lee el keyring de `/api/me`. Un rol sin llaves se crea y se muestra vacío a propósito: es un gafete en blanco visible, no un fallo diferido.
+   → Estado: ✅. Catálogo `public.permissions` (34 llaves), `public.roles` (nombre + color + is_system), `public.role_permissions` (el llavero). `requirePermission` en el backend; la UI lee el keyring de `/api/me`. Un rol sin llaves se crea y se muestra vacío a propósito: es un gafete en blanco visible, no un fallo diferido.
    → Gotcha registrado: `canWith` en el frontend debe distinguir "el keyring no llegó" (`permissions === undefined`) de "el keyring llegó vacío" (`permissions === []`). Caer al fallback en el segundo caso le regalaría a un rol recién creado todos los poderes de su columna `role` legacy — exactamente lo contrario de un llavero vacío. Hay un test que lo cubre.
 
 2. **Cerrar un ticket = llegar a la última fase.** Si "cerrado" y la fase van por separado, habrá tickets cerrados que siguen "En revisión".
@@ -201,7 +220,7 @@ Todos los requisitos en ✅, los criterios técnicos cumplidos y la sección "Po
    → Estado: ✅. `public.flow_groups` con los cuatro grupos fijos y ordenados, `flows.group_key` opcional. El seed asigna por nombre solo las fases inequívocas; las ambiguas (ej. "Listo") quedan NULL honestamente y las clasifica un humano. La lista de fases (`GET /api/themes`) viaja con los cuatro grupos como vocabulario compartido. Falta exponer el selector en `FlowEditorPage.tsx`.
 
 6. **Notas internas separadas de los chats.** Un comentario interno nunca debe llegar al cliente por accidente. El post-it de la oficina y la carta al cliente van en buzones distintos.
-   → Estado: ✅ por construcción (ver criterio técnico equivalente). Tablas y rutas separadas; el flag explícito sería redundante.
+   → Estado: ✅ por construcción (ver criterio técnico equivalente). Tablas y rutas separadas; el flag explícito sería redundante. **Ahora las notas tienen dueño y pantalla:** se leen y se escriben desde el detalle del chat (`GET`/`POST /api/conversations/:id/notes`, tabla `notes`), y el buzón sigue siendo otro — ninguna ruta escribe `notes` desde `messages`.
 
 7. **"Tomar" una conversación con reglas claras:** fila de chats sin dueño, botón "Tomar" y alerta si nadie lo toma. Es la fila de la caja del súper: si nadie levanta la mano, el cliente espera.
    → Estado: ✅ (parcial). `POST /api/conversations/:id/take` es atómico: `UPDATE ... WHERE assigned_agent_id IS NULL`, y devuelve 409 si otro llegó primero. Índice parcial `conversations_unassigned_idx` para que la cola no se ralentice al crecer. UI: botón "Tomar" en `ConversationDetailPage`. Falta mostrar el contador de "sin dueño" en la bandeja para que la alerta sea visible sin entrar a cada chat.

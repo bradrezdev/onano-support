@@ -37,39 +37,39 @@
 > Ruta: `inline` = lo escribe el padre (ODD por defecto); `delegated` solo con una razón nombrada del Writer trigger (aquí no aplica: una sola unidad de comportamiento por commit).
 
 ### T1 — API: notas internas de la conversación (S3, S7, S8)
-**Status**: pending
+**Status**: done — commit `2248c5b`
 **Route**: inline
 **Spec**: S3, S7, S8
 **Risk**: 3 (contrato nuevo de API, no modifica endpoints existentes)
 **Notes**: `GET /api/conversations/:id/notes` (lectura) y `POST /api/conversations/:id/notes` (alta) sobre la tabla `notes` que ya existe. La nota NUNCA escribe en `messages` (buzones distintos: `notes` es interno, `messages` es WhatsApp).
 
 ### T2 — API: incidencias de la conversación + detalle del responsable (S3, S6, S8)
-**Status**: pending
+**Status**: done — commits `2248c5b` (rutas + función SQL) y `ebf0bbf` (el embed del cliente)
 **Route**: inline
 **Spec**: S3, S6, S8
 **Risk**: 3 (extensión aditiva del detalle de conversación; el endpoint viejo de tickets vinculados no se toca)
 **Notes**: `GET/POST /api/conversations/:id/incidents`. El alta reutiliza `createTicket` + `linkTicketToConversation`.
 
 ### T3 — Web: componente del panel (S1, S4, S5, S6, S7, S8, S9, S10)
-**Status**: pending
+**Status**: done — commit `97ce7fa`
 **Route**: inline
 **Spec**: S1, S4, S5, S6, S7, S8, S9, S10
 **Risk**: 3 (la sección de tickets vinculados sale del hilo y pasa al panel; el resto del chat no cambia)
 
 ### T4 — Web: integración en la página del chat (S1, S2, S3, S9)
-**Status**: pending
+**Status**: done — commit `97ce7fa`
 **Route**: inline
 **Spec**: S1, S2, S3, S9
 **Risk**: 3 (cambia el layout de la página del chat)
 
 ### T5 — Pruebas (S2, S3, S7, S8, S9, S10, S11)
-**Status**: pending
+**Status**: done — `apps/api/integration/conversation-incident.test.ts` (4 controles contra la base real), `apps/web/src/components/conversation/ConversationDetailPanel.test.tsx` (16 casos) y `apps/web/src/pages/ConversationDetailPage.test.tsx` (13 casos)
 **Route**: inline
 **Spec**: S2, S3, S7, S8, S9, S10, S11
 **Risk**: none
 
 ### T6 — Documentación (S11)
-**Status**: pending
+**Status**: done — README (sección «El panel de detalle del chat», tabla de funciones, estructura), AGENTS.md (invariantes) y PRODUCT_SPEC.md (PD1-PD5)
 **Route**: inline
 **Spec**: S11
 **Risk**: none
@@ -104,3 +104,40 @@ Y el prompt (verbatim, Prompt-CRM-Tailwind.md):
 ### L3 — Forecast
 
 Líneas de código autorales estimadas: API ~430 (rutas + servicio + pruebas), Web ~640 (componente + integración + pruebas), docs ~120 → **~1190**. Se committea por unidades de trabajo de ~400 líneas; la estrategia de PR en cadena se decide con el usuario cuando pida el PR.
+
+### L4 — Dos bugs preexistentes que el panel destapó (2026-11-28)
+
+Al abrir el prototipo, la bandeja decía «Sin cliente» en los cien chats y el panel no mostraba ninguna incidencia. Ninguno de los dos era del panel:
+
+- **El embed del cliente volvía bajo el nombre de la tabla.** El `select` pedía `contacts(id, whatsapp_number, name)` y PostgREST lo devolvió como `contacts`, mientras el tipo de la API y el del SPA declaran `contact`. Todo lo que leía `conversation.contact` recibía `undefined`. Ahora el embed va con alias (`contact:contacts(...)`) y la respuesta cumple el contrato que ya declaraban los dos lados.
+- **El recurso embebido volvía como objeto, no como arreglo.** La relación es de N a 1, así que PostgREST entrega un objeto; el aplanado de `listLinkedTickets` solo sabía leer arreglos y devolvía una lista VACÍA contra la base real. Ahora se leen las dos formas (`firstEmbedded`).
+
+El arreglo es del lado de la API: el contrato (`contact`) ya era el mismo en los dos lados, y lo que no cumplía era la implementación.
+
+### L5 — Verificación en el prototipo (2026-11-28)
+
+Stack local, datos sintéticos, sesión real en el navegador:
+
+| Control | Resultado |
+|---|---|
+| Conversación con incidencia y nota | Las dos aparecen en el panel |
+| Los dos botones | Texto visible literal «+ Añadir» (el nombre accesible es «Añadir incidencia» / «Añadir nota interna») |
+| Ancho del panel en escritorio | 360 px |
+| Móvil: abrir desde «Detalle del contacto» | El panel entra como superposición y el foco pasa a «Volver al chat» |
+| Móvil: volver al chat | El borrador («Respuesta a medias») sigue escrito |
+| Conversación vacía | «Sin incidencias abiertas» y «Aún no hay notas internas» |
+| Teclado | Los botones y los formularios se recorren con el foco visible; al guardar, el foco vuelve al botón que abrió el formulario |
+
+Capturas: `panel-escritorio.png` y `panel-movil.png` (fuera del repo; el prototipo corre contra el stack local).
+
+### L6 — Comandos de verificación
+
+```
+pnpm --filter @crm/api typecheck        # limpio
+pnpm --filter @crm/api test             # 464 casos en verde
+pnpm --filter @crm/api test:integration # 4 controles del panel contra la base real
+pnpm --filter @crm/web typecheck        # limpio
+pnpm --filter @crm/web test             # 87 casos en verde
+pnpm --filter @crm/web lint             # 24 warnings (la línea base), 0 errores
+pnpm build                              # api + web
+```

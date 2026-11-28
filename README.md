@@ -12,6 +12,7 @@ Los **clientes** no inician sesión: son registros de control interno. Los **usu
 - [Arquitectura](#arquitectura)
 - [Base de datos](#base-de-datos)
 - [Roles y permisos](#roles-y-permisos)
+- [El panel de detalle del chat](#el-panel-de-detalle-del-chat)
 - [Twilio](#twilio)
 - [Puesta en marcha](#puesta-en-marcha)
 - [Flujo de trabajo](#flujo-de-trabajo)
@@ -106,7 +107,7 @@ Las columnas de credenciales de Twilio se eliminaron de `profiles`: ningún cód
 | `conversations` | Hilo de WhatsApp por cliente. `assigned_agent_id`, `escalated_to_id`, contador de no leídos |
 | `messages` | Mensajes de WhatsApp. `twilio_sid` para correlacionar con Twilio |
 | `conversation_tickets` |many-to-many entre conversación y ticket |
-| `notes` | Notas internas, optionally ancladas a un cliente o a una conversación |
+| `notes` | Notas internas del equipo, ancladas a un cliente o a una conversación. **Nunca son WhatsApp**: el buzón de las anotaciones es distinto del de los mensajes |
 | `pipeline_stages` / `conversation_stages` | **Reservadas, sin uso.** 0 filas y 0 referencias en el código |
 
 ### Dominio: proyectos y tickets
@@ -139,6 +140,7 @@ Las columnas de credenciales de Twilio se eliminaron de `profiles`: ningún cód
 | Función | Para qué |
 |---|---|
 | `resolve_permissions(p_profile_id)` | Resuelve el keyring completo de un usuario en un viaje. Es lo que consume `/api/me` |
+| `create_conversation_incident(...)` | Abre un ticket para el cliente de la conversación y lo vincula en la **misma transacción**. Idempotente por `p_ticket_id`: un reintento devuelve el mismo ticket en vez de abrir una segunda incidencia |
 | `ticket_history_is_append_only()` | Aserta la invariante del historial |
 | `current_user_role_safe()` | Acceso al rol desde SQL sin filtrar filas |
 
@@ -195,6 +197,29 @@ Un rol sin llaves es una **respuesta válida, no un fallo**: existe, se ve vací
 - **Todo se verifica en el backend.** Ocultar un botón es un letrero sin puerta: cada ruta llama `requirePermission`, así que una petición fabricada se rechaza sin importar qué pinte el SPA.
 - **Mezclar campos con permisos distintos en un `PATCH` exige la llave exacta de lo que toca.** En `PATCH /api/tickets/:id`: renombrar es `ticket.update`, reasignar es `ticket.assign`, mover de fase es `ticket.moveFlow`. Pedir la unión dejaría que quien solo puede renombrar también reasigne.
 - **Un keyring vacío no hereda los poderes de la columna legacy.** El cliente decide por `permissions != null` ("¿ya llegó el keyring?"), nunca por `length > 0` — esa comprobación le regalaría a un rol recién creado todos los poderes de su `role` heredada.
+
+---
+
+## El panel de detalle del chat
+
+El chat va acompañado de un panel con el detalle del contacto, el responsable, las incidencias y las notas internas de la conversación. En escritorio es una columna a la derecha del hilo (360 px); en pantallas estrechas se abre desde «Detalle del contacto» y se cierra con «Volver al chat».
+
+| Ruta | Método | Permiso | Qué hace |
+|---|---|---|---|
+| `/api/conversations/:id/incidents` | GET | `conversation.read` + `ticket.read` | Los tickets vinculados al chat |
+| `/api/conversations/:id/incidents` | POST | `conversation.read` + `ticket.create` | Abre un ticket para el cliente del chat y lo vincula, en una transacción |
+| `/api/conversations/:id/notes` | GET | `conversation.read` | Las notas internas del chat |
+| `/api/conversations/:id/notes` | POST | `conversation.assign` | Escribe una nota interna |
+
+**Los permisos son por sección, no de la pantalla.** Leer las incidencias pide `ticket.read` y abrirlas pide `ticket.create`; leer las notas pide `conversation.read` y escribirlas pide `conversation.assign`. Cada ruta comprueba además el acceso a la conversación (`canAccessConversation`) y, para escribir una nota, la titularidad (`canWriteConversation`): un chat sin titular hay que tomarlo antes.
+
+**Una nota interna nunca es un mensaje de WhatsApp.** Las notas viven en `notes`; los mensajes de WhatsApp, en `messages`. Ninguna ruta escribe la primera desde la segunda, así que el buzón de las anotaciones y el del cliente son distintos por construcción.
+
+**Abrir una incidencia es una sola escritura.** La función SQL `create_conversation_incident` inserta el ticket, su bitácora y el vínculo en la misma transacción. El id del ticket lo elige el cliente y lo mantiene entre reintentos: si algo falla, un reintento devuelve el MISMO ticket en vez de abrir una segunda incidencia para el mismo problema. El control de esa garantía vive contra la base real (`apps/api/integration/conversation-incident.test.ts`).
+
+**El chat no se desmonta al abrir el panel**, así que el borrador y la posición de lectura sobreviven sin guardar nada a mano. Al abrirlo el foco entra al panel; al cerrarlo vuelve al botón que lo abrió. Cada sección descarta la respuesta tardía de la conversación anterior: el panel nunca muestra el contacto de un cliente junto a las notas de otro.
+
+Los estados vacíos («Sin incidencias abiertas», «Aún no hay notas internas») aparecen solo cuando la carga autorizada de esa sección terminó; si la carga falla, se muestra el error, nunca el vacío.
 
 ---
 
@@ -447,14 +472,15 @@ pnpm tsx scripts/make-e2e-admin.ts # admin temporal para E2E (bórralo después)
 ```
 apps/
   api/                      # Next.js 16 — App Router bajo src/app
-    src/app/api/            # 42 route handlers (tickets, conversations, users,
+    src/app/api/            # 44 route handlers (tickets, conversations, users,
                             #   roles, themes, categories, webhooks, me, dashboard…)
     src/middleware.ts        # CORS — sin él el SPA ve "Load failed"
     src/lib/                # auth.ts, permissions.ts, phone.ts, sanitize.ts,
                             #   validate.ts, supabase/{server,admin}
     src/services/           # lógica de negocio y queries (tickets, conversations,
                             #   users, roles, themes, categories, audit, inbox,
-                            #   whatsapp-inbound…)
+                            #   whatsapp-inbound, conversation-notes,
+                            #   conversation-incidents…)
     scripts/                # db.ts (admin SQL) + smoke scripts
   web/                      # React 19 + Vite
     src/pages/              # Login, Dashboard, Inbox, ConversationDetail, Contacts,
@@ -462,7 +488,9 @@ apps/
                             #   TicketDetail, Pipeline, Themes, FlowEditor, Users,
                             #   UserDetail, Roles, RoleColors, Audit, Trash, Profile
     src/components/         # layout/ (AppShell, Sidebar, Topbar, ProtectedRoute,
-                            #   RoleGuard) · ui/ (RichTextEditor)
+                            #   RoleGuard) · ui/ (RichTextEditor) ·
+                            #   conversation/ (ConversationDetailPanel, IncidentSection,
+                            #   NoteSection, useConversationSection)
     src/lib/                # api.ts, permissions.ts, roleColors.ts, themes.ts, users.ts
     src/stores/auth.ts      # Zustand: sesión + keyring de permisos
     src/router.tsx          # createBrowserRouter con future v7_relativeSplatPath
