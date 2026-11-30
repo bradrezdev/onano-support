@@ -4,10 +4,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import PasswordResetPage from './PasswordResetPage'
 
 /**
- * Higiene de la contraseña nueva (S4): el correo de recuperación lo manda
- * Supabase y la API no participa. La contraseña que el operador escribe no
- * puede quedar en el almacenamiento del navegador: el único cliente HTTP
- * que la recibe es Supabase.
+ * Higiene de la contraseña nueva: la contraseña que el operador escribe no
+ * puede quedar en el almacenamiento del navegador. El único cliente HTTP que
+ * la recibe es la API del CRM.
  *
  * El jsdom de este proyecto no trae `localStorage`, así que se instala uno
  * que registra TODO lo que se escribe. La aserción mira las escrituras, no
@@ -41,30 +40,20 @@ function installStorage() {
   Object.defineProperty(window, 'localStorage', { value: fake, configurable: true })
 }
 
-const mockUpdateUser = vi.fn()
-const mockGetSession = vi.fn()
-const mockOnAuthStateChange = vi.fn()
+const mockPost = vi.fn()
 
-vi.mock('@/lib/supabase', () => ({
-  supabase: {
-    auth: {
-      updateUser: (...a: unknown[]) => mockUpdateUser(...a),
-      getSession: (...a: unknown[]) => mockGetSession(...a),
-      onAuthStateChange: (...a: unknown[]) => mockOnAuthStateChange(...a),
-    },
+vi.mock('@/lib/api', () => ({
+  api: {
+    post: (...args: unknown[]) => mockPost(...args),
   },
 }))
 
 beforeEach(() => {
   writes.length = 0
   installStorage()
-  mockUpdateUser.mockReset()
-  mockGetSession.mockReset()
-  mockOnAuthStateChange.mockReset()
-  mockOnAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } })
-  mockUpdateUser.mockResolvedValue({ data: {}, error: null })
-  mockGetSession.mockResolvedValue({ data: { session: { user: { id: 'u-1' } } }, error: null })
-  window.location.hash = '#type=recovery'
+  mockPost.mockReset()
+  mockPost.mockResolvedValue(new Response(null, { status: 204 }))
+  window.location.hash = '#reset=' + 'a'.repeat(43)
 })
 
 afterEach(() => {
@@ -82,13 +71,17 @@ describe('PasswordResetPage — higiene de la contraseña', () => {
     )
 
     const password = screen.getByLabelText('Nueva contraseña') as HTMLInputElement
-    fireEvent.change(password, { target: { value: 'Secreto-9931' } })
+    fireEvent.change(password, { target: { value: 'Aa1!Secreto-9931' } })
     fireEvent.click(screen.getByRole('button', { name: /guardar la nueva contraseña/i }))
 
-    await waitFor(() => expect(mockUpdateUser).toHaveBeenCalledWith({ password: 'Secreto-9931' }))
+    await waitFor(() =>
+      expect(mockPost).toHaveBeenCalledWith('/api/identity/reset', {
+        token: 'a'.repeat(43),
+        password: 'Aa1!Secreto-9931',
+      }),
+    )
     await waitFor(() => expect(screen.getByText(/contraseña cambiada/i)).toBeTruthy())
 
-    expect(writes.join(' ')).not.toContain('Secreto-9931')
-    expect(Object.values(window.localStorage).join(' ')).not.toContain('Secreto-9931')
+    expect(writes.join('\n')).not.toContain('Secreto-9931')
   })
 })

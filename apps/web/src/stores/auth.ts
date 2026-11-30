@@ -1,7 +1,5 @@
 import { create } from 'zustand'
-import type { Session, User } from '@supabase/supabase-js'
-import { supabase } from '@/lib/supabase'
-import { API_BASE_URL } from '@/lib/api'
+import { api } from '@/lib/api'
 import type { Role, Permission } from '@/lib/permissions'
 
 export interface Profile {
@@ -23,17 +21,22 @@ export interface Profile {
 interface AuthState {
   initialized: boolean
   loading: boolean
-  session: Session | null
-  user: User | null
+  session: { kind: 'private' } | null
+  user: { id: string; email: string } | null
   profile: Profile | null
 
   hydrate: () => Promise<void>
   signIn: (email: string, password: string) => Promise<void>
-  signUp: (email: string, password: string, displayName?: string) => Promise<void>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
 }
 
+let generation = 0
+type PrivateProfile = Profile & { email: string }
+async function loadPrivate() {
+  const { data } = await api.get<{ data: PrivateProfile }>('/api/me')
+  return { profile: data, user: { id: data.id, email: data.email }, session: { kind: 'private' as const } }
+}
 export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   loading: false,
@@ -45,64 +48,43 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (get().initialized) return
     set({ loading: true })
 
-    const { data } = await supabase.auth.getSession()
-    set({
-      session: data.session,
-      user: data.session?.user ?? null,
-      loading: false,
-    })
-
-    if (data.session?.user) {
-      await get().refreshProfile()
+    const pending = ++generation
+    window.addEventListener('crm:session-expired', clearPrivate)
+    try {
+      const state = await loadPrivate()
+      if (generation === pending) set(state)
+    } catch {
+      if (generation === pending) clearPrivate()
+    } finally {
+      set({ initialized: true, loading: false })
     }
-
-    supabase.auth.onAuthStateChange(async (_event, session) => {
-      set({ session, user: session?.user ?? null })
-      if (session?.user) {
-        await get().refreshProfile()
-      } else {
-        set({ profile: null })
-      }
-    })
-
-    set({ initialized: true })
   },
 
   async signIn(email, password) {
     set({ loading: true })
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) {
+    const pending = ++generation
+    try {
+      await api.post('/api/identity/login', { email, password })
+      const state = await loadPrivate()
+      if (generation === pending) set(state)
+    } catch {
+      throw new Error('No se pudo iniciar sesión. Revisa tus datos o intenta más tarde.')
+    } finally {
       set({ loading: false })
-      throw error
     }
-    set({ loading: false })
-  },
-
-  async signUp(email, password, displayName) {
-    set({ loading: true })
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: displayName ? { data: { display_name: displayName } } : undefined,
-    })
-    if (error) {
-      set({ loading: false })
-      throw error
-    }
-    set({ loading: false })
   },
 
   async signOut() {
-    await supabase.auth.signOut()
-    set({ session: null, user: null, profile: null })
+    await api.post('/api/identity/logout', {})
+    clearPrivate()
   },
 
   /**
    * Loads the signed-in user's profile + resolved permission keyring.
    *
-   * Reads /api/me rather than the profiles table with the anon Supabase
-   * client: permissions live in role_permissions, so the table alone cannot
-   * answer "what may this person do". The API is the single source.
+   * Reads /api/me rather than the profiles table: permissions live in
+   * role_permissions, so the table alone cannot answer "what may this person
+   * do". The API is the single source.
    *
    * If the call fails (offline, API down) the previous profile is kept —
    * better to render stale permissions than to log the user out mid-task.
@@ -111,19 +93,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const user = get().user
     if (!user) return
 
-    const session = get().session
-    if (!session?.access_token) return
-
+    const pending = generation
     try {
-      const res = await fetch(`${API_BASE_URL}/api/me`, {
-        headers: { authorization: `Bearer ${session.access_token}` },
-      })
-      if (!res.ok) return
-      const body = (await res.json()) as { data: Profile }
-      set({ profile: body.data })
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.warn('[auth] refreshProfile failed', err)
+      const state = await loadPrivate()
+      if (generation === pending) set(state)
+    } catch {
+      /* 401 clears state in the API client */
     }
   },
 }))
+
+function clearPrivate() {
+  generation++
+  useAuthStore.setState({ session: null, user: null, profile: null })
+}

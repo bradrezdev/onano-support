@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
-import type { Session } from '@supabase/supabase-js'
-import { getSession } from '@/lib/supabase'
 import TicketDetailPage from './TicketDetailPage'
 
 /**
@@ -24,11 +22,6 @@ vi.mock('react-router-dom', () => ({
   Link: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a {...props}>{children}</a>
   ),
-}))
-
-vi.mock('@/lib/supabase', () => ({
-  getSession: vi.fn().mockResolvedValue({ access_token: 'token-test' }),
-  supabase: { auth: { onAuthStateChange: vi.fn() } },
 }))
 
 vi.mock('@/components/ui/RichTextEditor', () => ({
@@ -221,11 +214,6 @@ const objectUrl = 'blob:mock-url'
 beforeEach(() => {
   cleanup()
   currentTicketId = 't-1'
-  // `vi.restoreAllMocks()` in afterEach clears the implementation of the
-  // mocked session too, so it is armed again here.
-  vi.mocked(getSession).mockResolvedValue({
-    access_token: 'token-test',
-  } as unknown as Session)
   installFetch()
   globalThis.URL.createObjectURL = vi.fn(() => objectUrl)
   globalThis.URL.revokeObjectURL = vi.fn()
@@ -272,7 +260,10 @@ describe('TicketDetailPage — vista previa y descarga', () => {
     )
     expect(call).toBeTruthy()
     const headers = call?.[1]?.headers as unknown as Record<string, string>
-    expect(headers.Authorization).toBe('Bearer token-test')
+    // The CRM authenticates with its own cookie: the browser never holds a
+    // bearer token.
+    expect(headers.Authorization).toBeUndefined()
+    expect(call?.[1]?.credentials).toBe('include')
   })
 
   it('la descarga pide los bytes con download=1 y entrega el archivo con su nombre', async () => {

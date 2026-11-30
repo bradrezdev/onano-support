@@ -1,10 +1,8 @@
 /**
  * Typed fetch wrapper for the Next.js backend at apps/api.
- * Reads the Supabase session JWT from the browser supabase-js client and
- * injects it as `Authorization: Bearer <jwt>` on every request.
+ * The CRM authenticates with its own opaque session cookie, so every request
+ * carries the cookie and never a bearer token.
  */
-
-import { getSession } from './supabase'
 
 export class ApiError extends Error {
   status: number
@@ -19,36 +17,41 @@ export class ApiError extends Error {
   }
 }
 
-const BASE = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '')
+const BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
 /** Exported so the auth store can reach /api/me before apiFetch is usable. */
 export const API_BASE_URL = BASE
 
-async function authHeader(): Promise<Record<string, string>> {
-  const session = await getSession()
-  return session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}
+function apiUrl(path: string) {
+  const url = path.startsWith('http') ? path : BASE + path
+  const origin = new URL(BASE || window.location.origin, window.location.origin).origin
+  if (new URL(url,window.location.origin).origin !== origin) throw new Error('Untrusted API origin')
+  return url
+}
+function onRejected(status: number) {
+  if (status === 401) window.dispatchEvent(new Event('crm:session-expired'))
 }
 
 export async function apiFetch<T>(
   path: string,
   init: RequestInit & { json?: unknown } = {},
 ): Promise<T> {
-  const url = path.startsWith('http') ? path : `${BASE}${path}`
+  const url = apiUrl(path)
   const { json, headers, ...rest } = init
-  const auth = await authHeader()
   const finalHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...auth,
     ...(headers as Record<string, string> | undefined),
   }
 
   const res = await fetch(url, {
     ...rest,
+    credentials: 'include' as const,
     headers: finalHeaders,
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   })
 
   if (!res.ok) {
+    onRejected(res.status)
     type ErrorBody = { code?: string; message?: string; details?: unknown }
     let body: ErrorBody | null = null
     try {
@@ -82,7 +85,7 @@ export const api = {
  * A binary response: the bytes plus the headers the API used to describe them.
  *
  * The API serves the attachment itself (not a signed URL that outlives the
- * permission), so the browser has to carry the Bearer token on every single
+ * permission), so the browser carries the session cookie on every single
  * request and the API re-checks the authorization each time.
  */
 export interface RawFile {
@@ -101,19 +104,19 @@ export async function apiFetchRaw(
   path: string,
   init: RequestInit = {},
 ): Promise<RawFile> {
-  const url = path.startsWith('http') ? path : `${BASE}${path}`
+  const url = apiUrl(path)
   const { headers, ...rest } = init
-  const auth = await authHeader()
 
   const res = await fetch(url, {
     ...rest,
+    credentials: 'include' as const,
     headers: {
-      ...auth,
       ...(headers as Record<string, string> | undefined),
     },
   })
 
   if (!res.ok) {
+    onRejected(res.status)
     type ErrorBody = { code?: string; message?: string }
     let body: ErrorBody | null = null
     try {

@@ -5,6 +5,7 @@ import clsx from 'clsx'
 import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
+import { passwordPolicyMessage } from '@/lib/password-policy'
 import type { UserWithProfile } from '@/lib/users'
 
 export default function UsersPage() {
@@ -220,7 +221,9 @@ function CreateUserModal({
     )
   }
 
-  const passwordTooShort = password.length > 0 && password.length < 8
+  // La misma política que aplica la API: la regla viene del módulo que
+  // consulta el servidor, y aquí solo se traduce el problema a un mensaje.
+  const passwordProblem = password.length > 0 ? passwordPolicyMessage(password) : null
 
   return (
     <div
@@ -286,13 +289,14 @@ function CreateUserModal({
               id="nu-password"
               type="text"
               required
-              minLength={8}
+              minLength={10}
+              maxLength={50}
               className="input mt-1 font-mono"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            {passwordTooShort ? (
-              <p className="mt-1 text-xs text-amber-700">Mínimo 8 caracteres.</p>
+            {passwordProblem ? (
+              <p className="mt-1 text-xs text-amber-700">{passwordProblem}</p>
             ) : (
               <p className="mt-1 text-xs text-slate-500">
                 Se la entregas a la persona; cámbiala al entrar.
@@ -312,7 +316,7 @@ function CreateUserModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || passwordTooShort}
+              disabled={submitting || passwordProblem !== null}
               className="btn-primary"
             >
               {submitting ? 'Creando…' : 'Crear usuario'}

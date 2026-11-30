@@ -3,10 +3,9 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import PasswordResetPage from './PasswordResetPage'
 import LoginPage from './LoginPage'
-import { captureRecoveryLink, recoveryPending } from '@/lib/recovery-link'
 
 /**
- * La página de recuperación de contraseña.
+ * La página de recuperación de contraseña (identidad privada).
  *
  * Estos casos fijan el contrato:
  * - El enlace del correo se pide con el correo del operador.
@@ -14,23 +13,15 @@ import { captureRecoveryLink, recoveryPending } from '@/lib/recovery-link'
  *   escribe.
  * - La respuesta es la misma exista o no la cuenta, y también si el envío
  *   falla: la pantalla no sirve para enumerar cuentas.
- * - El enlace de recuperación (tokens en el hash) cambia la página al
- *   formulario de la contraseña nueva, y al guardarla cambia la contraseña.
+ * - El token del enlace (en el hash) cambia la página al formulario de la
+ *   contraseña nueva, y al guardarla la API la consume una sola vez.
  */
 
-const mockResetPasswordForEmail = vi.fn()
-const mockUpdateUser = vi.fn()
-const mockGetSession = vi.fn()
-const mockOnAuthStateChange = vi.fn()
+const mockPost = vi.fn()
 
-vi.mock('@/lib/supabase', () => ({
-  supabase: {
-    auth: {
-      resetPasswordForEmail: (...args: unknown[]) => mockResetPasswordForEmail(...args),
-      updateUser: (...args: unknown[]) => mockUpdateUser(...args),
-      getSession: (...args: unknown[]) => mockGetSession(...args),
-      onAuthStateChange: (...args: unknown[]) => mockOnAuthStateChange(...args),
-    },
+vi.mock('@/lib/api', () => ({
+  api: {
+    post: (...args: unknown[]) => mockPost(...args),
   },
 }))
 
@@ -38,27 +29,13 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     session: null,
     signIn: vi.fn(),
-    signUp: vi.fn(),
   }),
 }))
 
 beforeEach(() => {
-  mockResetPasswordForEmail.mockReset()
-  mockUpdateUser.mockReset()
-  mockGetSession.mockReset()
-  mockOnAuthStateChange.mockReset()
-  mockOnAuthStateChange.mockReturnValue({
-    data: { subscription: { unsubscribe: vi.fn() } },
-  })
-  mockResetPasswordForEmail.mockResolvedValue({ data: {}, error: null })
-  mockUpdateUser.mockResolvedValue({ data: {}, error: null })
-  mockGetSession.mockResolvedValue({ data: { session: { user: { id: 'u-1' } } }, error: null })
+  mockPost.mockReset()
+  mockPost.mockResolvedValue(new Response(null, { status: 204 }))
   window.location.hash = ''
-  try {
-    window.sessionStorage.clear()
-  } catch {
-    // Este entorno puede no traer sessionStorage.
-  }
 })
 
 afterEach(() => {
@@ -67,14 +44,11 @@ afterEach(() => {
 
 function renderReset(hash = '') {
   window.location.hash = hash
-  // La página lee lo que capturó `lib/supabase.ts` antes de crear el cliente;
-  // en la prueba el cliente está mockeado, así que se captura aquí.
-  captureRecoveryLink()
   return render(
     <MemoryRouter initialEntries={['/recuperar-clave']}>
       <Routes>
         <Route path="/recuperar-clave" element={<PasswordResetPage />} />
-        <Route path="/inbox" element={<div>El CRM</div>} />
+        <Route path="/login" element={<div>Entrar</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -154,9 +128,7 @@ describe('PasswordResetPage — pedir el enlace', () => {
     fireEvent.click(screen.getByRole('button', { name: /enviar enlace/i }))
 
     await waitFor(() =>
-      expect(mockResetPasswordForEmail).toHaveBeenCalledWith('ana@empresa.com', {
-        redirectTo: `${window.location.origin}/recuperar-clave`,
-      }),
+      expect(mockPost).toHaveBeenCalledWith('/api/identity/forgot', { email: 'ana@empresa.com' }),
     )
     await waitFor(() => expect(screen.getByText(/revisa tu correo/i)).toBeTruthy())
     // La misma respuesta exista o no la cuenta.
@@ -171,7 +143,7 @@ describe('PasswordResetPage — pedir el enlace', () => {
     fireEvent.click(screen.getByRole('button', { name: /enviar enlace/i }))
 
     await waitFor(() => expect(screen.getByText(/no es válido/i)).toBeTruthy())
-    expect(mockResetPasswordForEmail).not.toHaveBeenCalled()
+    expect(mockPost).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(email)
   })
 
@@ -180,10 +152,7 @@ describe('PasswordResetPage — pedir el enlace', () => {
     // un error de envío distingue «esta cuenta existe» de «esta cuenta no».
     // Enseñar el error en la pantalla convierte la página en un enumerador
     // de cuentas: la respuesta tiene que ser la misma en todos los casos.
-    mockResetPasswordForEmail.mockResolvedValue({
-      data: {},
-      error: { message: 'Error sending recovery email' },
-    })
+    mockPost.mockRejectedValue(new Error('Private recovery mail not configured'))
     renderReset()
 
     const email = screen.getByLabelText('Correo') as HTMLInputElement
@@ -199,8 +168,10 @@ describe('PasswordResetPage — pedir el enlace', () => {
 })
 
 describe('PasswordResetPage — la contraseña nueva', () => {
+  const token = 'a'.repeat(43)
+
   it('el enlace de recuperación cambia la página al formulario de la clave', async () => {
-    renderReset('#access_token=abc&type=recovery&expires_in=3600')
+    renderReset('#reset=' + token)
 
     await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
     const password = screen.getByLabelText('Nueva contraseña') as HTMLInputElement
@@ -208,8 +179,15 @@ describe('PasswordResetPage — la contraseña nueva', () => {
     expect(password.required).toBe(true)
   })
 
+  it('el token sale de la URL en cuanto se lee', async () => {
+    renderReset('#reset=' + token)
+
+    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
+    expect(window.location.hash).toBe('')
+  })
+
   it('el botón de mostrar contraseña cambia el tipo del campo', async () => {
-    renderReset('#type=recovery')
+    renderReset('#reset=' + token)
 
     await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
     const password = screen.getByLabelText('Nueva contraseña') as HTMLInputElement
@@ -226,95 +204,60 @@ describe('PasswordResetPage — la contraseña nueva', () => {
   })
 
   it('guarda la contraseña nueva y lo confirma', async () => {
-    renderReset('#type=recovery')
+    renderReset('#reset=' + token)
 
     await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
     const password = screen.getByLabelText('Nueva contraseña') as HTMLInputElement
-    fireEvent.change(password, { target: { value: 'una-clave-nueva' } })
+    fireEvent.change(password, { target: { value: 'Aa1!una-clave-nueva' } })
     fireEvent.click(screen.getByRole('button', { name: /guardar la nueva contraseña/i }))
 
     await waitFor(() =>
-      expect(mockUpdateUser).toHaveBeenCalledWith({ password: 'una-clave-nueva' }),
+      expect(mockPost).toHaveBeenCalledWith('/api/identity/reset', {
+        token,
+        password: 'Aa1!una-clave-nueva',
+      }),
     )
     await waitFor(() => expect(screen.getByText(/contraseña cambiada/i)).toBeTruthy())
   })
 
-  it('sin sesión de recuperación no se cambia nada: se pide un enlace nuevo', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: null }, error: null })
-    renderReset('#type=recovery')
-
-    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
-    const password = screen.getByLabelText('Nueva contraseña') as HTMLInputElement
-    fireEvent.change(password, { target: { value: 'una-clave-nueva' } })
-    fireEvent.click(screen.getByRole('button', { name: /guardar la nueva contraseña/i }))
-
-    await waitFor(() => expect(mockUpdateUser).not.toHaveBeenCalled())
-    await waitFor(() => expect(screen.getByLabelText('Correo')).toBeTruthy())
-  })
-
   it('una clave corta se rechaza en el campo, no en el servidor', async () => {
-    renderReset('#type=recovery')
+    renderReset('#reset=' + token)
 
     await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
     const password = screen.getByLabelText('Nueva contraseña') as HTMLInputElement
     fireEvent.change(password, { target: { value: 'corta' } })
     fireEvent.click(screen.getByRole('button', { name: /guardar la nueva contraseña/i }))
 
-    await waitFor(() => expect(screen.getByText(/al menos 6 caracteres/i)).toBeTruthy())
-    expect(mockUpdateUser).not.toHaveBeenCalled()
-  })
-})
-
-describe('PasswordResetPage — enlaces vencidos y recargas', () => {
-  it('un enlace ya usado avisa y deja pedir otro', () => {
-    // GoTrue devuelve el error en el hash cuando el token venció o ya se usó.
-    // Antes la página caía en el formulario del correo SIN decir nada: el
-    // operador no tenía forma de saber que su enlace ya no servía.
-    renderReset(
-      '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired',
-    )
-
-    expect(screen.getByText(/ya venció o ya se usó/i)).toBeTruthy()
-    expect(screen.getByLabelText('Correo')).toBeTruthy()
-    expect(screen.queryByLabelText('Nueva contraseña')).toBeNull()
+    await waitFor(() => expect(screen.getByText(/al menos 10 caracteres/i)).toBeTruthy())
+    expect(mockPost).not.toHaveBeenCalled()
   })
 
-  it('recargar el formulario de la clave no lo pierde', async () => {
-    // Primera carga: llega el enlace con los tokens.
-    const first = renderReset('#access_token=abc&type=recovery')
-    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
-    expect(recoveryPending()).toBe(true)
-    first.unmount()
+  it('una clave sin mayúscula, número o símbolo se rechaza en el campo', async () => {
+    renderReset('#reset=' + token)
 
-    // Recarga (o HMR): la URL ya no trae el hash, pero la sesión sigue viva.
-    renderReset('')
     await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
-  })
-
-  it('sin sesión, la recarga vuelve a pedir el enlace', async () => {
-    const first = renderReset('#access_token=abc&type=recovery')
-    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
-    first.unmount()
-
-    mockGetSession.mockResolvedValue({ data: { session: null }, error: null })
-    renderReset('')
-    await waitFor(() => expect(screen.getByLabelText('Correo')).toBeTruthy())
-    expect(screen.queryByLabelText('Nueva contraseña')).toBeNull()
-  })
-
-  it('al guardar la clave la marca se limpia: otra visita no pide cambiarla', async () => {
-    const first = renderReset('#access_token=abc&type=recovery')
-    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
-    fireEvent.change(screen.getByLabelText('Nueva contraseña'), {
-      target: { value: 'una-clave-nueva' },
-    })
+    const password = screen.getByLabelText('Nueva contraseña') as HTMLInputElement
+    fireEvent.change(password, { target: { value: 'todasminusculas' } })
     fireEvent.click(screen.getByRole('button', { name: /guardar la nueva contraseña/i }))
-    await waitFor(() => expect(screen.getByText(/contraseña cambiada/i)).toBeTruthy())
-    expect(recoveryPending()).toBe(false)
-    first.unmount()
 
-    renderReset('')
-    expect(screen.getByLabelText('Correo')).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByText(/necesita al menos una mayúscula/i)).toBeTruthy(),
+    )
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('un enlace que ya no sirve avisa y deja pedir otro', async () => {
+    mockPost.mockRejectedValue(new Error('invalid_link'))
+    renderReset('#reset=' + token)
+
+    await waitFor(() => expect(screen.getByLabelText('Nueva contraseña')).toBeTruthy())
+    const password = screen.getByLabelText('Nueva contraseña') as HTMLInputElement
+    fireEvent.change(password, { target: { value: 'Aa1!una-clave-nueva' } })
+    fireEvent.click(screen.getByRole('button', { name: /guardar la nueva contraseña/i }))
+
+    await waitFor(() =>
+      expect(screen.getByText(/no se pudo cambiar la contraseña/i)).toBeTruthy(),
+    )
   })
 })
 

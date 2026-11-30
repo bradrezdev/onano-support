@@ -1,18 +1,25 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { hash, verify } from '@node-rs/argon2'
+import { passwordPolicyProblem, type PasswordProblem } from './password-policy'
 
-// 10–50 characters with at least one uppercase, one lowercase, one digit and
-// one symbol. Symbols exclude whitespace so a trailing space never counts.
-export function passwordProblem(password: string): string | null {
-  const length = [...password].length
-  if (length < 10 || length > 50) return 'Password must be 10–50 characters'
-  if (!/\p{Lu}/u.test(password)) return 'Password must contain an uppercase letter'
-  if (!/\p{Ll}/u.test(password)) return 'Password must contain a lowercase letter'
-  if (!/\p{Nd}/u.test(password)) return 'Password must contain a digit'
-  if (!/[^\p{L}\p{N}\s]/u.test(password)) return 'Password must contain a symbol'
-  return null
+// La regla vive en `password-policy.ts` (puro, sin dependencias) porque la
+// SPA consulta la MISMA función: dos copias de la regla divergen, y ya
+// divergieron. Aquí solo se traduce el problema a un mensaje.
+const MESSAGES: Record<PasswordProblem, string> = {
+  too_short: 'Password must be 10–50 characters',
+  too_long: 'Password must be 10–50 characters',
+  missing_uppercase: 'Password must contain an uppercase letter',
+  missing_lowercase: 'Password must contain a lowercase letter',
+  missing_digit: 'Password must contain a digit',
+  missing_symbol: 'Password must contain a symbol',
 }
-export const passwordAllowed = (password: string) => passwordProblem(password) === null
+
+/** El mensaje del problema, en inglés (API y CLI del operador). */
+export function passwordProblem(password: string): string | null {
+  const problem = passwordPolicyProblem(password)
+  return problem ? MESSAGES[problem] : null
+}
+export const passwordAllowed = (password: string) => passwordPolicyProblem(password) === null
 export const newToken = () => randomBytes(32).toString('base64url')
 export const validToken = (value: string) => /^[\w-]{43}$/.test(value)
 export const tokenDigest = (value: string) => createHash('sha256').update(value).digest('hex')

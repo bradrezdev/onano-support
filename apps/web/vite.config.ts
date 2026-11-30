@@ -8,6 +8,9 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      // La política de contraseña es UN solo módulo y lo consultan la API y
+      // la SPA: dos copias de la regla divergen (y ya divergieron).
+      '@policy': path.resolve(__dirname, '../api/src/services/private-auth/password-policy.ts'),
     },
   },
   server: {

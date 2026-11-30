@@ -94,14 +94,13 @@ test.describe('lote de fixes', () => {
     const scratch = `e2e.scratch.${Date.now()}`
     const renamed = `${scratch}.renamed`
 
-    const token = await page.evaluate(async () => {
-      const { supabase } = await import('/src/lib/supabase')
-      const { data } = await supabase.auth.getSession()
-      return data.session?.access_token ?? ''
-    })
+    // The CRM authenticates with its own opaque cookie: `page.request` shares
+    // the browser context, so the session cookie travels with the call. The
+    // API only accepts writes from the exact web origin.
+    const apiHeaders = { Origin: 'http://localhost:5173', 'Content-Type': 'application/json' }
 
     const created = await page.request.post('http://localhost:3000/api/categories', {
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: apiHeaders,
       data: { name: scratch },
     })
     expect(created.status()).toBe(201)
@@ -117,7 +116,7 @@ test.describe('lote de fixes', () => {
       await expect(page.getByText(renamed)).toBeVisible()
     } finally {
       const list = await page.request.get('http://localhost:3000/api/categories', {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: apiHeaders,
       })
       const body = (await list.json()) as { data: { id: string; name: string; children: unknown[] }[] }
       const flat: { id: string; name: string }[] = []
@@ -127,7 +126,7 @@ test.describe('lote de fixes', () => {
       }
       const target = flat.find((c) => c.name === renamed)
       if (target) await page.request.delete(`http://localhost:3000/api/categories/${target.id}`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: apiHeaders,
       })
     }
   })
@@ -142,7 +141,7 @@ test.describe('lote de fixes', () => {
     // be re-runnable.
     const email = `creado.e2e.${Date.now()}@example.test`
     await page.getByLabel(/^email$/i).fill(email)
-    await page.getByLabel(/contraseña temporal/i).fill('e2e-creado-1234')
+    await page.getByLabel(/contraseña temporal/i).fill('Aa1!e2e-creado')
     await page.getByRole('button', { name: /crear usuario/i }).click()
     await expect(page.getByRole('heading', { name: /usuario creado/i })).toBeVisible()
     await expect(page.getByText(email).first()).toBeVisible()
