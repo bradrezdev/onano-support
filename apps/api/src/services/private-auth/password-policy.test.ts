@@ -3,7 +3,7 @@ import { hashPassword, passwordAllowed, passwordProblem } from './crypto'
 
 describe('private password policy', () => {
   it('accepts 10 to 50 characters with every required class', () => {
-    expect(passwordAllowed('Onano1234$')).toBe(true)
+    expect(passwordAllowed('Ejemplo1!Clave')).toBe(true)
     expect(passwordAllowed('Aa1!' + 'x'.repeat(46))).toBe(true)
   })
 
@@ -16,11 +16,11 @@ describe('private password policy', () => {
     expect(passwordProblem('onano1234$')).toBe('Password must contain an uppercase letter')
     expect(passwordProblem('ONANO1234$')).toBe('Password must contain a lowercase letter')
     expect(passwordProblem('OnanoAbcd$')).toBe('Password must contain a digit')
-    expect(passwordProblem('Onano12345')).toBe('Password must contain a symbol')
+    expect(passwordProblem('Ejemplo1Clave')).toBe('Password must contain a symbol')
   })
 
   it('does not count whitespace as a symbol', () => {
-    expect(passwordProblem('Onano1234 ')).toBe('Password must contain a symbol')
+    expect(passwordProblem('Ejemplo1Clave ')).toBe('Password must contain a symbol')
   })
 
   it('refuses to hash a password that breaks the policy', () => {

@@ -4,7 +4,7 @@ import { passwordPolicyProblem } from '@policy'
 
 describe('política de contraseña (SPA)', () => {
   it('acepta una contraseña que cumple la política', () => {
-    expect(passwordPolicyMessage('Onano1234$')).toBeNull()
+    expect(passwordPolicyMessage('Ejemplo1!Clave')).toBeNull()
   })
 
   it('no acusa a un campo vacío antes de que el operador escriba', () => {
@@ -13,13 +13,13 @@ describe('política de contraseña (SPA)', () => {
 
   it('decide lo mismo que la regla compartida con la API', () => {
     const muestras = [
-      'Onano1234$',
-      'Onano1234 ',
+      'Ejemplo1!Clave',
+      'Ejemplo1Clave ',
       'Corta1!',
       'onano1234$',
       'ONANO1234$',
       'OnanoAbcd$',
-      'Onano12345',
+      'Ejemplo1!Clave',
       'ÄÖÜabcd1234$',
       'Ñ12345678$',
       'Aa1!' + 'x'.repeat(47),
