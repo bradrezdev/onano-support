@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       controlled_failure:
-        description: 'Inyecta un fallo controlado (unit|lint|build|e2e|none)'
+        description: 'Inyecta un fallo controlado (unit|lint|build|e2e|private-identity|none)'
         type: choice
         default: 'none'
         options:
@@ -21,6 +21,7 @@ on:
           - lint
           - build
           - e2e
+          - private-identity
 
 # Least privilege: this workflow only reads the repository.
 permissions:
@@ -208,6 +209,44 @@ jobs:
       - name: Seed synthetic data
         run: pnpm --filter @crm/api exec tsx scripts/seed-synthetic.ts
 
+      # The CRM authenticates against crm_identity with its own cookie, so the
+      # instance needs two things the CLI stack does not bring: TLS in
+      # PostgreSQL (the identity pool refuses an unverified connection) and the
+      # two dedicated logins with the least privilege that needs.
+      - name: Prepare private identity (TLS + dedicated logins)
+        run: |
+          set -euo pipefail
+          db=$(docker ps --filter "label=com.supabase.cli.project=onano-support-ci" --format '{{.Names}}' | grep '^supabase_db_' | head -1)
+          if [ -z "$db" ]; then
+            db=$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -1)
+          fi
+          [ -n "$db" ] || { echo "::error::No se encontró el contenedor de PostgreSQL"; exit 1; }
+          pgport=$(python3 -c 'import os,sys,urllib.parse;print(urllib.parse.urlparse(os.environ["DATABASE_URL"]).port or 5432)')
+          mkdir -p "$RUNNER_TEMP/tls"
+          openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -keyout "$RUNNER_TEMP/tls/key.pem" -out "$RUNNER_TEMP/tls/cert.pem" >/dev/null 2>&1
+          docker cp "$RUNNER_TEMP/tls/cert.pem" "$db:/var/lib/postgresql/data/server.crt" >/dev/null
+          docker cp "$RUNNER_TEMP/tls/key.pem" "$db:/var/lib/postgresql/data/server.key" >/dev/null
+          docker exec -u root "$db" sh -ec 'chown postgres:postgres /var/lib/postgresql/data/server.crt /var/lib/postgresql/data/server.key; chmod 600 /var/lib/postgresql/data/server.key'
+          sql() { docker exec -i "$db" psql -X -q -v ON_ERROR_STOP=1 -U supabase_admin -d postgres "$@"; }
+          sql -c "alter system set ssl='on'" >/dev/null
+          sql -c "alter system set ssl_cert_file='/var/lib/postgresql/data/server.crt'" >/dev/null
+          sql -c "alter system set ssl_key_file='/var/lib/postgresql/data/server.key'" >/dev/null
+          sql -c "select pg_reload_conf()" >/dev/null
+          runtime_pw=$(openssl rand -hex 24)
+          operator_pw=$(openssl rand -hex 24)
+          {
+            printf "create role crm_auth_runtime login password '%s' in role crm_credential_writer;\n" "$runtime_pw"
+            printf "create role crm_auth_operator login password '%s' in role crm_enrollment_operator;\n" "$operator_pw"
+          } | sql >/dev/null
+          {
+            echo "CRM_WEB_ORIGIN=http://localhost:5173"
+            echo "CRM_PRIVATE_PROVISIONING=enabled"
+            echo "CRM_IDENTITY_DATABASE_URL=postgresql://crm_auth_runtime:${runtime_pw}@127.0.0.1:${pgport}/postgres"
+            echo "CRM_DATABASE_CA_PEM=$(cat "$RUNNER_TEMP/tls/cert.pem")"
+          } >> "$GITHUB_ENV"
+
       - name: Start API
         run: |
           pnpm --filter @crm/api dev > /tmp/api.log 2>&1 &
@@ -336,3 +375,23 @@ jobs:
             /tmp/migrate-conflict.log
           retention-days: 7
           if-no-files-found: warn
+
+  private-identity:
+    name: Identidad privada (HTTP, SMTP TLS, GoTrue detenido)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: CI=true pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@v1
+        with:
+          version: v2.122.0
+      - name: Run all private HTTP controls on a disposable local project
+        env:
+          CONTROL_MODE: ${{ inputs.controlled_failure == 'private-identity' && 'private-identity' || 'none' }}
+        run: bash scripts/ci/private-identity/run.sh "$CONTROL_MODE"
