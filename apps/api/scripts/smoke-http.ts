@@ -1,27 +1,27 @@
 /**
- * HTTP smoke test: exercises the real route handlers over a real JWT, which
- * the unit tests cannot do (they call the handler with a mocked auth module).
+ * HTTP smoke test: exercises the real route handlers over a real session,
+ * which the unit tests cannot do (they call the handler with a mocked auth
+ * module).
  *
- * Signs in as the existing admin by minting a magic link with the service role
- * and exchanging it for a session — no password needed, and it exercises the
- * same auth path the SPA uses.
+ * Signs in against the private CRM identity: the session is the opaque cookie
+ * the API issues, the same path the SPA uses. The password is never in the
+ * repo: it comes from the environment.
  *
- *   cd apps/api && pnpm tsx scripts/smoke-http.ts
+ *   cd apps/api && SMOKE_ADMIN_PASSWORD=… pnpm tsx scripts/smoke-http.ts
  */
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
+import { loginSession } from './lib/session'
 
 const URL = process.env.SUPABASE_URL!
 const SERVICE = process.env.SUPABASE_SECRET_KEY!
-// This project names the client-side key with the newer Supabase vocabulary
-// (`publishable`) rather than the older `anon`. Accept either so the script
-// does not rot if the key is renamed back.
-const ANON =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-  process.env.SUPABASE_ANON_KEY ??
-  process.env.SUPABASE_PUBLIC_KEY!
 const BASE = 'http://localhost:3000'
-const ADMIN_EMAIL = 'b.nunez@hotmail.es'
+const ADMIN_EMAIL = process.env.SMOKE_ADMIN_EMAIL ?? 'b.nunez@hotmail.es'
+const ADMIN_PASSWORD = process.env.SMOKE_ADMIN_PASSWORD
+if (!ADMIN_PASSWORD) {
+  console.error('FALLO: falta SMOKE_ADMIN_PASSWORD.')
+  process.exit(2)
+}
 
 let failures = 0
 function check(label: string, ok: boolean, detail = '') {
@@ -34,32 +34,15 @@ async function main() {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  // --- mint a session for the admin --------------------------------------
-  const { data: link, error: linkErr } = await service.auth.admin.generateLink({
-    type: 'magiclink',
-    email: ADMIN_EMAIL,
-  })
-  if (linkErr) throw new Error(`generateLink: ${linkErr.message}`)
-  const tokenHash = link.properties?.hashed_token
-  if (!tokenHash) throw new Error('no hashed_token in generateLink result')
-
-  const anon = createClient(URL, ANON, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-  const { data: sess, error: sessErr } = await anon.auth.verifyOtp({
-    token_hash: tokenHash,
-    type: 'magiclink',
-  })
-  if (sessErr) throw new Error(`verifyOtp: ${sessErr.message}`)
-  const jwt = sess.session?.access_token
-  if (!jwt) throw new Error('no access token')
-  check('minted a real admin session', true, ADMIN_EMAIL)
+  // --- open a private CRM session for the admin ---------------------------
+  const cookie = await loginSession(ADMIN_EMAIL, ADMIN_PASSWORD!)
+  check('opened a private CRM session', true, ADMIN_EMAIL)
 
   const call = async (path: string, init: RequestInit = {}) => {
     const res = await fetch(`${BASE}${path}`, {
       ...init,
       headers: {
-        Authorization: `Bearer ${jwt}`,
+        Cookie: cookie,
         'Content-Type': 'application/json',
         ...(init.headers ?? {}),
       },

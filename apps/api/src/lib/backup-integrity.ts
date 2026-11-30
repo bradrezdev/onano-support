@@ -37,7 +37,7 @@ export interface BackupManifest {
   commit: string
   date: string
   migrations: Array<{ filename: string; applied_at: string }>
-  account: { email: string; password: string }
+  account: { id: string; email: string; password: string }
   contact: {
     id: string
     whatsapp_number: string

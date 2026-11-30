@@ -28,7 +28,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, appendFileSync, chmodSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { Client } from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import {
@@ -449,7 +449,11 @@ async function callRoute<TContext>(
   ctx: TContext,
 ): Promise<{ status: number; body: any }> {
   const request = new Request(`http://127.0.0.1${path}`, {
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: {
+      Cookie: `crm-dev-session=${token}`,
+      'Content-Type': 'application/json',
+      origin: 'http://localhost:5173',
+    },
   })
   const res = await handler(request, ctx)
   const text = await res.text()
@@ -575,19 +579,13 @@ async function main() {
     auth: { persistSession: false },
   })
 
-  // La cuenta puede existir de una corrida anterior: se borra para repetibilidad.
-  const { data: copyUsers } = await rest.auth.admin.listUsers({ page: 1, perPage: 200 })
-  const previous = copyUsers?.users.find((u) => u.email?.toLowerCase() === manifest.account.email)
-  if (previous) await rest.auth.admin.deleteUser(previous.id)
-
-  const { data: createdUser, error: createErr } = await rest.auth.admin.createUser({
-    email: manifest.account.email,
-    password: manifest.account.password,
-    email_confirm: true,
-    user_metadata: { display_name: 'Backup Muestra' },
-  })
-  if (createErr) fail('restauración', `no se pudo crear la cuenta en la copia: ${createErr.message}`)
-  const copyUserId = createdUser.user.id
+  // La identidad de la muestra viaja en su propio archivo del respaldo: el
+  // volcado de `public` no lleva credenciales de nadie.
+  const identitySample = join(backupDir, 'identity-sample.sql')
+  if (!existsSync(identitySample)) {
+    fail('restauración', 'el respaldo no trae la identidad de la muestra')
+  }
+  const copyUserId = manifest.account.id
 
   // El SQL de la muestra se escribe FUERA del respaldo: el directorio del
   // respaldo es la fuente y no se toca (su integridad está verificada).
@@ -597,7 +595,7 @@ async function main() {
     [
       '-- Muestra restaurada desde el manifiesto del respaldo.',
       `insert into public.contacts (id, whatsapp_number, name, country) values (${q(manifest.contact.id)}, ${q(manifest.contact.whatsapp_number)}, ${q(manifest.contact.name)}, ${q(manifest.contact.country)}) on conflict (id) do nothing;`,
-      `insert into public.profiles (id, display_name, role, role_key) values (${q(copyUserId)}, 'Backup Muestra', 'soporte', 'soporte') on conflict (id) do nothing;`,
+      `insert into public.profiles (id, display_name, role, role_key, created_by) values (${q(copyUserId)}, 'Backup Muestra', 'soporte', 'soporte', ${q(copyUserId)}) on conflict (id) do nothing;`,
       `insert into public.conversations (id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count) values (${q(manifest.conversation.id)}, ${q(manifest.contact.id)}, ${q(copyUserId)}, 'open', now(), ${q(manifest.conversation.body)}, 0) on conflict (id) do nothing;`,
       `insert into public.messages (conversation_id, direction, body) values (${q(manifest.conversation.id)}, 'in', ${q(manifest.conversation.body)});`,
       '',
@@ -605,6 +603,7 @@ async function main() {
   )
 
   try {
+    runPsql(psqlTarget(restoreEnv.dbUrl), ['-v', 'ON_ERROR_STOP=1', '-f', identitySample])
     runPsql(psqlTarget(restoreEnv.dbUrl), ['-v', 'ON_ERROR_STOP=1', '-f', sampleSqlPath])
   } catch (e) {
     const out = `${(e as { stdout?: string }).stdout ?? ''}${(e as { stderr?: string }).stderr ?? ''}`
@@ -633,28 +632,38 @@ async function main() {
 
   // ---------------------------------------------------------------- 8 · verificación
   console.log('== 8 · verificación en la instancia restaurada ==')
-  const browser = createClient(restoreEnv.apiUrl, restoreEnv.publishableKey, {
-    auth: { persistSession: false },
-  })
-  const { data: session, error: signInErr } = await browser.auth.signInWithPassword({
-    email: manifest.account.email,
-    password: manifest.account.password,
-  })
-  if (signInErr) fail('verificación', `el inicio de sesión falló en la copia: ${signInErr.message}`)
-  const token = session.session?.access_token
-  if (!token) fail('verificación', 'la copia no devolvió token de sesión')
-
   process.env.SUPABASE_URL = restoreEnv.apiUrl
   process.env.SUPABASE_SECRET_KEY = restoreEnv.secretKey
   process.env.NEXT_PUBLIC_SUPABASE_URL = restoreEnv.apiUrl
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = restoreEnv.publishableKey
   process.env.DATABASE_URL = restoreEnv.dbUrl
+  process.env.CRM_WEB_ORIGIN = 'http://localhost:5173'
+  // El ensayo llama a los handlers en proceso: la sesión privada se abre
+  // directamente en la base restaurada (el mismo camino que usa la API) y se
+  // travels como la cookie opaca.
+  const sessionToken = randomBytes(32).toString('base64url')
+  const sessionDigestValue = createHash('sha256').update(sessionToken).digest('hex')
+  {
+    const db = new Client({ connectionString: restoreEnv.dbUrl, ssl: sslFor(restoreEnv.dbUrl) })
+    await db.connect()
+    try {
+      await db.query(
+        `insert into crm_identity.sessions (digest,user_id,version,expires_at)
+         select $1,u.id,u.version,now()+interval '1 hour'
+         from crm_identity.users u where u.id=$2
+         on conflict (digest) do nothing`,
+        [sessionDigestValue, copyUserId],
+      )
+    } finally {
+      await db.end()
+    }
+  }
 
   const meRoute = await import('../src/app/api/me/route')
   const conversationRoute = await import('../src/app/api/conversations/[id]/route')
 
   // 8.1 · identidad + permisos
-  const me = await callRoute<undefined>(meRoute.GET, '/api/me', token, undefined)
+  const me = await callRoute<undefined>(meRoute.GET, '/api/me', sessionToken, undefined)
   if (me.status !== 200) {
     fail('verificación', `/api/me respondió ${me.status} en la copia`)
   }
@@ -683,7 +692,7 @@ async function main() {
   const history = await callRoute(
     conversationRoute.GET,
     `/api/conversations/${manifest.conversation.id}`,
-    token,
+    sessionToken,
     { params: Promise.resolve({ id: manifest.conversation.id }) },
   )
   if (history.status !== 200) {

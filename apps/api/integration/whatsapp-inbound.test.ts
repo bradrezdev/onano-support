@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
+import { loginSession } from '../scripts/lib/session'
 import twilio from 'twilio'
 import { Client as PgClient } from 'pg'
 
@@ -73,12 +74,8 @@ const WEBHOOK_URL = enabled
   : 'http://localhost:3000/api/webhooks/twilio'
 
 async function signIn(email: string, password: string): Promise<string> {
-  const client = createClient(SB_URL!, PUBLISHABLE!, { auth: { persistSession: false } })
-  const { data, error } = await client.auth.signInWithPassword({ email, password })
-  if (error) throw new Error(`signIn(${email}): ${error.message}`)
-  const token = data.session?.access_token
-  if (!token) throw new Error(`signIn(${email}): sin token`)
-  return token
+  // La sesión del CRM es propia: cookie opaca emitida por la API.
+  return loginSession(email, password)
 }
 
 async function api(
@@ -87,7 +84,7 @@ async function api(
 ): Promise<{ status: number; body: any }> {
   const res = await fetch(`${API_URL}${path}`, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Cookie: token },
   })
   const text = await res.text()
   let body: any = null

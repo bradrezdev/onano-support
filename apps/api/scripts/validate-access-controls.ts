@@ -19,6 +19,7 @@
  */
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
+import { loginSession } from './lib/session'
 
 const API_URL = process.env.E2E_API_URL ?? 'http://localhost:3000'
 const SB_URL = process.env.SUPABASE_URL
@@ -47,12 +48,8 @@ function report(control: string, verdict: Verdict, detail: string) {
 }
 
 async function signIn(email: string): Promise<string> {
-  const c = createClient(SB_URL!, PUBLISHABLE!, { auth: { persistSession: false } })
-  const { data, error } = await c.auth.signInWithPassword({ email, password: PASSWORD })
-  if (error) throw new Error(`signIn(${email}): ${error.message}`)
-  const token = data.session?.access_token
-  if (!token) throw new Error(`signIn(${email}): sin token`)
-  return token
+  // La sesión del CRM es propia: cookie opaca emitida por la API.
+  return loginSession(email, PASSWORD)
 }
 
 async function call(
@@ -62,7 +59,7 @@ async function call(
 ): Promise<{ status: number; body: any }> {
   const res = await fetch(`${API_URL}${path}`, {
     method: init.method ?? 'GET',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: { Cookie: token, 'Content-Type': 'application/json' },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   })
   const text = await res.text()

@@ -6,64 +6,85 @@
  * Todo es desechable y lleva el prefijo `e2e.`: nada de esto puede confundirse
  * con datos reales, y la base efímera desaparece con el runner.
  *
+ * Las cuentas se crean en `crm_identity.users` (identidad propia del CRM) con
+ * su perfil en `public.profiles`. La escritura va por una conexión directa a
+ * Postgres: `crm_identity` no está expuesta en la API de datos de Supabase, y
+ * esa es justamente la garantía que el esquema debe conservar.
+ *
  * Idempotente: si la cuenta ya existe, se reutiliza. Volver a correrlo no
  * debe fallar ni duplicar.
  *
  *   cd apps/api && pnpm tsx scripts/seed-synthetic.ts
  */
 import 'dotenv/config'
+import { Client } from 'pg'
 import { createSupabaseAdminClient } from '../src/lib/supabase/admin'
+import { hashPassword } from '../src/services/private-auth/crypto'
 
 const PASSWORD = 'E2E-sintetico-9931'
 const ADMIN_EMAIL = 'e2e.admin@example.test'
 const AGENT_EMAIL = 'e2e.agent@example.test'
 const AGENT2_EMAIL = 'e2e.agent2@example.test'
 
-/** Crea la cuenta y su perfil, o reutiliza la que ya existe. */
+/**
+ * TLS: el Postgres local NO lo soporta y rechaza la conexión si se le pide.
+ * El alojado sí lo exige. El destino decide.
+ */
+function sslFor(url: string): false | { rejectUnauthorized: boolean } {
+  const host = (() => {
+    try {
+      return new URL(url).hostname
+    } catch {
+      return ''
+    }
+  })()
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0') {
+    return false
+  }
+  return { rejectUnauthorized: false }
+}
+
+async function db(): Promise<Client> {
+  const url = process.env.DATABASE_URL
+  if (!url) throw new Error('Falta DATABASE_URL')
+  const client = new Client({ connectionString: url, ssl: sslFor(url) })
+  await client.connect()
+  return client
+}
+
+/**
+ * Crea la cuenta privada y su perfil, o reutiliza la que ya existe.
+ *
+ * El perfil se referencia a sí mismo en `created_by`: la primera cuenta no
+ * puede tener un creador anterior a ella.
+ */
 async function ensureUser(
   email: string,
   displayName: string,
   roleKey: string,
 ): Promise<string> {
-  const admin = createSupabaseAdminClient()
-
-  const { data: list, error: listErr } = await admin.auth.admin.listUsers({
-    page: 1,
-    perPage: 200,
-  })
-  if (listErr) throw new Error(`listUsers: ${listErr.message}`)
-
-  const existing = list.users.find((u) => u.email?.toLowerCase() === email)
-  let id = existing?.id
-
-  if (!id) {
-    const { data, error } = await admin.auth.admin.createUser({
-      email,
-      password: PASSWORD,
-      email_confirm: true,
-      user_metadata: { display_name: displayName },
-    })
-    if (error) throw new Error(`createUser(${email}): ${error.message}`)
-    id = data.user.id
-  } else {
-    // La contraseña se restablece para que una corrida repetida no herede una
-    // contraseña cambiada a mano.
-    const { error } = await admin.auth.admin.updateUserById(id, {
-      password: PASSWORD,
-      email_confirm: true,
-    })
-    if (error) throw new Error(`updateUserById(${email}): ${error.message}`)
+  const client = await db()
+  try {
+    const phc = await hashPassword(PASSWORD)
+    const { rows } = await client.query<{ id: string }>(
+      `insert into crm_identity.users (id,email,password_hash)
+       values (gen_random_uuid(), $1, $2)
+       on conflict (lower(email)) do update set password_hash = excluded.password_hash
+       returning id`,
+      [email, phc],
+    )
+    const id = rows[0]!.id
+    await client.query(
+      `insert into public.profiles (id,display_name,role,role_key,created_by)
+       values ($1,$2,$3,$3,$1)
+       on conflict (id) do update set display_name = excluded.display_name,
+         role_key = excluded.role_key, role = excluded.role`,
+      [id, displayName, roleKey],
+    )
+    return id
+  } finally {
+    await client.end()
   }
-
-  // El trigger `handle_new_user` crea el perfil con role='soporte'; aquí se
-  // fija el rol real y el nombre.
-  const { error: upErr } = await admin
-    .from('profiles')
-    .update({ role_key: roleKey, role: roleKey, display_name: displayName })
-    .eq('id', id)
-  if (upErr) throw new Error(`profile(${email}): ${upErr.message}`)
-
-  return id
 }
 
 async function main() {

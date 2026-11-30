@@ -15,7 +15,7 @@ function manifestFor(files: Array<{ path: string; content: string }>): BackupMan
     commit: 'abc123',
     date: new Date().toISOString(),
     migrations: [{ filename: '0001_initial.sql', applied_at: new Date().toISOString() }],
-    account: { email: 'test@example.test', password: 'secret' },
+    account: { id: '00000000-0000-0000-0000-000000000009', email: 'test@example.test', password: 'secret' },
     contact: { id: '00000000-0000-0000-0000-000000000001', whatsapp_number: '+525550000001', name: 'Test', country: 'MX' },
     conversation: { id: '00000000-0000-0000-0000-000000000002', body: 'hola' },
     message: { id: '00000000-0000-0000-0000-000000000003' },
@@ -244,7 +244,7 @@ describe('resolveStorageObjectPath', () => {
       commit: 'abc123',
       date: new Date().toISOString(),
       migrations: [{ filename: '0001_initial.sql', applied_at: new Date().toISOString() }],
-      account: { email: 'muestra@example.test', password: 'clave-generada' },
+      account: { id: '00000000-0000-0000-0000-000000000009', email: 'muestra@example.test', password: 'clave-generada' },
       contact: {
         id: '00000000-0000-0000-0000-000000000001',
         whatsapp_number: '+525550000001',

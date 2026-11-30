@@ -155,8 +155,8 @@ describe('el respaldo nace cerrado y sin secretos en el código', () => {
   })
 
   it('no deja pasar un error de la cuenta ni del perfil de muestra', () => {
-    expect(CREATE).toMatch(/listErr/)
-    expect(CREATE).toMatch(/profileErr/)
+    expect(CREATE).toMatch(/no se pudo crear la cuenta de muestra/)
+    expect(CREATE).toMatch(/no se pudo actualizar el perfil de la muestra/)
   })
 
   it('se niega a escribir en un directorio de respaldo que ya existe', () => {

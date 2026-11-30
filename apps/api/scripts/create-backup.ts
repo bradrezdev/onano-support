@@ -24,6 +24,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { Client } from 'pg'
 import { resolveStorageObjectPath } from '../src/lib/backup-integrity'
+import { hashPassword } from '../src/services/private-auth/crypto'
 
 const REPO = process.cwd().endsWith('apps/api') ? process.cwd() : join(process.cwd(), 'apps/api')
 const REPO_ROOT = join(REPO, '..', '..')
@@ -133,7 +134,8 @@ function sha256Bytes(input: Buffer): string {
  * permite recrear la cuenta en el destino).
  */
 function generarPasswordMuestra(): string {
-  return `Bp-${randomBytes(18).toString('base64url')}`
+  // La política de contraseña del CRM: mayúscula, minúscula, número y símbolo.
+  return `Bp1-${randomBytes(18).toString('base64url')}`
 }
 
 /**
@@ -180,27 +182,36 @@ async function main() {
 
   // ---------------------------------------------------------------- 1 · muestra
   console.log('== 1 · muestra sintética en el origen ==')
-  const { data: listed, error: listErr } = await dev.auth.admin.listUsers({ page: 1, perPage: 200 })
-  if (listErr) fail('preparación', `no se pudo listar las cuentas del origen: ${listErr.message}`)
-  const existing = listed?.users.find((u) => u.email?.toLowerCase() === SAMPLE_EMAIL)
-  if (existing) await dev.auth.admin.deleteUser(existing.id)
-
+  // La cuenta de muestra vive en la identidad propia del CRM (`crm_identity`),
+  // no en Supabase Auth: el respaldo tiene que poder devolver el acceso.
   const samplePassword = generarPasswordMuestra()
-  const { data: created, error: createErr } = await dev.auth.admin.createUser({
-    email: SAMPLE_EMAIL,
-    password: samplePassword,
-    email_confirm: true,
-    user_metadata: { display_name: 'Backup Muestra' },
-  })
-  if (createErr) fail('preparación', `no se pudo crear la cuenta de muestra: ${createErr.message}`)
-  const sampleUserId = created.user.id
-
-  const { error: profileErr } = await dev
-    .from('profiles')
-    .update({ display_name: 'Backup Muestra', role_key: 'soporte', role: 'soporte' })
-    .eq('id', sampleUserId)
-  if (profileErr) {
-    fail('preparación', `no se pudo actualizar el perfil de la muestra: ${profileErr.message}`)
+  const samplePhc = await hashPassword(samplePassword)
+  const db = new Client({ connectionString: DEV_DB, ssl: sslFor(DEV_DB) })
+  await db.connect()
+  let sampleUserId = ''
+  try {
+    await db.query('delete from crm_identity.users where lower(email) = lower($1)', [SAMPLE_EMAIL])
+    const ins = await db.query<{ id: string }>(
+      'insert into crm_identity.users (id,email,password_hash) values (gen_random_uuid(),$1,$2) returning id',
+      [SAMPLE_EMAIL, samplePhc],
+    )
+    sampleUserId = ins.rows[0]!.id
+  } catch (e) {
+    fail('preparación', `no se pudo crear la cuenta de muestra: ${(e as Error).message}`)
+  }
+  try {
+    // El perfil se referencia a sí mismo en `created_by`: la muestra es la
+    // primera cuenta y no hay nadie anterior a ella.
+    await db.query(
+      `insert into public.profiles (id,display_name,role,role_key,created_by)
+       values ($1,'Backup Muestra','soporte','soporte',$1)
+       on conflict (id) do update set display_name='Backup Muestra', role_key='soporte', role='soporte'`,
+      [sampleUserId],
+    )
+  } catch (e) {
+    fail('preparación', `no se pudo actualizar el perfil de la muestra: ${(e as Error).message}`)
+  } finally {
+    await db.end()
   }
 
   const { data: contact, error: contactErr } = await dev
@@ -281,6 +292,23 @@ async function main() {
   }
   if (!existsSync(dumpPath)) fail('volcado', `no se creó el volcado ${dumpPath}`)
   chmodSync(dumpPath, FILE_MODE)
+
+  // La identidad de la muestra viaja APARTE del volcado de `public`: el
+  // respaldo público no lleva credenciales de nadie. Este archivo contiene
+  // solo la cuenta sintética de muestra, para que el ensayo pueda probar que
+  // el acceso se devuelve. El respaldo completo de identidades lo produce
+  // `scripts/dev/backup-private-identity.sh`.
+  const identityPath = join(backupDir, 'identity-sample.sql')
+  writeFileSync(
+    identityPath,
+    [
+      '-- Cuenta sintética de muestra: identidad privada del CRM.',
+      `insert into crm_identity.users (id,email,password_hash) values ('${sampleUserId}','${SAMPLE_EMAIL}','${samplePhc}') on conflict (id) do nothing;`,
+      '',
+    ].join('\n'),
+    { mode: FILE_MODE },
+  )
+  chmodSync(identityPath, FILE_MODE)
 
   // ---------------------------------------------------------------- 3 · objetos de Storage
   console.log('== 3 · objetos del bucket whatsapp-media ==')
@@ -416,6 +444,11 @@ async function main() {
 
   const files: Array<{ path: string; size: number; sha256: string; contentType?: string }> = []
   files.push({ path: 'public.sql', size: readFileSync(dumpPath).length, sha256: sha256File(dumpPath) })
+  files.push({
+    path: 'identity-sample.sql',
+    size: readFileSync(identityPath).length,
+    sha256: sha256File(identityPath),
+  })
   for (const obj of objectRows) {
     const dest = rutaDeObjeto(storageDir, obj.name)
     const bytes = readFileSync(dest)
@@ -432,7 +465,7 @@ async function main() {
     commit: gitCommit(),
     date: new Date().toISOString(),
     migrations: ledger.map((l) => ({ filename: l.filename, applied_at: l.applied_at })),
-    account: { email: SAMPLE_EMAIL, password: samplePassword },
+    account: { id: sampleUserId, email: SAMPLE_EMAIL, password: samplePassword },
     contact: {
       id: contact.id,
       whatsapp_number: contact.whatsapp_number,

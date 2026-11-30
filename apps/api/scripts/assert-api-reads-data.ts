@@ -9,11 +9,9 @@
  *   cd apps/api && pnpm tsx scripts/assert-api-reads-data.ts
  */
 import 'dotenv/config'
-import { createClient } from '@supabase/supabase-js'
+import { loginSession } from './lib/session'
 
 const API_URL = process.env.E2E_API_URL ?? 'http://localhost:3000'
-const SB_URL = process.env.SUPABASE_URL
-const PUBLISHABLE = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 const EMAIL = process.env.E2E_ADMIN_EMAIL ?? process.env.E2E_EMAIL
 const PASSWORD = process.env.E2E_PASSWORD
 const DEADLINE_MS = Number(process.env.E2E_READ_DEADLINE_MS ?? 60_000)
@@ -21,23 +19,16 @@ const DEADLINE_MS = Number(process.env.E2E_READ_DEADLINE_MS ?? 60_000)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 async function main() {
-  if (!SB_URL || !PUBLISHABLE || !EMAIL || !PASSWORD) {
-    console.error('FALLO: faltan variables (SUPABASE_URL, clave publicable o credenciales).')
+  if (!EMAIL || !PASSWORD) {
+    console.error('FALLO: faltan variables (credenciales sintéticas).')
     process.exit(1)
   }
 
-  const browser = createClient(SB_URL, PUBLISHABLE, { auth: { persistSession: false } })
-  const { data: session, error: signInErr } = await browser.auth.signInWithPassword({
-    email: EMAIL,
-    password: PASSWORD,
-  })
-  if (signInErr) {
-    console.error(`FALLO: no se pudo iniciar sesión: ${signInErr.message}`)
-    process.exit(1)
-  }
-  const token = session.session?.access_token
-  if (!token) {
-    console.error('FALLO: la sesión no devolvió token.')
+  let cookie: string
+  try {
+    cookie = await loginSession(EMAIL, PASSWORD)
+  } catch (e) {
+    console.error(`FALLO: no se pudo iniciar sesión: ${e instanceof Error ? e.message : e}`)
     process.exit(1)
   }
 
@@ -46,7 +37,7 @@ async function main() {
   while (Date.now() - started < DEADLINE_MS) {
     try {
       const res = await fetch(`${API_URL}/api/contacts`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Cookie: cookie },
       })
       if (res.ok) {
         const body = (await res.json()) as { data?: unknown[] }

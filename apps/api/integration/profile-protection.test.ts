@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
+import { loginSession } from '../scripts/lib/session'
 import { Client } from 'pg'
 
 /**
@@ -41,12 +42,8 @@ if (!enabled) {
 }
 
 async function signIn(email: string, password: string): Promise<string> {
-  const client = createClient(SB_URL!, PUBLISHABLE!, { auth: { persistSession: false } })
-  const { data, error } = await client.auth.signInWithPassword({ email, password })
-  if (error) throw new Error(`signIn(${email}): ${error.message}`)
-  const token = data.session?.access_token
-  if (!token) throw new Error(`signIn(${email}): sin token`)
-  return token
+  // La sesión del CRM es propia: cookie opaca emitida por la API.
+  return loginSession(email, password)
 }
 
 async function api(
@@ -57,8 +54,13 @@ async function api(
   const res = await fetch(`${API_URL}${path}`, {
     method: init.method ?? 'GET',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Cookie: token,
       'Content-Type': 'application/json',
+      // La API exige el origen de la SPA en toda mutación: la sesión es una
+      // cookie propia y un comodín filtraría la sesión a cualquier sitio. El
+      // navegador lo manda solo; esta prueba habla por HTTP y debe hacerlo
+      // igual, o el middleware responde 403 `origin_rejected`.
+      Origin: process.env.CRM_WEB_ORIGIN ?? 'http://localhost:5173',
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   })
