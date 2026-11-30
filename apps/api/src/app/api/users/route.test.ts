@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextResponse } from 'next/server'
 
 const mockRequirePermission = vi.fn()
@@ -31,7 +31,10 @@ beforeEach(() => {
   mockCreateUser.mockReset()
   mockListUsers.mockReset()
   mockSearchUsers.mockReset()
+  vi.stubEnv('CRM_WEB_ORIGIN', 'http://localhost:5173')
 })
+
+afterEach(() => vi.unstubAllEnvs())
 
 function okAuth(id = 'admin-1') {
   mockRequirePermission.mockResolvedValue({
@@ -57,17 +60,23 @@ function denyAuth(status: number, code: string, message: string) {
 
 const URL = 'http://x/api/users'
 
-function postReq(body: unknown) {
+// The route provisions a private account, so it needs a live CRM session.
+const SESSION_TOKEN = 'a'.repeat(43)
+
+function postReq(body: unknown, withSession = true) {
   return new Request(URL, {
     method: 'POST',
     body: JSON.stringify(body),
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(withSession ? { cookie: `crm-dev-session=${SESSION_TOKEN}` } : {}),
+    },
   })
 }
 
 const VALID = {
   email: 'nuevo@x.com',
-  password: 'abcd1234',
+  password: 'Aa1!abcd1234',
   display_name: 'Nuevo',
   role_key: 'soporte',
 }
@@ -92,10 +101,17 @@ describe('POST /api/users', () => {
     expect(res.status).toBe(401)
   })
 
-  it('rejects a password shorter than 8 characters before calling the service', async () => {
+  it('rejects a password shorter than 10 characters before calling the service', async () => {
     okAuth()
     const res = await POST(postReq({ ...VALID, password: 'short' }))
     expect(res.status).toBe(400)
+    expect(mockCreateUser).not.toHaveBeenCalled()
+  })
+
+  it('refuses to provision without a CRM session cookie', async () => {
+    okAuth()
+    const res = await POST(postReq(VALID, false))
+    expect(res.status).toBe(401)
     expect(mockCreateUser).not.toHaveBeenCalled()
   })
 
@@ -114,10 +130,12 @@ describe('POST /api/users', () => {
     await expect(res.json()).resolves.toMatchObject({
       data: { id: 'new-1' },
     })
-    // The actor id must reach the service so profiles.created_by is written.
+    // The actor id must reach the service so profiles.created_by is written,
+    // and the session digest so the account is provisioned in that session.
     expect(mockCreateUser).toHaveBeenCalledWith(
       expect.objectContaining({ email: VALID.email }),
       'admin-1',
+      expect.any(String),
     )
   })
 

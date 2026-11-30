@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 
 /**
  * GET /api/health — smoke check.
@@ -11,23 +11,23 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
  */
 export async function GET() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  const key = process.env.SUPABASE_SECRET_KEY
 
   if (!url || !key) {
     return NextResponse.json(
       {
         ok: false,
         error: 'missing_env',
-        detail: 'NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY not set',
+        detail: 'NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SECRET_KEY not set',
       },
       { status: 500 },
     )
   }
 
-  // Touch the server client so missing/garbled env surfaces here instead of
+  // Touch the admin client so missing/garbled env surfaces here instead of
   // crashing the first authenticated request.
   try {
-    await createSupabaseServerClient()
+    createSupabaseAdminClient()
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: 'supabase_init_failed', detail: (err as Error).message },

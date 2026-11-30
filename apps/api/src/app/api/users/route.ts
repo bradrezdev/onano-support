@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { sessionToken, webOrigin } from '@/services/private-auth/policy'
+import { tokenDigest, passwordProblem } from '@/services/private-auth/crypto'
 import { requirePermission } from '@/lib/auth'
 import { getQuery, parseJson } from '@/lib/validate'
 import { listUsers, searchUsers, createUser, UserValidationError } from '@/services/users'
@@ -29,9 +31,13 @@ export async function GET(request: Request) {
 
 const CreateUserBody = z.object({
   email: z.string().email(),
-  // Long enough to be worth having. Supabase would accept 6; the floor here is
-  // about not handing a colleague a password nobody would choose on purpose.
-  password: z.string().min(8).max(200),
+  // The private policy is the only policy and it lives in ONE place:
+  // `passwordProblem()`. The route asks that function instead of repeating
+  // its rule, so changing the policy changes one file — not two.
+  password: z.string().superRefine((value, ctx) => {
+    const problem = passwordProblem(value)
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem })
+  }),
   display_name: z.string().max(120).optional(),
   role_key: z.string().min(1).max(60).optional(),
 })
@@ -50,7 +56,9 @@ export async function POST(request: Request) {
   if ('error' in parsed) return parsed.error
 
   try {
-    const user = await createUser(parsed.data, auth.user.id)
+    const token = sessionToken(request.headers.get('cookie'),webOrigin().startsWith('https:'))
+    if (!token) return NextResponse.json({code:'session_required',error:'session_required',message:'Sesión privada requerida'},{status:401})
+    const user = await createUser(parsed.data,auth.user.id,tokenDigest(token))
     return NextResponse.json({ data: user }, { status: 201 })
   } catch (err) {
     if (err instanceof UserValidationError) {

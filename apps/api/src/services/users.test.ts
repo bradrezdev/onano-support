@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { UserWithProfile } from './users'
 
 // ---------------------------------------------------------------------------
@@ -34,15 +34,15 @@ class QueryMock {
 const mockAdmin: any = {
   from: vi.fn((): QueryMock => new QueryMock()),
   rpc: vi.fn(),
-  auth: {
-    admin: {
-      listUsers: vi.fn(),
-      getUserById: vi.fn(),
-      createUser: vi.fn(),
-      deleteUser: vi.fn(),
-    },
-  },
 }
+
+// The private identity directory is the only account source now.
+const mockDirectory = vi.hoisted(() => vi.fn())
+const mockProvision = vi.hoisted(() => vi.fn())
+vi.mock('@/services/private-auth/repository', () => ({
+  directory: mockDirectory,
+  provision: mockProvision,
+}))
 
 vi.mock('@/lib/supabase/admin', () => ({
   createSupabaseAdminClient: () => mockAdmin,
@@ -52,14 +52,16 @@ const users = await import('./users')
 
 beforeEach(() => {
   mockAdmin.from.mockReset()
+  mockAdmin.from.mockImplementation((): QueryMock => new QueryMock())
   mockAdmin.rpc.mockReset()
   mockAdmin.rpc.mockResolvedValue({ data: null, error: null })
-  mockAdmin.auth.admin.listUsers.mockReset()
-  mockAdmin.auth.admin.getUserById.mockReset()
-  mockAdmin.auth.admin.createUser.mockReset()
-  mockAdmin.auth.admin.deleteUser.mockReset()
-  mockAdmin.auth.admin.deleteUser.mockResolvedValue({ data: null, error: null })
+  mockDirectory.mockReset()
+  mockDirectory.mockResolvedValue([])
+  mockProvision.mockReset()
+  vi.stubEnv('CRM_PRIVATE_PROVISIONING', 'enabled')
 })
+
+afterEach(() => vi.unstubAllEnvs())
 
 function makeProfile(overrides: Partial<UserWithProfile> = {}): UserWithProfile {
   return {
@@ -78,23 +80,23 @@ function makeProfile(overrides: Partial<UserWithProfile> = {}): UserWithProfile 
   }
 }
 
-// findUserOrThrow uses Promise.all over profiles + admin.auth.admin.getUserById.
-// We mock both with a profile from `profiles` and an auth user from auth.
+// findUserOrThrow resolves the profile from `profiles` and the account from the
+// private directory. We mock both: a profile from `profiles` and one private
+// entry.
 function setUpFindUser(profile: UserWithProfile | null) {
   const profileQ = new QueryMock()
   profileQ.payload = { data: profile, error: null }
   mockAdmin.from.mockReturnValueOnce(profileQ)
-  mockAdmin.auth.admin.getUserById.mockResolvedValueOnce({
-    data: {
-      user: {
-        id: profile?.id ?? 'u-1',
-        email: profile?.email ?? 'a@b.com',
-        created_at: profile?.created_at ?? '2026-01-01T00:00:00Z',
-        last_sign_in_at: profile?.last_sign_in_at ?? null,
-      },
-    },
-    error: null,
-  })
+  mockDirectory.mockResolvedValueOnce(
+    profile
+      ? [{
+          id: profile.id,
+          email: profile.email,
+          created_at: profile.created_at,
+          last_sign_in_at: profile.last_sign_in_at,
+        }]
+      : [],
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +109,7 @@ describe('updateUser — self-action guards', () => {
       users.updateUser('u-1', { suspend: true }, 'u-1'),
     ).rejects.toMatchObject({ code: 'self_suspend' })
     expect(mockAdmin.from).not.toHaveBeenCalled()
-    expect(mockAdmin.auth.admin.getUserById).not.toHaveBeenCalled()
+    expect(mockDirectory).not.toHaveBeenCalled()
   })
 
   it('refuses to demote yourself to a non-admin role', async () => {
@@ -274,12 +276,11 @@ describe('searchUsers', () => {
   it('returns [] for empty/whitespace query', async () => {
     expect(await users.searchUsers('')).toEqual([])
     expect(await users.searchUsers('   ')).toEqual([])
-    expect(mockAdmin.auth.admin.listUsers).not.toHaveBeenCalled()
+    expect(mockDirectory).not.toHaveBeenCalled()
   })
 
   it('filters by email or display_name (case-insensitive)', async () => {
-    // listUsers internally issues 2 parallel from() + admin.auth.admin.listUsers.
-    // Mock both: profiles returns full list; auth returns user list.
+    // listUsers internally issues the profiles query + the private directory.
     const profileRows = [
       { id: 'u-1', role: 'admin', display_name: 'Alice Cooper', avatar_url: null, suspended_at: null, deleted_at: null },
       { id: 'u-2', role: 'soporte', display_name: 'Bob Marley', avatar_url: null, suspended_at: null, deleted_at: null },
@@ -288,16 +289,11 @@ describe('searchUsers', () => {
     const profilesQ = new QueryMock()
     profilesQ.payload = { data: profileRows, error: null }
     mockAdmin.from.mockReturnValueOnce(profilesQ)
-    mockAdmin.auth.admin.listUsers.mockResolvedValueOnce({
-      data: {
-        users: [
-          { id: 'u-1', email: 'alice.c@example.com' },
-          { id: 'u-2', email: 'bob@example.com' },
-          { id: 'u-3', email: 'alice.s@example.com' },
-        ],
-      },
-      error: null,
-    })
+    mockDirectory.mockResolvedValueOnce([
+      { id: 'u-1', email: 'alice.c@example.com', created_at: null, last_sign_in_at: null },
+      { id: 'u-2', email: 'bob@example.com', created_at: null, last_sign_in_at: null },
+      { id: 'u-3', email: 'alice.s@example.com', created_at: null, last_sign_in_at: null },
+    ])
     const out = await users.searchUsers('alice')
     expect(out.map((u) => u.id).sort()).toEqual(['u-1']) // u-3 is deleted, excluded
   })
@@ -309,17 +305,16 @@ describe('searchUsers', () => {
     const profilesQ = new QueryMock()
     profilesQ.payload = { data: profileRows, error: null }
     mockAdmin.from.mockReturnValueOnce(profilesQ)
-    mockAdmin.auth.admin.listUsers.mockResolvedValueOnce({
-      data: { users: [{ id: 'u-1', email: 'x@example.com' }] },
-      error: null,
-    })
+    mockDirectory.mockResolvedValueOnce([
+      { id: 'u-1', email: 'x@example.com', created_at: null, last_sign_in_at: null },
+    ])
     const out = await users.searchUsers('alice')
     expect(out).toEqual([])
   })
 })
 
 // ---------------------------------------------------------------------------
-// createUser — the two-step write that must not leave half an account
+// createUser — one atomic private provisioning, never a half account
 // ---------------------------------------------------------------------------
 
 describe('createUser', () => {
@@ -328,108 +323,82 @@ describe('createUser', () => {
     q.payload = { data: { key, is_system: isSystem }, error: null }
     return q
   }
-  // The profile row is created by the handle_new_user trigger, so this service
-  // updates it — never inserts. A mock cannot model the trigger, which is
-  // exactly why the live smoke test exists.
-  function updateQ(ok: boolean) {
+  // The account and its profile are created by crm_identity.create_account in
+  // one transaction, so the service only resolves the role and reads back.
+  function profileQ(profile: UserWithProfile | null) {
     const q = new QueryMock()
-    q.payload = ok
-      ? { data: null, error: null }
-      : { data: null, error: { message: 'profiles update failed' } }
+    q.payload = { data: profile, error: null }
     return q
   }
+  const password = 'Aa1!nuevo1234'
 
-  it('creates the auth user and configures the trigger-made profile', async () => {
-    mockAdmin.from
-      .mockReturnValueOnce(roleQ('soporte', true))
-      .mockReturnValueOnce(updateQ(true))
-    mockAdmin.auth.admin.createUser.mockResolvedValue({
-      data: { user: { id: 'new-1', email: 'nuevo@x.com', created_at: '2026-01-01' } },
-      error: null,
-    })
+  it('provisions the account and its profile in one private transaction', async () => {
+    mockAdmin.from.mockReturnValueOnce(roleQ('soporte', true))
+    mockProvision.mockResolvedValueOnce('new-1')
+    mockAdmin.from.mockReturnValueOnce(
+      profileQ(makeProfile({ id: 'new-1', email: 'nuevo@x.com', role: 'soporte', role_key: 'soporte', display_name: 'Nueva' })),
+    )
+    mockDirectory.mockResolvedValueOnce([
+      { id: 'new-1', email: 'nuevo@x.com', created_at: '2026-01-01', last_sign_in_at: null },
+    ])
 
     const out = await users.createUser(
-      { email: '  Nuevo@X.com ', password: 'abcd1234', display_name: ' Nueva ' },
+      { email: '  Nuevo@X.com ', password, display_name: ' Nueva ' },
       'admin-1',
+      'session-digest',
     )
 
     expect(out.id).toBe('new-1')
     expect(out.email).toBe('nuevo@x.com') // lowercased + trimmed
     expect(out.role_key).toBe('soporte')
-    expect(mockAdmin.auth.admin.createUser).toHaveBeenCalledWith({
-      email: 'nuevo@x.com',
-      password: 'abcd1234',
-      email_confirm: true,
-      user_metadata: { display_name: 'Nueva' },
-    })
+    expect(mockProvision).toHaveBeenCalledWith(
+      'session-digest',
+      'nuevo@x.com',
+      expect.stringMatching(/^\$argon2id\$/),
+      'Nueva',
+      'soporte',
+    )
   })
 
-  it('deletes the auth user when the profile update fails', async () => {
-    // The failure mode this guards: an identity with no profiles row can sign
-    // in and is then rejected by every route, which reads as a bad password
-    // and cannot be fixed from the UI.
-    mockAdmin.from
-      .mockReturnValueOnce(roleQ('soporte', true))
-      .mockReturnValueOnce(updateQ(false))
-    mockAdmin.auth.admin.createUser.mockResolvedValue({
-      data: { user: { id: 'new-2', email: 'x@y.com', created_at: '2026-01-01' } },
-      error: null,
-    })
-
+  it('refuses to provision without an active private session', async () => {
+    mockAdmin.from.mockReturnValueOnce(roleQ('soporte', true))
     await expect(
-      users.createUser({ email: 'x@y.com', password: 'abcd1234' }, 'admin-1'),
-    ).rejects.toMatchObject({ code: 'profile_failed' })
-
-    expect(mockAdmin.auth.admin.deleteUser).toHaveBeenCalledWith('new-2')
+      users.createUser({ email: 'x@y.com', password }, 'admin-1'),
+    ).rejects.toMatchObject({ code: 'session_required' })
+    expect(mockProvision).not.toHaveBeenCalled()
   })
 
-  it('rejects an unknown role before creating anything in Auth', async () => {
+  it('refuses a password that breaks the policy', async () => {
+    mockAdmin.from.mockReturnValueOnce(roleQ('soporte', true))
+    await expect(
+      users.createUser({ email: 'x@y.com', password: 'corta1A!' }, 'admin-1', 'session-digest'),
+    ).rejects.toMatchObject({ code: 'weak_password' })
+    expect(mockProvision).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unknown role before creating anything', async () => {
     const missing = new QueryMock()
     missing.payload = { data: null, error: null }
     mockAdmin.from.mockReturnValueOnce(missing)
 
     await expect(
       users.createUser(
-        { email: 'x@y.com', password: 'abcd1234', role_key: 'inventado' },
+        { email: 'x@y.com', password, role_key: 'inventado' },
         'admin-1',
+        'session-digest',
       ),
     ).rejects.toMatchObject({ code: 'role_not_found' })
 
-    expect(mockAdmin.auth.admin.createUser).not.toHaveBeenCalled()
+    expect(mockProvision).not.toHaveBeenCalled()
   })
 
   it('maps an already-registered email to email_taken, not a 500', async () => {
     mockAdmin.from.mockReturnValueOnce(roleQ('soporte', true))
-    mockAdmin.auth.admin.createUser.mockResolvedValue({
-      data: { user: null },
-      error: { message: 'User already registered' },
-    })
+    mockProvision.mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: '23505' }))
 
     await expect(
-      users.createUser({ email: 'dupe@x.com', password: 'abcd1234' }, 'admin-1'),
+      users.createUser({ email: 'dupe@x.com', password }, 'admin-1', 'session-digest'),
     ).rejects.toMatchObject({ code: 'email_taken' })
-  })
-
-  it('omits the legacy role column for a custom role', async () => {
-    mockAdmin.from
-      .mockReturnValueOnce(roleQ('auditor'))
-      .mockReturnValueOnce(updateQ(true))
-    mockAdmin.auth.admin.createUser.mockResolvedValue({
-      data: { user: { id: 'new-3', email: 'a@b.com', created_at: '2026-01-01' } },
-      error: null,
-    })
-
-    await users.createUser(
-      { email: 'a@b.com', password: 'abcd1234', role_key: 'auditor' },
-      'admin-1',
-    )
-
-    const updated = mockAdmin.from.mock.results[1]!.value as QueryMock
-    const row = updated.ops.find((o) => o.op === 'update')!.args[0] as Record<string, unknown>
-    // The column has a check constraint for the three shipped slugs; a custom
-    // key would be rejected by the DB, so it must not be sent.
-    expect(row.role_key).toBe('auditor')
-    expect(row).not.toHaveProperty('role')
   })
 })
 

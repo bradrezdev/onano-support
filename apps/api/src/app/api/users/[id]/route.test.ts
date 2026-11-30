@@ -48,13 +48,14 @@ class QueryMock {
 const mockAdmin: any = {
   from: vi.fn((): QueryMock => new QueryMock()),
   rpc: vi.fn(),
-  auth: {
-    admin: {
-      listUsers: vi.fn(),
-      getUserById: vi.fn(),
-    },
-  },
 }
+
+// Accounts live in the private identity directory now.
+const mockDirectory = vi.hoisted(() => vi.fn())
+vi.mock('@/services/private-auth/repository', () => ({
+  directory: mockDirectory,
+  provision: vi.fn(),
+}))
 
 vi.mock('@/lib/supabase/admin', () => ({
   createSupabaseAdminClient: () => mockAdmin,
@@ -67,10 +68,11 @@ beforeEach(() => {
   mockRequireUser.mockReset()
   mockRequirePermission.mockReset()
   mockAdmin.from.mockReset()
+  mockAdmin.from.mockImplementation((): QueryMock => new QueryMock())
   mockAdmin.rpc.mockReset()
   mockAdmin.rpc.mockResolvedValue({ data: null, error: null })
-  mockAdmin.auth.admin.listUsers.mockReset()
-  mockAdmin.auth.admin.getUserById.mockReset()
+  mockDirectory.mockReset()
+  mockDirectory.mockResolvedValue([])
 })
 
 /** All permission keys an admin holds. Mirrors the seeded admin keyring. */
@@ -135,17 +137,16 @@ function setupFindUser(payload: ReturnType<typeof makeUserPayload> | null) {
   const profileQ = new QueryMock()
   profileQ.payload = { data: payload, error: null }
   mockAdmin.from.mockReturnValueOnce(profileQ)
-  mockAdmin.auth.admin.getUserById.mockResolvedValueOnce({
-    data: {
-      user: {
-        id: payload?.id ?? 'u-target',
-        email: payload?.email ?? 'target@example.com',
-        created_at: payload?.created_at ?? '2026-01-01T00:00:00Z',
-        last_sign_in_at: payload?.last_sign_in_at ?? null,
-      },
-    },
-    error: null,
-  })
+  mockDirectory.mockResolvedValueOnce(
+    payload
+      ? [{
+          id: payload.id,
+          email: payload.email,
+          created_at: payload.created_at,
+          last_sign_in_at: payload.last_sign_in_at,
+        }]
+      : [],
+  )
 }
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) })

@@ -1,5 +1,8 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 
+import { directory, provision } from '@/services/private-auth/repository'
+import { hashPassword, passwordProblem } from '@/services/private-auth/crypto'
+
 export interface UserWithProfile {
   id: string
   email: string | null
@@ -41,7 +44,7 @@ export async function listUsers(): Promise<UserWithProfile[]> {
         .from('profiles')
         .select('id, role, role_key, display_name, phone, avatar_url, suspended_at, deleted_at')
         .order('display_name', { ascending: true }),
-      admin.auth.admin.listUsers({ perPage: 1000 }),
+      directory().then(users => ({data:{users},error:null})),
     ])
   if (pErr) throw pErr
   if (uErr) throw uErr
@@ -88,7 +91,8 @@ export async function findUserOrThrow(id: string): Promise<UserWithProfile> {
     }>()
   if (pErr) throw pErr
 
-  const { data, error } = await admin.auth.admin.getUserById(id)
+  const { data, error } = await directory(id)
+    .then(([user]) => { if (!user) throw new UserValidationError('user_not_enrolled','Cuenta no inscrita'); return {data:{user},error:null} })
   if (error) throw error
   const legacyRole = profile?.role ?? 'soporte'
   return {
@@ -281,32 +285,29 @@ export interface CreateUserInput {
 }
 
 /**
- * Creates an account and configures its profile.
+ * Creates an account AND its profile.
  *
- * The profile row is NOT inserted here. A trigger — `handle_new_user`, an
- * AFTER INSERT on auth.users — already creates it, with `display_name` derived
- * from the email and `role = 'soporte'`. Inserting a second one violates
- * profiles_pkey, so this function's job is to *enrich* the row the trigger
- * made, not to create it.
+ * ONE transaction: `crm_identity.create_account` writes the account in
+ * `crm_identity.users` and the row in `public.profiles` with the same UUID.
+ * There is no trigger and no second step — a half-created account (an
+ * identity without a profile, or a profile without a credential) is
+ * impossible, because both rows leave in the same statement.
  *
- * (Unit tests could not have caught the duplicate-insert shape: a mock has no
- * triggers. The live smoke test hit `profiles_pkey` on the first run.)
+ * The role is resolved BEFORE the write: an unknown slug must fail without
+ * having created anything. The slug that reaches the database is the one the
+ * catalogue knows; the legacy mirrored column only accepts the shipped
+ * system roles, and a custom role leaves that column alone.
  *
- * Two steps, and the second must land:
- *
- *   1. An auth user. This is the identity — it can sign in.
- *   2. The profile gets its role and its name.
- *
- * Step 2 is not optional bookkeeping. A profile left at the trigger's default
- * is a `soporte` whose name is its email — an admin who asked for an admin
- * would get a support account, and no error. So if the update fails we delete
- * the auth user we just made rather than leave an account that exists with
- * the wrong powers. profiles.id cascades from auth.users, so the row goes
- * with it.
+ * The actor's own session travels with the call (`sessionDigest`): the SQL
+ * function checks it and re-checks the permissions (`admin.createUser`, and
+ * `admin.assignRole` for a non-default role) server-side. A route that
+ * checked only in the application would let anyone who reached the database
+ * directly provision an admin.
  */
 export async function createUser(
   input: CreateUserInput,
   actorId: string,
+  sessionDigest?: string,
 ): Promise<UserWithProfile> {
   const admin = createSupabaseAdminClient()
   const email = input.email.trim().toLowerCase()
@@ -324,73 +325,21 @@ export async function createUser(
     throw new UserValidationError('role_not_found', `El rol "${roleKey}" no existe`)
   }
 
-  const { data: created, error: authErr } = await admin.auth.admin.createUser({
-    email,
-    password: input.password,
-    email_confirm: true,
-    // The trigger reads display_name out of this metadata, so the row is
-    // already close to correct even if the update below never runs.
-    user_metadata: { display_name: name || null },
-  })
-  if (authErr || !created?.user) {
-    const msg = authErr?.message ?? 'auth rejected the request'
-    // Supabase reports a re-registration in several shapes depending on
-    // version. Treat the recognizable ones as a conflict, not a 500.
-    if (/already (been )?(registered|exists)/i.test(msg)) {
-      throw new UserValidationError('email_taken', 'Ya existe una cuenta con ese email')
-    }
-    throw new UserValidationError('auth_error', msg)
+  if (process.env.CRM_PRIVATE_PROVISIONING !== 'enabled') {
+    throw new UserValidationError('enrollment_required','Las altas privadas aún no están habilitadas')
   }
-
-  const newId = created.user.id
-  const profileUpdate: Record<string, unknown> = {
-    role_key: role.key,
-    created_by: actorId,
-  }
-  if (name) profileUpdate.display_name = name
-  // Only the shipped slugs may land in the legacy constrained column.
-  if (role.is_system && ['admin', 'supervisor', 'soporte'].includes(role.key)) {
-    profileUpdate.role = role.key
-  }
-
-  const { error: pErr } = await admin
-    .from('profiles')
-    .update(profileUpdate)
-    .eq('id', newId)
-
-  if (pErr) {
-    // Compensate: profiles.id cascades from auth.users, so removing the
-    // identity removes the row too — no half-account survives.
-    //
-    // Swallowed on purpose, and swallowed with try/catch rather than
-    // `.catch()`. The cleanup is best effort; the failure the admin needs to
-    // read is the profile error. If the cleanup itself throws and escapes, it
-    // replaces that message with something about the cleanup — both true and
-    // useless.
-    try {
-      await admin.auth.admin.deleteUser(newId)
-    } catch (cleanupErr) {
-      console.warn(
-        '[users] could not remove half-created account',
-        newId,
-        cleanupErr instanceof Error ? cleanupErr.message : cleanupErr,
-      )
-    }
-    throw new UserValidationError('profile_failed', pErr.message)
-  }
-
-  return {
-    id: newId,
-    email,
-    display_name: name || null,
-    phone: null,
-    role: (profileUpdate.role as UserWithProfile['role']) ?? 'soporte',
-    role_key: role.key,
-    avatar_url: null,
-    suspended_at: null,
-    deleted_at: null,
-    created_at: created.user.created_at ?? null,
-    last_sign_in_at: null,
+  if (!sessionDigest) throw new UserValidationError('session_required','Sesión privada requerida')
+  const problem = passwordProblem(input.password)
+  if (problem) throw new UserValidationError('weak_password', problem)
+  const phc = await hashPassword(input.password)
+  try {
+    const newId = await provision(sessionDigest,email,phc,name,role.key)
+    return await findUserOrThrow(newId)
+  } catch (error) {
+    const code = (error as {code?:string}).code
+    if (code==='23505') throw new UserValidationError('email_taken','Ya existe una cuenta con ese email')
+    if (code==='42501') { const e = new UserValidationError('forbidden','Permisos insuficientes'); e.status=403; throw e }
+    throw new UserValidationError('creation_unavailable','No se pudo confirmar el alta. Revisa la lista antes de reintentar.')
   }
 }
 

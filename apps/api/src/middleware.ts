@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { webOrigin } from './services/private-auth/policy'
 
 /**
  * Per-route CORS middleware for the API. The web SPA runs on
@@ -7,21 +8,17 @@ import type { NextRequest } from 'next/server'
  * middleware sets Access-Control-Allow-* on every `/api/*` response so
  * cross-origin fetch from the SPA does not throw "Load failed".
  *
- * Permissive defaults for dev. Prod: tighten via CORS_ORIGINS env.
+ * The only allowed origin is CRM_WEB_ORIGIN: the CRM authenticates with its
+ * own cookie, so a wildcard would leak the session to any site.
  */
 
-function allowedOrigin(req: NextRequest): string {
-  const reqOrigin = req.headers.get('origin')
-  const configured = process.env.CORS_ORIGINS?.split(',').map((o) => o.trim()).filter(Boolean) ?? []
-  // Dev origins: anything on localhost (5173, 4173, 3000).
-  const isDevLocal = reqOrigin && /^https?:\/\/localhost(:\d+)?$/.test(reqOrigin)
-  if (configured.includes(reqOrigin ?? '')) return reqOrigin ?? '*'
-  if (isDevLocal) return reqOrigin ?? '*'
-  return configured[0] ?? '*'
-}
-
 export function middleware(request: NextRequest) {
-  const origin = allowedOrigin(request)
+  const origin = webOrigin()
+  if (!['GET','HEAD'].includes(request.method) &&
+      !request.nextUrl.pathname.startsWith('/api/webhooks/twilio') &&
+      request.headers.get('origin') !== origin) {
+    return NextResponse.json({code:'origin_rejected'}, {status:403})
+  }
   // For preflight: respond directly with the allow-* headers and 204.
   if (request.method === 'OPTIONS') {
     return new NextResponse(null, {
@@ -29,7 +26,7 @@ export function middleware(request: NextRequest) {
       headers: {
         'Access-Control-Allow-Origin': origin,
         'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'authorization, content-type, x-twilio-signature',
+        'Access-Control-Allow-Headers': 'content-type, x-twilio-signature',
         'Access-Control-Allow-Credentials': 'true',
         'Access-Control-Max-Age': '86400',
         Vary: 'Origin',
@@ -41,9 +38,10 @@ export function middleware(request: NextRequest) {
   const res = NextResponse.next()
   res.headers.set('Access-Control-Allow-Origin', origin)
   res.headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS')
-  res.headers.set('Access-Control-Allow-Headers', 'authorization, content-type, x-twilio-signature')
+  res.headers.set('Access-Control-Allow-Headers', 'content-type, x-twilio-signature')
   res.headers.set('Access-Control-Allow-Credentials', 'true')
   res.headers.set('Vary', 'Origin')
+  res.headers.set('Cache-Control','private, no-store')
   return res
 }
 

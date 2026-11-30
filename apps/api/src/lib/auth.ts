@@ -1,6 +1,8 @@
-import { cookies } from 'next/headers'
+import { headers } from 'next/headers'
+import { sessionToken, webOrigin, trustedOrigin, cookieName } from '@/services/private-auth/policy'
+import { currentIdentity } from '@/services/private-auth/repository'
+import { tokenDigest } from '@/services/private-auth/crypto'
 import { NextResponse } from 'next/server'
-import { createSupabaseServerClient } from './supabase/server'
 import { createSupabaseAdminClient } from './supabase/admin'
 import type { Permission } from './permissions'
 
@@ -18,48 +20,29 @@ export interface AuthedUser {
 }
 
 /**
- * Extract a Bearer access token from the Authorization header.
- * Returns null when the header is missing or malformed.
- */
-function extractBearer(request: Request): string | null {
-  const header = request.headers.get('authorization')
-  if (!header) return null
-  const [scheme, token] = header.split(' ')
-  if (scheme?.toLowerCase() !== 'bearer' || !token) return null
-  return token
-}
-
-/**
- * Returns the current authenticated user. Tries (in order):
- *   1. `Authorization: Bearer <jwt>` header (frontend API client)
- *   2. Supabase session cookie (server-rendered pages)
- * Then loads the profile row and rejects suspended/deleted users.
+ * Returns the current authenticated user from the opaque CRM session cookie.
+ * The identity lives in crm_identity.users; the profile and its permission
+ * keyring still live in `public`. Suspended or deleted profiles are rejected.
  */
 export async function getCurrentUser(request?: Request): Promise<AuthedUser | null> {
-  const bearer = request ? extractBearer(request) : null
   const admin = createSupabaseAdminClient()
 
-  let userId: string | null = null
-  let userEmail: string | null = null
+  const h = request?.headers ?? await headers()
+  const cookies = h.get('cookie') ?? ''
+  // Sin una cookie de sesión no hay nada que validar, y el origen (que solo
+  // importa para nombrar la cookie y para exigir el Origin en las
+  // mutaciones) no se resuelve: una petición anónima no puede fallar por
+  // falta de configuración.
+  if (!cookies.includes(cookieName(true)) && !cookies.includes(cookieName(false))) return null
 
-  if (bearer) {
-    const { data, error } = await admin.auth.getUser(bearer)
-    if (!error && data.user) {
-      userId = data.user.id
-      userEmail = data.user.email ?? null
-    }
-  }
-
-  if (!userId) {
-    const supabase = await createSupabaseServerClient()
-    const { data: sessionData } = await supabase.auth.getSession()
-    if (sessionData.session?.user) {
-      userId = sessionData.session.user.id
-      userEmail = sessionData.session.user.email ?? null
-    }
-  }
-
-  if (!userId) return null
+  const origin = webOrigin()
+  if (request && !['GET','HEAD','OPTIONS'].includes(request.method) && !trustedOrigin(request, origin)) return null
+  const token = sessionToken(cookies, origin.startsWith('https:'))
+  if (!token) return null
+  const identity = await currentIdentity(tokenDigest(token))
+  if (!identity) return null
+  const userId: string = identity.id
+  const userEmail: string | null = identity.email
 
   const { data: profileRow } = await admin
     .from('profiles')
