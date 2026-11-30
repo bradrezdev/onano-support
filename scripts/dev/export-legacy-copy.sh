@@ -102,7 +102,7 @@ if ! docker ps -a --format '{{.Names}}' | grep -qx "${COPY_CONTAINER}"; then
     -e POSTGRES_PASSWORD=postgres \
     -v "${COPY_VOLUME}:/var/lib/postgresql/data" postgres:15 > /dev/null
 fi
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
   if docker exec "${COPY_CONTAINER}" pg_isready -U postgres > /dev/null 2>&1; then break; fi
   sleep 1
 done

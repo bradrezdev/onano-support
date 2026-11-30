@@ -140,7 +140,8 @@ step 'start isolated API'
   export CRM_WEB_ORIGIN="$origin" CRM_PRIVATE_PROVISIONING=disabled
   export CRM_IDENTITY_DATABASE_URL="postgresql://crm_auth_runtime:$runtime_pw@127.0.0.1:$pgport/postgres"
   export CRM_SMTP_HOST=127.0.0.1 CRM_SMTP_USER=ci CRM_MAIL_FROM=noreply@example.invalid
-  export CRM_SMTP_PASSWORD="$(openssl rand -hex 32)" NODE_EXTRA_CA_CERTS="$tmp/tls.crt"
+  CRM_SMTP_PASSWORD="$(openssl rand -hex 32)"
+  export CRM_SMTP_PASSWORD NODE_EXTRA_CA_CERTS="$tmp/tls.crt"
   export NEXT_TELEMETRY_DISABLED=1 NODE_ENV=development
   exec node node_modules/next/dist/bin/next dev --webpack --hostname 127.0.0.1 --port "$appport"
 ) >"$tmp/api.log" 2>&1 &
