@@ -14,9 +14,10 @@
 - **S1** "crear una página de restauración de contraseña" — la página vive en `/recuperar-clave` (`apps/web/src/pages/PasswordResetPage.tsx`).
 - **S2** "enlazada desde la página de login" — el login ofrece «¿Olvidaste tu contraseña?» con `<Link to="/recuperar-clave">`.
 - **S3** "usar la skill `modern-web-guidance`" — la página sigue las guías `forms`, `autofill-sign-in-form` y `validate-input-after-interaction` de esa skill.
-- **S4** El correo de recuperación lo manda **Supabase**, no la aplicación (invariante del proyecto, ya escrita en `AGENTS.md`): la página llama `resetPasswordForEmail` y `updateUser` con el cliente del navegador y la API no participa.
+- **S4** (reescrito 2026-11-29) El correo de recuperación lo manda **la API del CRM**, no Supabase: la página llama `POST /api/identity/forgot` y `POST /api/identity/reset`. El enlace trae el token de un solo uso en el fragmento (`#reset=…`), se borra de la URL al leerlo y la API lo consume una sola vez.
 - **S5** "La respuesta es la misma exista o no la cuenta" (invariante del proyecto): la pantalla de confirmación no dice si el correo existe. **El mismo texto aparece aunque el envío falle**: el servidor solo intenta mandar el correo si la cuenta existe, así que el error de envío sería un oráculo de existencia (queda en la consola del navegador).
 - **S6** La validación del campo se muestra **cuando el operador ya interactuó con el campo** (o al intentar enviar), nunca mientras escribe; el foco va al campo que falla.
+- **S7** (2026-11-29) La contraseña del CRM cumple **10–50 caracteres** con al menos una mayúscula, una minúscula, un número y un símbolo; la regla vive en `passwordProblem()` y la comparten la API, la SPA y el CLI del operador.
 
 > **Derivado de la guía, no del usuario** (supuestos explícitos): la página valida en el cliente con `noValidate` (el mensaje del navegador no es legible con lector de pantalla y no mueve el foco); el campo de correo lleva `autocomplete="username"` y el de la contraseña `autocomplete="new-password"`, como manda `autofill-sign-in-form`.
 
@@ -164,3 +165,51 @@ El operador abría el enlace del correo y volvía a ver el formulario del correo
 **El aviso del enlace no rompe la regla de enumeración:** habla del token, no de si la cuenta existe.
 
 **Verificado:** sesión normal en `/recuperar-clave` → formulario del correo (no secuestra la sesión); enlace nuevo → clave nueva → `Contraseña cambiada` → login en `/inbox`; mismo enlace otra vez → aviso visible; recarga en la fase de la clave → el formulario sigue. 19 casos del contrato en verde.
+
+### L11 — Corte de identidad: Supabase Auth sale del CRM (2026-11-29)
+
+**Petición del usuario (verbatim):**
+
+> 1. Antes de borrar haz la migración para que ahora se usen las cuentas de crm_identity.users.
+> 2. Haz la migración del login a las cuentas dentro de la tabla crm_identity.users
+> 3. Cambia para que la contraseña deba ser 10-50 caracteres. Que exija mínimo 1 letra mayúscula, 1 letra minúscula, 1 número y 1 símbolo.
+
+**Qué se hizo**
+
+1. **Corte de la clave foránea.** `supabase/operator/private-profile-cutover.sql` corrió con paridad completa (15 perfiles, 15 cuentas privadas, 0 sin credencial, 0 discrepancia de correo). `public.profiles.id` ahora referencia `crm_identity.users(id)`.
+2. **Borrado de las cuentas de Auth.** `auth.users` quedó vacío (15 filas) y `auth.identities`/`auth.sessions` también. Los 96 tickets, 178 conversaciones y 15 perfiles quedaron intactos. Respaldo previo en `~/supabase-dev/onano-support-dev/backups/pre-private-cutover-*.dump`.
+3. **El login es `crm_identity`.** La API acepta únicamente la cookie opaca de sesión: se borraron el camino del `Authorization: Bearer`, el cliente SSR de Supabase (`lib/supabase/server.ts`) y el modo `legacy`. La SPA quedó sin `@supabase/supabase-js`.
+4. **Política de contraseña 10–50** con mayúscula, minúscula, número y símbolo, en `passwordProblem()` (`apps/api/src/services/private-auth/crypto.ts`), con `password-policy.test.ts`.
+
+**Cuenta real:** `b.nunez@hotmail.es` quedó inscrita en el stack local con perfil `admin` y 34 permisos; el login verificado devuelve `204` + cookie `HttpOnly` y `/api/me` devuelve el mismo UUID. El proyecto alojado NO se tocó.
+
+**Verificación:** 486 pruebas de API, 107 de web, typecheck, build y oxlint en verde; gate `private-identity` 10/10 con GoTrue detenido; `scripts/dev/backup-private-identity.sh` en `pilot` y `cutover`.
+
+**Pendiente:** el usuario pidió commits y PR en este tramo; nada está commiteado todavía.
+
+### L12 — La base de datos es el proyecto de Supabase en la nube (2026-11-30)
+
+**Corrección del usuario (verbatim):**
+
+> Estás cometiendo un error porque se debe utilizar la base de datos dentro de Supabase en la nube. Entiendo que puedas creer que la base de datos se perdió anteriormente pero verifiqué que la base de datos todavía no tiene más información de la que ya tiene actualmente. Nunca tuvo conversaciones u otra información extra a la que tiene.
+>
+> Ya actualicé el archivo /Users/bradrez/Documents/atlas/projects/whatsapp-CRM/apps/api/.env para que tenga las credenciales de conexión con Supabase en la nube.
+>
+> Lo único que quiero es que ya no utilice Supabase Auth para iniciar sesión.
+
+**Qué se hizo**
+
+1. **El proyecto en la nube es la base de datos.** `apps/api/.env` y `apps/web/.env` apuntan a `nlhfnryxvpzqynvyiduw.supabase.co`. El stack local queda como entorno desechable del CI y de las suites de integración.
+2. **Esquema**: la nube tenía 23 migraciones y le faltaban 7 (E1 + autorización de conversaciones/adjuntos + retención + inbound + incidentes). Aplicadas las 7 y una más (`20261130000000_private_identity_cutover_hardening.sql`): `revoke create on schema public from public` (el proyecto alojado da CREATE a PUBLIC; el stack local no) y `drop trigger on_auth_user_created` + `drop function public.handle_new_user` (el camino de signup de GoTrue ya no es válido con la FK nueva). Total: 30 migraciones, datos intactos (2 perfiles, 3 tickets, 3 clientes, 3 proyectos).
+3. **Logins dedicados en la nube**: `crm_auth_runtime` (API) y `crm_auth_operator` (CLI del operador), con TLS verificado contra la CA de Supabase (`supabase-root-ca.pem`, 600, fuera del repo). El pool rechaza el login si el runtime hereda CREATE de PUBLIC — por eso el revoke va antes que la creación de los logins.
+4. **Inscripción**: las 2 cuentas quedaron inscritas en `crm_identity.users` (paridad exacta: 2 perfiles = 2 cuentas privadas, 0 discrepancia de correo). La contraseña de `b.nunez@hotmail.es` es la que el usuario eligió; la de `soporte1@onanoglobal.com` se generó y quedó en `~/supabase-dev/onano-support-dev/credenciales-generadas.txt` (600, fuera del repo) para entregarla fuera de banda.
+5. **Corte**: `supabase/operator/private-profile-cutover.sql` corrido en la nube (FK de `profiles` → `crm_identity.users`) y `auth.users` borrado (2 → 0). Respaldo previo verificado: `~/supabase-dev/backups/pre-cloud-cutover-20261130T013120/` (public + crm_identity + auth, con sha256).
+6. **Verificación real**: `POST /api/identity/login` → `204` + cookie `HttpOnly`; `/api/me` → el mismo UUID, `role_key=admin`, 35 permisos; tickets 3, clientes 3, usuarios 2, `/api/me` sin cookie → `401`.
+
+**Dos defectos encontrados y corregidos**
+
+- **`PATCH /api/me` devolvía 403 en la suite E1.** No era un problema de permisos: el middleware exige el `Origin` de la SPA en toda mutación (la sesión es una cookie propia) y el helper de la prueba no lo mandaba. La prueba ahora manda `Origin`.
+- **`local-env.sh` sobrescribía `apps/api/.env`.** Con la nube como base de datos, correr el setup local borraba las credenciales reales. Ahora escribe `apps/*/.env.stack` y **no toca `.env`** (verificado por hash antes/después).
+
+**Pendiente**: la contraseña generada de `soporte1@onanoglobal.com` hay que entregársela a esa persona fuera de banda; el cambio de la de `b.nunez@hotmail.es` en la nube no se ha hecho (la cuenta local y la de la nube son la misma credencial que eligió el usuario).
+

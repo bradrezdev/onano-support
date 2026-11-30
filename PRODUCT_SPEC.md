@@ -34,15 +34,23 @@ El chat iba solo: el cliente, el responsable, las incidencias y lo que el equipo
 
 ---
 
-## Recuperación de contraseña (2026-11-28)
+## Identidad del CRM y recuperación de contraseña (2026-11-28 · corte 2026-11-29)
+
+**El CRM ya no usa Supabase Auth.** La identidad vive en `crm_identity.users` (verificador Argon2id) y el perfil en `public.profiles`, con la misma clave foránea: `profiles.id → crm_identity.users(id)`. La SPA entra con `POST /api/identity/login` y lleva una cookie opaca `HttpOnly`; la API valida la sesión y los permisos en cada petición. No hay JWT, no hay `Authorization: Bearer` y no queda ninguna tabla de cuentas en `auth`. Database y Storage no cambian: `supabase-js` sigue siendo el cliente de datos de la API.
+
+Un usuario elegible conserva su UUID, perfil, rol y permisos; un operador verifica su identidad y registra **una clave nueva**. No se leen, copian ni convierten los verificadores de Supabase Auth. El alta de una cuenta nueva es una sola transacción (`crm_identity.create_account`).
 
 | # | Requisito | Estado | Dónde |
 |---|---|---|---|
-| RC1 | Quien olvidó la contraseña pide un enlace desde el login y la cambia sin salir de la aplicación | ✅ | `apps/web/src/pages/PasswordResetPage.tsx` (ruta `/recuperar-clave`) |
-| RC2 | La respuesta es la misma exista o no la cuenta, y también si el envío falla: la pantalla no enumera cuentas | ✅ | mensaje único de confirmación; el error real queda en la consola |
-| RC3 | El enlace de recuperación llega con los tokens en el hash y cambia la página al formulario de la contraseña nueva | ✅ | `supabase.auth.onAuthStateChange` + `updateUser` |
+| RC1 | Quien olvidó la contraseña pide un enlace desde el login y la cambia sin salir de la aplicación | ✅ | `apps/web/src/pages/PasswordResetPage.tsx` (ruta `/recuperar-clave`) → `POST /api/identity/forgot` + `POST /api/identity/reset` |
+| RC2 | La respuesta es la misma exista o no la cuenta, y también si el envío falla: la pantalla no enumera cuentas | ✅ | la API responde `202 request_received` siempre; el error real queda en la consola |
+| RC3 | El enlace llega con el token de un solo uso en el fragmento y cambia la página al formulario de la contraseña nueva | ✅ | `#reset=…`, se borra de la URL al leerlo y solo se envía al guardar |
+| RC4 | La contraseña cumple 10–50 caracteres con mayúscula, minúscula, número y símbolo | ✅ | `passwordProblem()` en `apps/api/src/services/private-auth/crypto.ts` (API, SPA y CLI del operador) |
+| RC5 | El enlace vence, se usa una vez y su rotación invalida las sesiones anteriores | ✅ | `crm_identity.consume_reset` + `crm_identity.rotate_version` |
 
-**El correo lo manda Supabase, no la aplicación.** El stack local lo entrega a Mailpit (http://127.0.0.1:54324, `[local_smtp]` en el config del stack); si el servicio no está levantado, la petición falla y la página muestra la misma confirmación de siempre. En el proyecto alojado hace falta SMTP configurado.
+**El correo lo manda la API, no Supabase.** El enlace sale por el SMTP del CRM (`CRM_SMTP_*`, TLS implícito en 465). En el stack local el catcher de correo es Mailpit (http://127.0.0.1:54324); sin SMTP configurado la respuesta sigue siendo la misma y el enlace se entrega por el terminal del operador.
+
+[Contrato y aceptación local con cuentas sintéticas](docs/private-identity-acceptance.md) · [Enrolamiento, respaldo y condiciones de corte](docs/private-identity.md).
 
 ---
 
@@ -68,7 +76,7 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 **Notas de arquitectura que salieron de este lote:**
 
 - **Un color de rol son dos columnas.** El arreglo va en el servicio, no en la UI: `upsertRoleColor` ahora espeja hacia `roles.color` y `updateRole` espeja hacia `role_color_settings`. Cualquier ruta que toque el color deja las dos alineadas. Un rol personalizado solo llega a `roles` (la otra tabla está indexada por los tres slugs del sistema) y la UI lo dice, en vez de mostrar un color que aparenta estar vivo.
-- **`profiles` la crea un trigger, no el servicio.** `handle_new_user` (AFTER INSERT sobre `auth.users`) ya inserta la fila con `display_name` derivado del email y `role='soporte'`. `createUser` la *actualiza*; insertarla viola `profiles_pkey`. Solo el smoke test contra la base real pudo detectar esto — un mock no tiene triggers.
+- **La cuenta y su perfil se crean juntos.** `crm_identity.create_account` (SECURITY DEFINER) inserta la cuenta en `crm_identity.users` y la fila en `public.profiles` con el mismo UUID, en una transaccion. El trigger `handle_new_user` que creaba el perfil al registrarse en Auth se retiro en `20261130000000_private_identity_cutover_hardening.sql`: el CRM ya no inscribe cuentas por el camino de Auth.
 - **`PATCH /api/me` usa `strictObject`.** Con `object`, Zod descarta las claves desconocidas: mandar `role` devolvía 200 sin escribir nada. Seguro, pero mentiroso. Rechazar es la respuesta honesta en un endpoint cuyaAllowlist son dos campos.
 - **`GET /api/tickets/:id/context` resuelve las seis claves foráneas en un viaje**, no seis. Un UUID en un panel de detalles no es información: es una búsqueda que el lector tiene que hacer a mano.
 

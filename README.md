@@ -129,7 +129,7 @@ Las columnas de credenciales de Twilio se eliminaron de `profiles`: ningún cód
 
 | Trigger | Efecto |
 |---|---|
-| `handle_new_user` | Al crear un usuario en Auth, inserta su fila en `profiles` con `display_name` derivado del email y `role='soporte'`. **El servicio actualiza esa fila, nunca la inserta** — insertarla viola `profiles_pkey` |
+| ~~`handle_new_user`~~ | **Retirado** (`20261130000000_private_identity_cutover_hardening.sql`): el CRM ya no inscribe cuentas por el camino de Auth. La cuenta y su perfil los crea `crm_identity.create_account` en una transaccion |
 | `roles_protect_system` / `roles_protect_key` | Impiden borrar los roles del sistema y renombrar su `key` (referenciado por `profiles.role_key` y `role_color_settings.role`) |
 | `*_touch_updated_at` | Mantienen `updated_at` en `contacts`, `categories`, `themes`, `flows`, `tickets` |
 | `messages_bump_conversation` | Actualiza la conversación al llegar un mensaje |
@@ -229,31 +229,44 @@ El login ofrece «¿Olvidaste tu contraseña?», que lleva a `/recuperar-clave`.
 
 | Momento | Qué hace | Quién manda el correo |
 |---|---|---|
-| Petición | El operador escribe su correo y la aplicación pide un enlace a Supabase (`resetPasswordForEmail`) | **Supabase**, por SMTP. La aplicación no manda correos |
-| Cambio | El enlace llega con los tokens en el hash; el cliente los cambia por una sesión y el operador escribe la contraseña nueva (`updateUser`) | — |
+| Petición | El operador escribe su correo y la aplicación pide un enlace a `POST /api/identity/forgot` | **La API del CRM**, por su propio SMTP (`CRM_SMTP_*`) |
+| Cambio | El enlace llega con el token de un solo uso en el fragmento (`#reset=…`); el operador escribe la contraseña nueva y la API la consume (`POST /api/identity/reset`) | — |
 
 La respuesta es la **misma exista o no la cuenta** («Si ese correo tiene una cuenta, te enviamos un enlace»): una pantalla que dice «ese correo no existe» sirve para enumerar cuentas.
 
-**La respuesta también es la misma si el envío falla.** El servidor solo intenta mandar el correo cuando la cuenta existe, así que un error de envío (`Error sending recovery email`) es un oráculo de existencia: ese error queda en la **consola del navegador**, nunca en la pantalla.
+**La respuesta también es la misma si el envío falla.** El servidor solo intenta mandar el correo cuando la cuenta existe, así que un error de envío es un oráculo de existencia: ese error queda en la **consola del navegador**, nunca en la pantalla.
 
-**Un enlace vencido o ya usado se dice en pantalla.** GoTrue devuelve `#error=…&error_code=otp_expired` en vez de los tokens, y la página avisa («El enlace ya venció o ya se usó. Pide uno nuevo.») y deja pedir otro. Ese aviso es del enlace, no de la cuenta: no rompe la regla de no enumerar.
+**Un enlace vencido o ya usado se dice en pantalla.** La API responde `400 invalid_link` y la página avisa («No se pudo cambiar la contraseña. Revisa el enlace o pide uno nuevo.»). Ese aviso es del enlace, no de la cuenta: no rompe la regla de no enumerar.
 
-**Recargar no pierde el formulario de la contraseña.** El hash lo consume el cliente de Supabase al arrancar y lo borra, así que la marca de «esta pestaña viene de un enlace de recuperación» se guarda en `sessionStorage` antes de crear el cliente (`src/lib/recovery-link.ts`) y la página comprueba que la sesión siga viva.
+**Recargar no pierde el formulario de la contraseña.** El token se lee del fragmento al montar la página y se borra de la URL en el acto; si la URL ya no lo trae, la página pide un enlace nuevo.
 
-**El stack local entrega el correo a Mailpit.** La bandeja está en **http://127.0.0.1:54324** (el `[local_smtp]` del config del stack) — ahí aparece el enlace, no en el correo real del operador. Si el stack se levantó sin el servicio `mailpit`, GoTrue responde `Error sending recovery email` y ningún enlace sale; la página muestra la misma confirmación de siempre. Para probarla sin enviar nada:
-
-```bash
-# Un enlace de recuperación real, sin enviar correo (requiere service_role).
-curl -s -X POST "$SUPABASE_URL/auth/v1/admin/generate_link" \
-  -H "apikey: $SUPABASE_SECRET_KEY" -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"type":"recovery","email":"e2e.agent@example.test"}'
-# → action_link; ábrelo y el hash lleva la sesión de recuperación.
-```
-
-El `redirect_to` que la aplicación manda es `<origen>/recuperar-clave`. La allowlist de Auth valida por **origen**, no por ruta: con `http://localhost:5173` en `additional_redirect_urls` cualquier ruta de ese origen se respeta (y un origen ajeno cae al Site URL desnudo). En el proyecto alojado hay que agregar la URL de producción a **Redirect URLs**.
+**El stack local entrega el correo a Mailpit.** La bandeja está en **http://127.0.0.1:54324** (el `[local_smtp]` del config del stack) — ahí aparece el enlace, no en el correo real del operador. Sin SMTP configurado (`CRM_SMTP_*`), la API responde lo mismo y no envía nada: el enlace se entrega por el terminal del operador con `scripts/private-identity.ts reset <uuid>`.
 
 ---
+
+## Identidad del CRM
+
+El CRM autentica con **credenciales propias** (`crm_identity.users`, verificador Argon2id) en lugar de Supabase Auth, conservando UUID, perfiles, roles y permisos. No cambia Database ni Storage de Supabase; el navegador usa una cookie `HttpOnly`, `SameSite=Strict` (host-only, `Secure` sobre HTTPS) y la API valida permisos en cada petición.
+
+| Pieza | Dónde |
+|---|---|
+| Login | `POST /api/identity/login` → cookie de sesión opaca |
+| Recuperación | `POST /api/identity/forgot` + `/reset`; el enlace lo envía la **API** (SMTP propio) |
+| Alta de cuenta | `POST /api/users`: cuenta y perfil en una sola transacción |
+| Verificador | Argon2id (`m=65536,t=3,p=1`), solo en `crm_identity.users` |
+
+La contraseña debe tener **10–50 caracteres** con al menos una mayúscula, una minúscula, un número y un símbolo.
+
+Un operador autorizado inscribe la cuenta **por UUID** con una clave nueva en una terminal sin eco; no se leen ni convierten los verificadores de Supabase Auth:
+
+```bash
+set -a; . ~/supabase-dev/onano-support-dev/private-operator.env; set +a
+pnpm --filter @crm/api exec tsx scripts/private-identity.ts enroll <uuid-del-perfil>
+```
+
+`scripts/dev/local-env.sh` deja el stack local listo (TLS en PostgreSQL, logins dedicados, `.env.stack` de la API y del SPA). No toca `apps/*/.env`: ese archivo es el entorno real.
+
+Contrato HTTP, aceptación local con cuentas sintéticas, respaldo/restauración y condiciones de corte: [docs/private-identity.md](docs/private-identity.md) y [docs/private-identity-acceptance.md](docs/private-identity-acceptance.md). El job `private-identity` de CI lo prueba con GoTrue detenido.
 
 ## Twilio
 
@@ -355,12 +368,15 @@ Aplica todas las migraciones de `supabase/migrations/` en orden. Es idempotente:
 
 ### 4. Primer usuario
 
-El trigger `handle_new_user` crea el perfil de cualquiera que se registre, siempre como `soporte`. Para el primer Admin, creá el usuario desde la consola de Supabase (Authentication → Users) y después:
+Ya no hay signup: la cuenta se inscribe con el CLI del operador, en una terminal de confianza (la contraseña no se escribe en argumentos ni en logs), y el perfil se crea en la misma transacción.
 
 ```bash
-pnpm --filter @crm/api db:exec \
-  "update profiles set role_key='admin', role='admin' where id='<uuid-del-usuario>';"
+# El DSN del operador vive FUERA del repo.
+set -a; . ~/supabase-dev/onano-support-dev/private-operator.env; set +a
+pnpm --filter @crm/api exec tsx scripts/private-identity.ts enroll <uuid-del-perfil>
 ```
+
+El alta por la API (`POST /api/users`) exige `admin.createUser` y, para un rol que no sea `soporte`, `admin.assignRole`; necesita `CRM_PRIVATE_PROVISIONING=enabled`.
 
 ### 5. Arrancar
 
@@ -423,18 +439,24 @@ Los E2E protegidos hacen **skip silencioso** si faltan `E2E_EMAIL` y `E2E_PASSWO
 E2E_EMAIL=... E2E_PASSWORD=... pnpm --filter @crm/web test:e2e
 ```
 
-### Entorno de desarrollo
+### La base de datos
 
-El entorno de desarrollo es un **stack local de Supabase** (Supabase CLI + Docker), persistente y aislado del CI y del proyecto alojado anterior:
+La base de datos del CRM es el **proyecto de Supabase en la nube** (`nlhfnryxvpzqynvyiduw.supabase.co`). `apps/api/.env` y `apps/web/.env` apuntan ahí y el corte de identidad privada ya está aplicado: `auth.users` está vacío, `public.profiles.id` referencia `crm_identity.users(id)` y el login es solo la cookie opaca de la API.
+
+```bash
+pnpm --filter @crm/api db:migrate                       # esquema del repo, en orden
+pnpm --filter @crm/api exec tsx scripts/seed-synthetic.ts   # SOLO contra el stack local
+```
+
+El **stack local** (Supabase CLI + Docker) es el entorno desechable del CI y de las suites de integración, con datos sintéticos. No es la base de datos del CRM:
 
 ```bash
 cd ~/supabase-dev/onano-support-dev && supabase start   # levanta el stack
-bash scripts/dev/local-env.sh                           # escribe apps/*/.env con sus claves
-pnpm --filter @crm/api db:migrate                       # esquema del repo, en orden
-pnpm --filter @crm/api exec tsx scripts/seed-synthetic.ts   # usuarios y datos sintéticos
+bash scripts/dev/local-env.sh                           # escribe apps/*/.env.stack (NO toca apps/*/.env)
+set -a; . apps/api/.env.stack; set +a                   # para trabajar contra el stack
 ```
 
-El proyecto anterior queda en **modo consulta** (`apps/*/.env.legacy`): conserva 2 cuentas, 3 clientes y 3 tickets, sin conversaciones, mensajes ni adjuntos. **La causa del incidente de ese proyecto no está confirmada** (la plataforma comunicó una restauración; eso no prueba quién vació el esquema) — ver `docs/diagnostico-base-compartida.md`. `bash scripts/dev/export-legacy-copy.sh` deja una **copia privada** de lo recuperable.
+Hasta el 2026-11-29 el proyecto de la nube se trató como "proyecto anterior" de solo lectura y se creyó que había perdido datos; el usuario verificó que nunca tuvo más información de la que tiene. El registro histórico del incidente queda en `docs/diagnostico-base-compartida.md`.
 
 El **esquema vive fuera de la base**: `supabase/migrations/*.sql` es la fuente de verdad; `public.schema_migrations` es solo contabilidad de lo ya aplicado.
 
@@ -445,7 +467,7 @@ pnpm --filter @crm/api exec tsx scripts/validate-access-controls.ts          # i
 pnpm --filter @crm/api exec tsx scripts/validate-access-controls.ts --strict # sale con 1 si algo queda PENDIENTE
 ```
 
-Mientras el veredicto diga que el entorno no puede recibir datos reales, **el entorno se mantiene sintético**. Última corrida: **6 controles OK, 0 pendientes**.
+El validador corre contra el **stack local** (datos sintéticos): mientras el veredicto diga que ese entorno no puede recibir datos reales, **el stack local se mantiene sintético**. Última corrida: **6 controles OK, 0 pendientes**.
 
 ### Autorización de conversaciones y adjuntos
 
@@ -542,5 +564,5 @@ CLAUDE.md                   # guía de trabajo para agentes y personas
 - **`next dev` reinyecta `apps/api/AGENTS.md`** en cada arranque; no lo borres a mano.
 - **Instancias de dev zombis.** `pnpm -r --parallel` no mata una instancia anterior. Antes de arrancar: `lsof -nP -iTCP:3000 -sTCP:LISTEN`. Matar solo la API no alcanza — la mitad web revienta igual con `EADDRINUSE`.
 - **La ruta de un ticket nuevo sin `theme_id` no aparece en el tablero.** El pipeline filtra `theme_id != null`. Asignar un proyecto no es una feature separada: es lo que hace un ticket visible.
-- **El trigger `handle_new_user` es dueño de la creación de `profiles`.** Cualquier código que cree un usuario actualiza esa fila.
+- **La cuenta y el perfil se crean en UNA transaccion** (`crm_identity.create_account`). No hay trigger de signup: `handle_new_user` se retiro en `20261130000000_private_identity_cutover_hardening.sql`.
 - **Nomenclatura del producto:** "Proyectos" (antes "Temas") y "Clientes" (antes "Contactos"). Los clientes no inician sesión; los usuarios sí. No son sinónimos.

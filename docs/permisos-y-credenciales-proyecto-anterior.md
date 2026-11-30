@@ -1,10 +1,12 @@
-# Permisos efectivos y credenciales: proyecto anterior y entorno de desarrollo
+# Permisos efectivos y credenciales del proyecto de Supabase en la nube
 
-Fecha del análisis: **2026-11-27**. Todo lo de aquí es de lectura: al proyecto anterior **no se le escribe nunca**.
+Fecha del análisis: **2026-11-27**. Todo lo de aquí se midió en lectura.
 
-## 1 · Permisos efectivos del proyecto anterior (el que quedó en consulta)
+> **Actualización 2026-11-30.** Este proyecto dejó de ser "el proyecto anterior en modo consulta": es **la base de datos del CRM**. Las credenciales viven en `apps/api/.env` (no en `.env.legacy`, que ya no existe) y el corte de identidad privada ya está aplicado. Lo que sigue describe los privilegios **medidos el 2026-11-27**, antes del corte: releerlos es trabajo del validador, no de este documento.
 
-Medido sobre el proyecto alojado (`apps/api/.env.legacy`), con la clave `service_role`, solo lectura:
+## 1 · Permisos efectivos del proyecto
+
+Medido sobre el proyecto alojado, con la clave `service_role`, solo lectura:
 
 | Superficie | Estado | Evidencia |
 |---|---|---|

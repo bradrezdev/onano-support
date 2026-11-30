@@ -1,5 +1,7 @@
 # Diagnóstico: qué pasó con la base del proyecto anterior
 
+> **Actualización 2026-11-30.** Este documento queda como **registro histórico**. El proyecto de Supabase en la nube dejó de tratarse como "proyecto anterior" en modo consulta: el usuario verificó que nunca tuvo más información de la que tiene actualmente y desde esa fecha **es la base de datos del CRM** (ver `docs/private-identity.md`). La regla de "no se le escribe nunca" ya no aplica; el proyecto se migra con las migraciones del repo, como cualquier otro entorno. El corte de identidad privada se aplicó ahí el 2026-11-30.
+
 Este documento es el **registro de lo observado** y, sobre todo, de **lo que todavía no se sabe**. No afirma una causa: la causa sigue abierta hasta contrastarla con los respaldos o los eventos del proveedor.
 
 Fecha del registro: **2026-10-26** es la fecha que aparece en `public.schema_migrations.applied_at` (ventana 2026-10-20 → 2026-10-26, 21 migraciones). Ese es el **momento en que se aplicó el esquema por última vez**, no el momento de la pérdida.

@@ -146,3 +146,24 @@ instancia efímera de Supabase. El origen es el stack efímero de CI; el
 destino es una segunda instancia con puertos remapeados. Si el segundo stack
 no arranca por conflictos de puertos o recursos, el job falla y se reporta el
 problema; no se simula un destino.
+
+## Identidad privada del CRM
+
+Un respaldo de `public` **no** contiene las credenciales privadas. El ensayo
+`bash scripts/dev/backup-private-identity.sh [pilot|cutover]` crea dos
+clústeres `postgres:15` desechables sin red, migra el esquema del repositorio,
+inscribe un perfil sintético y comprueba el ciclo completo:
+
+| Paso | Qué prueba |
+|---|---|
+| Captura | Se vuelcan las definiciones de `crm_identity` y una lista **explícita** de columnas durables (`id,email,password_hash,created_at,version,last_sign_in_at`). Sesiones, tokens de recuperación y límites de intentos no viajan |
+| Destrucción del origen | El contenedor se elimina antes de restaurar: no hay forma de leer el origen por accidente |
+| Restauración | Esquema, filas durables, índices, claves foráneas, disparadores y permisos |
+| Verificación | UUID, rol personalizado, permisos efectivos y el verificador Argon2id sobreviven |
+| Revocación | Las sesiones y enlaces de recuperación que estaban activos **no** funcionan tras restaurar |
+| Privilegios | Los logins dedicados conservan exactamente sus permisos en el destino |
+
+`pilot` modela además un ancla UUID heredada; `cutover` ejecuta el cambio de
+clave foránea del perfil. Ninguno toca una base, contenedor o `.env`
+existentes, ni el proyecto alojado.
+

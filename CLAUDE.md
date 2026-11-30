@@ -92,7 +92,7 @@ Esto significa tres cosas que no son obvias:
 
 - **Los route handlers llaman a `services/`, nunca a Supabase directo.** La lógica de negocio y sus errores tipados (`ThemeError`, `TicketValidationError`, `UserValidationError`) viven en `src/services/`; las rutas solo traducen a status codes.
 - **La API usa el cliente `service_role`, que BYPASSES RLS.** Las políticas RLS no protegen nada contra el único cliente que la app usa. Para lo que habla con `service_role`, la defensa real es a nivel de GRANT: `ticket_history` es append-only porque tiene `REVOKE UPDATE, DELETE, TRUNCATE ... FROM service_role`, no por una política. Si añades una restricción de escritura, revoca el privilegio; una política sola es decorativa.
-- **`handle_new_user` es un trigger AFTER INSERT sobre `auth.users`** y ya inserta la fila en `profiles` (con `display_name` derivado del email y `role='soporte'`). Cualquier código que cree un usuario **actualiza** esa fila; insertarla viola `profiles_pkey`. Un mock de test no tiene triggers — solo el smoke test contra la DB real lo detecta.
+- **No hay trigger de signup.** `handle_new_user` (AFTER INSERT sobre `auth.users`) se retiró en `20251130000000_private_identity_cutover_hardening.sql`: con `profiles.id` referenciando `crm_identity.users(id)`, ese camino es inválido. La cuenta y su perfil los escribe `crm_identity.create_account` en UNA transaccion, asi que una cuenta a medias es imposible.
 - **Soft delete:** `deleted_at` + índices parciales. Las listas de trabajo filtran `.is('deleted_at', null)` y la papelera usa `.not(...)`. Es un eje aparte de `status`.
 - **Cerrar acopla la fase:** `POST /api/tickets/:id/close` salta a la fase terminal de mayor posición del proyecto; reabrir baja a la primera no terminal.
 
