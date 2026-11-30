@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Copia privada del historial recuperable del proyecto ANTERIOR.
+# Copia privada (snapshot) del proyecto de Supabase en la nube.
 #
-# El proyecto alojado anterior (`nlhfnryxvpzqynvyiduw`) fue restaurado por
-# la plataforma: su esquema volvió y trae los datos que existían en el punto
-# de restauración. Ese proyecto se queda en modo CONSULTA: no se le escribe.
+# Ese proyecto (`nlhfnryxvpzqynvyiduw`) es la base de datos del CRM desde el
+# 2026-11-30. El 2026-11-27 se trataba como "proyecto anterior" de solo
+# lectura y este script le copiaba el historial a un Postgres privado; esa
+#Copia sigue siendo util (desacopla el inventario del proyecto vivo), pero
+# ahora se apoya en apps/api/.env, no en un .env.legacy.
 #
-# Este script deja esa historia en una copia privada SEPARADA (un Postgres
-# propio, con volumen, que no es ni el proyecto anterior ni el entorno de
-# desarrollo) y luego inventaría lo que hay en ella: contactos, chats,
-# mensajes, asignaciones y adjuntos.
+# Deja los datos en una copia privada SEPARADA (un Postgres propio, con
+# volumen y red propias) y luego inventaría lo que hay en ella: contactos,
+# chats, mensajes, asignaciones y adjuntos.
 #
 #   bash scripts/dev/export-legacy-copy.sh
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-LEGACY_ENV="${REPO_ROOT}/apps/api/.env.legacy"
+LEGACY_ENV="${REPO_ROOT}/apps/api/.env"
 COPY_CONTAINER="crm_legacy_copy"
 COPY_VOLUME="crm_legacy_copy_data"
 # Red dedicada: la copia con datos reales no comparte red con ningún otro
@@ -27,11 +28,11 @@ DUMP="${DUMP_DIR}/legacy-public-${STAMP}.sql"
 mkdir -p "${DUMP_DIR}"
 
 if [ ! -f "${LEGACY_ENV}" ]; then
-  echo "No encuentro ${LEGACY_ENV}: el .env del proyecto anterior no se conservó." >&2
+  echo "No encuentro ${LEGACY_ENV}: el .env del proyecto no está en su lugar." >&2
   exit 1
 fi
 
-# Credenciales del proyecto anterior SOLO para leer (el dump es una lectura).
+# Credenciales del proyecto SOLO para leer (el dump es una lectura).
 # Se pasan por entorno para no dejarlas en la línea de comandos.
 LEGACY_DATABASE_URL="$(grep -E '^DATABASE_URL=' "${LEGACY_ENV}" | head -1 | cut -d= -f2-)"
 if [ -z "${LEGACY_DATABASE_URL}" ]; then
@@ -66,10 +67,9 @@ else
   echo "   destino: ${PGHOST} (${PGHOSTADDR})"
 fi
 
-echo "== 1 · volcado de solo lectura del esquema public del proyecto anterior =="
+echo "== 1 · volcado de solo lectura del esquema public del proyecto =="
 # El cliente de postgres del host (libpq) se prefiere al del contenedor: el
-# host resuelve el proyecto anterior por IPv6 y el contenedor no tiene ruta
-# IPv6. Si no hay cliente local, se cae al de la imagen de postgres.
+# host resuelve el proyecto por IPv6 y el contenedor no tiene ruta IPv6. Si no hay cliente local, se cae al de la imagen de postgres.
 PG_DUMP_BIN="$(command -v pg_dump || true)"
 if [ -z "${PG_DUMP_BIN}" ] && [ -x /opt/homebrew/opt/libpq/bin/pg_dump ]; then
   PG_DUMP_BIN=/opt/homebrew/opt/libpq/bin/pg_dump

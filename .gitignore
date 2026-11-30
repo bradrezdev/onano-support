@@ -36,3 +36,10 @@ pnpm-lock.yaml.bak
 
 # Configuracion local del revisor de codigo (GGA)
 .gga
+
+# Índice local de CodeGraph (no es fuente)
+.codegraph/
+
+# Configuracion del stack local desechable (generada por scripts/dev/local-env.sh)
+.env.stack
+**/.env.stack
