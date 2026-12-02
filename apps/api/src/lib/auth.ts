@@ -25,8 +25,6 @@ export interface AuthedUser {
  * keyring still live in `public`. Suspended or deleted profiles are rejected.
  */
 export async function getCurrentUser(request?: Request): Promise<AuthedUser | null> {
-  const admin = createSupabaseAdminClient()
-
   const h = request?.headers ?? await headers()
   const cookies = h.get('cookie') ?? ''
   // Sin una cookie de sesión no hay nada que validar, y el origen (que solo
@@ -43,6 +41,20 @@ export async function getCurrentUser(request?: Request): Promise<AuthedUser | nu
   if (!identity) return null
   const userId: string = identity.id
   const userEmail: string | null = identity.email
+
+  // El cliente de Supabase se crea AQUÍ, y no antes, por dos razones.
+  //
+  // La primera es el orden: una petición anónima no necesita un cliente de
+  // base de datos, y crearlo exige credenciales. Si el cliente se creara al
+  // principio, una petición sin sesión con el entorno incompleto sería un
+  // `throw` en vez de un 401 honesto.
+  //
+  // La segunda es el build. Con `cacheComponents`, un GET Route Handler se
+  // prerenderiza en el build si no toca datos de runtime; lo que lo detiene
+  // es leer `request.headers`. Si el cliente se creara ANTES de leer la
+  // cookie, el build —que no tiene credenciales— truena antes de llegar ahí,
+  // y la ruta entera se cae con `Error occurred prerendering page`.
+  const admin = createSupabaseAdminClient()
 
   const { data: profileRow } = await admin
     .from('profiles')

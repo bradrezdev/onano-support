@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { connection } from 'next/server'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 
 /**
@@ -6,10 +7,16 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin'
  * Returns `{ ok: true }` when the server can reach Supabase (or at least
  * parse the env). Used by `pnpm dev` scripts to confirm the backend boots.
  *
- * Next.js 16 with Cache Components treats routes that touch runtime APIs
- * (cookies/headers) as dynamic by default, so no `dynamic` config is needed.
+ * `connection()` no es decorativo: con `cacheComponents`, un GET Route
+ * Handler se prerenderiza en el build si no toca datos de runtime, y un
+ * health check prerenderizado miente dos veces — su `time` queda congelado
+ * en el momento del build y su código de estado queda horneado (con el
+ * entorno del build, no con el del servidor). `connection()` espera a una
+ * petición real, así que lo que responde es el estado de AHORA.
  */
 export async function GET() {
+  await connection()
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SECRET_KEY
 
