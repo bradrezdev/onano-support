@@ -4,6 +4,7 @@
 **Branch**: `feature/password-recovery` (la rama del PR #4, donde vive la regresión)
 **Delivery strategy**: `ask-on-risk` — el cambio va en unidades de trabajo sobre la rama del PR abierto; la estrategia de PR en cadena se decide cuando el usuario pida publicar.
 **Test runner**: `pnpm --filter @crm/api typecheck` + `pnpm test` + `pnpm lint` + `pnpm build`; `pnpm --filter @crm/api db:migrate` contra el stack local desechable para probar el esquema.
+**Estado**: **CERRADA — CI en verde.** Los cuatro checks del PR #4 pasan: `install + typegen + typecheck + test + lint + build`, `E2E autenticado (instancia efímera) + E1`, `Identidad privada (HTTP, SMTP TLS, GoTrue detenido)` y `Respaldo desde disco con origen desconectado` (run `46960331887` y `46956661827`, commit `027713b`). Queda una decisión de producto pendiente para el usuario (el throttle de login y la rama `enroll` del operador), que no bloquea el CI.
 
 ---
 
