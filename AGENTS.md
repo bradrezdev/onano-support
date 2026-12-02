@@ -9,7 +9,7 @@ Internal multi-user WhatsApp CRM for ONANO Global (tickets/incidents + team inbo
 ## Layout
 
 - `apps/api` (`@crm/api`) — Next.js 16.4.6 App Router, :3000. Owns **all** data access via the service-role Supabase client (bypasses RLS). Route handlers in `src/app/api/**`, business logic + SQL in `src/services/**`.
-- `apps/web` (`@crm/web`) — React 19 + Vite SPA, :5173. Supabase JS is used for the **auth session only**; all data goes through the API (`src/lib/api.ts` injects the Bearer token, throws `ApiError(status, code)`).
+- `apps/web` (`@crm/web`) — React 19 + Vite SPA, :5173. There is no Supabase JS in the browser: the session is an opaque `HttpOnly` cookie and all data goes through the API (`src/lib/api.ts` sends the cookie and throws `ApiError(status, code)`).
 - `supabase/migrations/` — schema is raw SQL (no ORM). `db:migrate` tracks applied files in `public.schema_migrations`.
 - `apps/api/scripts/` — `db.ts` (admin SQL) + smoke scripts; all load `apps/api/.env` via dotenv.
 
@@ -119,7 +119,8 @@ pnpm --filter @crm/web test:e2e                          # Playwright
 - **The acceptance is ONE transaction**: `accept_inbound_whatsapp` (SECURITY DEFINER, advisory lock per client) creates the client if it does not exist, reuses — and reopens, same `conversation_id` — the thread of the channel (`conversations.channel`), and inserts the message ignoring a repeated `MessageSid`. Two simultaneous deliveries of the same message leave **one** message, **one** thread and **one** unread increment.
 - **The acknowledgement is empty TwiML** (`<?xml version="1.0" encoding="UTF-8"?><Response></Response>`), and it is only emitted once the reception is stored (or it was verified as already stored — a repeated `MessageSid` gets the same empty TwiML, Twilio must not retry an event already processed).
 - **A temporary storage failure answers 5xx, never 200**: a 200 would lose the message with nobody noticing. **Retry policy (pilot)**: by default Twilio retries only once and only on connection failures (`rc=1`, `rp=ct`), so a 5xx is only retried when the webhook URL in the Twilio console carries the connection overrides (`#rc=3&rp=5xx,ct,rt`) or they are set through the Webhooks configuration API. Those overrides live in the URL **fragment**, which is not part of the signature: the validation must ignore it.
-- **No outbound sending exists**: nothing calls the Twilio SDK to send; `appendOutboundMessage` only records to the DB.
+- **Outbound sending is real, and the ORDER is the contract**: `sendOutboundReply` (1) checks the 24h customer-service window BEFORE writing anything, (2) registers the message with `append_outbound_message`, which validates the chat assignment in the same transaction, and only then (3) POSTs to Twilio. A reply must never reach a customer from an agent who lost the chat. A failed send leaves the row marked `failed`: the agent sees that it did not go out. Outside the 24h window the answer is `409 window_closed` (WhatsApp requires an approved template; the app has none yet).
+- **Twilio credentials are two different things**: `TWILIO_AUTH_TOKEN` only validates webhook signatures (HMAC, never leaves the API); `TWILIO_API_KEY` + `TWILIO_API_SECRET` are what talk to the REST API and download media. Missing config is `503` with nothing written and nothing sent.
 
 ## Conventions
 

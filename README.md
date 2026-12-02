@@ -28,7 +28,7 @@ Los **clientes** no inician sesión: son registros de control interno. Los **usu
 |---|---|
 | **API** | Next.js 16.4.6 (App Router) · TypeScript strict · Zod 4 · puerto 3000 |
 | **Web** | React 19 · Vite · Tailwind v3 · Zustand · React Router v6 · puerto 5173 |
-| **Datos** | Supabase (Postgres + Auth + Realtime + Storage) |
+| **Datos** | Supabase (Postgres + Storage). Supabase Auth quedó fuera del CRM: las cuentas viven en `crm_identity.users` |
 | **Mensajería** | Twilio WhatsApp (webhooks entrantes + estados) |
 | **Paquetes** | pnpm v11 con workspaces |
 | **Tests** | Vitest 2 (unit + integración) · Playwright (E2E) · smoke scripts contra la DB real |
@@ -40,7 +40,7 @@ Los **clientes** no inician sesión: son registros de control interno. Los **usu
 ## Arquitectura
 
 ```
-┌─────────────────┐        Authorization: Bearer <jwt>        ┌──────────────────┐
+┌─────────────────┐        cookie de sesión (HttpOnly)       ┌──────────────────┐
 │  apps/web       │ ────────────────────────────────────────▶ │  apps/api        │
 │  React 19 SPA   │ ◀──────────────────────────────────────── │  Next.js 16      │
 │                 │         JSON + ApiError(status, code)      │  42 route        │
@@ -55,7 +55,8 @@ Los **clientes** no inician sesión: son registros de control interno. Los **usu
                                                                        ▼
                                                               ┌──────────────────┐
                                                               │  Supabase       │
-                                                              │  Postgres + Auth│
+                                                              │  Postgres +     │
+                                                              │  Storage        │
                                                               └──────────────────┘
 ```
 
@@ -274,12 +275,15 @@ Contrato HTTP, aceptación local con cuentas sintéticas, respaldo/restauración
 
 | Variable | Para qué | Estado |
 |---|---|---|
-| `TWILIO_ACCOUNT_SID` | Identificador de la cuenta | Configurada; **sin uso en código** |
+| `TWILIO_ACCOUNT_SID` | Identificador de la cuenta | **En uso** (obligatoria para enviar) |
 | `TWILIO_AUTH_TOKEN` | Credencial con la que se valida la firma (SDK de Twilio) | **En uso y obligatoria** |
-| `TWILIO_WHATSAPP_FROM` | Número emisor | Configurada; **sin uso en código** |
+| `TWILIO_API_KEY` + `TWILIO_API_SECRET` | Credenciales de las llamadas salientes a la API REST de Twilio y de la descarga de medios (HTTP Basic Auth) | **En uso y obligatorias** para enviar |
+| `TWILIO_WHATSAPP_FROM` | Número emisor, con prefijo de canal: `whatsapp:+12058946147` | **En uso** |
 | `WEBHOOK_BASE_URL` | Origen **público** del webhook: la URL contra la que se valida la firma | **En uso y obligatoria** |
 
-> Sin `TWILIO_AUTH_TOKEN` o sin `WEBHOOK_BASE_URL` el webhook responde **503** y no escribe nada: la validación de la firma nunca se omite.
+> Las dos credenciales hacen cosas distintas y no se intercambian: el **Auth Token** solo compara firmas (no sale de la API); las **API Keys** son las que hablan con la API REST y se pueden revocar.
+>
+> Sin `TWILIO_AUTH_TOKEN` o sin `WEBHOOK_BASE_URL` el webhook responde **503** y no escribe nada: la validación de la firma nunca se omite. Sin las API Keys, el envío responde **503** y **no registra** el mensaje: es preferible que el agente vea «no se pudo enviar» a un envío fantasma.
 
 ### Webhooks
 
@@ -308,13 +312,23 @@ El **acuse** es TwiML vacío (`<?xml version="1.0" encoding="UTF-8"?><Response><
 
 Un **fallo temporal de almacenamiento responde 5xx, nunca 200**: un 200 sería un mensaje perdido sin que nadie lo note.
 
+### Envío saliente
+
+`POST /api/conversations/:id/messages` **manda** la respuesta del agente a WhatsApp. El orden no es decorativo:
+
+1. **Se comprueba la ventana de atención de 24 h** (desde el último mensaje **del cliente**). Fuera de la ventana, Meta no admite texto libre: hace falta una plantilla aprobada. Se comprueba **antes de escribir nada**, así que no queda un mensaje que nunca salió.
+2. **Se registra** el mensaje con `append_outbound_message`, que valida la asignación del chat en la misma transacción. Si el agente ya no es el titular, **no se escribe ni se envía nada**.
+3. **Se envía** a Twilio (con reintento automático ante `429`). Si el envío falla, la fila queda marcada `failed`: el agente ve que no salió.
+
+El cliente se escribe al `whatsapp:` del contacto y el emisor al `whatsapp:` del número configurado. El `MessageSid` y el estado real quedan en la fila, y el webhook de estados los va actualizando.
+
 ### Política de reintentos (piloto)
 
 Por defecto Twilio reintenta **una** vez y solo ante fallo de conexión (`rc=1`, `rp=ct`): **un 5xx no se reintenta**. Para que se reintente hay que configurar la URL del webhook en la consola de Twilio con los overrides de conexión (`#rc=3&rp=5xx,ct,rt`) o con la Webhooks configuration API. Esos overrides viajan en el **fragmento** de la URL, que no forma parte de la firma. Es un requisito de configuración de la consola, no de código.
 
 ### Qué NO está cableado
 
-- **No hay envío saliente.** No existe una llamada de envío al SDK de Twilio: nada manda por WhatsApp todavía. `appendOutboundMessage` registra el mensaje en la base pero no lo transmite.
+- **El envío saliente manda de verdad**, pero solo dentro de la ventana de atención de 24 h. Fuera de esa ventana WhatsApp exige una **plantilla aprobada** (Content API) y la app lo dice con `409 window_closed`: todavía no hay plantillas configuradas.
 
 
 ---
@@ -323,7 +337,7 @@ Por defecto Twilio reintenta **una** vez y solo ante fallo de conexión (`rc=1`,
 
 ### Requisitos
 
-Node 22+, pnpm v11, y un proyecto Supabase (Postgres + Auth).
+Node 22+, pnpm v11, y un proyecto Supabase (Postgres + Storage). El CRM autentica con credenciales propias (`crm_identity.users`), no con Supabase Auth.
 
 ### 1. Dependencias
 
@@ -341,8 +355,10 @@ SUPABASE_SECRET_KEY=<service_role>       # backend only — nunca en el navegado
 DATABASE_URL=postgresql://...            # para scripts/db.ts (superuser)
 
 TWILIO_ACCOUNT_SID=AC...
-TWILIO_AUTH_TOKEN=...
-TWILIO_WHATSAPP_FROM=+52...
+TWILIO_API_KEY=SK...          # credenciales de las llamadas salientes
+TWILIO_API_SECRET=...
+TWILIO_AUTH_TOKEN=...         # solo para validar las firmas de los webhooks
+TWILIO_WHATSAPP_FROM=whatsapp:+525551234567
 WEBHOOK_BASE_URL=https://<tu-dominio>
 ```
 
@@ -492,7 +508,7 @@ El ejecutor de migraciones es honesto: una migración que revierte (por ejemplo,
 
 - **El esquema es SQL.** Tabla o columna nueva → migración nueva (`<timestamp>_<nombre>.sql`) + `db:migrate`. Nunca edites una migración ya aplicada.
 - **Las rutas llaman a servicios, nunca a Supabase directo.**
-- **El cliente usa `api.get/post/put/patch/del`** de `apps/web/src/lib/api.ts`: inyecta el Bearer y lanza `ApiError(status, code, message)`.
+- **El cliente usa `api.get/post/put/patch/del`** de `apps/web/src/lib/api.ts`: envía la cookie de sesión y lanza `ApiError(status, code, message)`.
 - **Identidad de cliente = E.164 normalizado**, en escritura *y* en búsqueda. Dos registros para una persona parten su historial.
 - **`z.strictObject` cuando el allowlist del body es el punto del endpoint.** Con `z.object`, Zod descarta claves desconocidas: mandar `role` a `PATCH /api/me` devolvía 200 sin escribir nada — seguro, pero mentiroso.
 - **Los cambios de esquema en el backend y en el cliente van en el mismo commit.** El cliente compila contra un contrato que el backend expone.
@@ -507,7 +523,7 @@ El proyecto tiene tres niveles, y el tercero existe por una razón concreta.
 ```bash
 cd apps/api
 pnpm tsx scripts/smoke-batch.ts    # servicios contra la DB real
-pnpm tsx scripts/smoke-http.ts     # route handlers sobre un JWT real
+pnpm tsx scripts/smoke-http.ts     # route handlers sobre una sesión real
 pnpm tsx scripts/make-e2e-admin.ts # admin temporal para E2E (bórralo después)
 ```
 
@@ -526,7 +542,7 @@ pnpm tsx scripts/make-e2e-admin.ts # admin temporal para E2E (bórralo después)
 ```
 apps/
   api/                      # Next.js 16 — App Router bajo src/app
-    src/app/api/            # 44 route handlers (tickets, conversations, users,
+    src/app/api/            # 46 route handlers (tickets, conversations, users,
                             #   roles, themes, categories, webhooks, me, dashboard…)
     src/middleware.ts        # CORS — sin él el SPA ve "Load failed"
     src/lib/                # auth.ts, permissions.ts, phone.ts, sanitize.ts,
