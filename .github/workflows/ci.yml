@@ -242,7 +242,13 @@ jobs:
             echo "CRM_WEB_ORIGIN=http://localhost:5173"
             echo "CRM_PRIVATE_PROVISIONING=enabled"
             echo "CRM_IDENTITY_DATABASE_URL=postgresql://crm_auth_runtime:${runtime_pw}@127.0.0.1:${pgport}/postgres"
-            echo "CRM_DATABASE_CA_PEM=$(cat "$RUNNER_TEMP/tls/cert.pem")"
+            # El certificado PEM tiene varias lineas y el archivo de entorno de
+            # GitHub no acepta un valor multilinea en la forma `KEY=valor`:
+            # falla con 'Invalid format'. La forma con delimitador es la que
+            # GitHub documenta para estos casos.
+            echo "CRM_DATABASE_CA_PEM<<CRM_CA_PEM_EOF"
+            cat "$RUNNER_TEMP/tls/cert.pem"
+            echo "CRM_CA_PEM_EOF"
           } >> "$GITHUB_ENV"
 
       - name: Start API

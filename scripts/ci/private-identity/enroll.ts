@@ -8,7 +8,12 @@ async function enroll() {
   const pool = identityPool(process.env.CRM_OPERATOR_DATABASE_URL, 'crm_auth_operator')
   try {
     for (const { id, password } of fixtures) {
-      await pool.query('select crm_identity.operator_password($1,$2,$3)', [id, await hashPassword(password), 'enroll'])
+      // 'reset', no 'enroll': la rama 'enroll' exige una cuenta de Supabase
+      // Auth (lee el correo de ahi) y el corte de identidad la dejo vacia.
+      // Desde que la FK de profiles.id apunta a crm_identity.users(id), una
+      // cuenta se inscribe creando la IDENTIDAD primero (ver fixture.sql), y
+      // al operador le toca poner la clave con la rama 'reset'.
+      await pool.query('select crm_identity.operator_password($1,$2,$3)', [id, await hashPassword(password), 'reset'])
     }
   } finally {
     await pool.end()

@@ -1,4 +1,5 @@
--- Disposable hosted staging only, after both migrations, BEFORE FK cutover.
+-- Disposable hosted staging only, after the repository migrations (the FK
+-- cutover is one of them: 20261202000000_private_profiles_identity_fk.sql).
 -- In psql with ON_ERROR_STOP, verify the project independently; then SET
 -- crm_test.isolated_staging = 'synthetic-only' in the SAME session.
 begin;
@@ -23,12 +24,18 @@ insert into auth.users(id,email) values(current_setting('crm_test.id')::uuid,cur
 -- El perfil se crea EXPLICITAMENTE: el trigger de signup de GoTrue se retiro
 -- en 20261130000000_private_identity_cutover_hardening.sql, porque el CRM ya
 -- no inscribe cuentas por el camino de Auth. La fila de auth.users sigue
--- haciendo falta antes del corte de la FK (profiles.id la referencia).
-insert into public.profiles(id,display_name,role)
-  values(current_setting('crm_test.id')::uuid,'Sintetico','soporte') on conflict (id) do nothing;
+-- haciendo falta: el camino de inscripcion del operador (crm_identity.
+-- operator_password) toma el correo de ahi.
+--
+-- El ORDEN importa: desde 20261202000000_private_profiles_identity_fk.sql la
+-- FK de profiles.id apunta a crm_identity.users(id), asi que la identidad va
+-- PRIMERO. Al reves, el perfil viola la FK -- que es exactamente lo que
+-- hacia fallar este script en el CI.
 insert into crm_identity.users(id,email,password_hash,reset_digest,reset_expires_at)
 values(current_setting('crm_test.id')::uuid,current_setting('crm_test.id')||'@example.invalid',
  '$argon2id$v=19$m=65536,t=3,p=1$'||repeat('A',22)||'$'||repeat('A',43),current_setting('crm_test.reset'),now()+interval '1 minute');
+insert into public.profiles(id,display_name,role)
+  values(current_setting('crm_test.id')::uuid,'Sintetico','soporte') on conflict (id) do nothing;
 set local role crm_credential_writer;
 do $$
 declare id_ uuid:=current_setting('crm_test.id')::uuid; phc text:='$argon2id$v=19$m=65536,t=3,p=1$'||repeat('A',22)||'$'||repeat('A',43);
