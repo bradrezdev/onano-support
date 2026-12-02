@@ -174,6 +174,7 @@ describe('POST /api/conversations/[id]/messages — happy path', () => {
       conversation_id: 'c-1',
       body: 'hola',
       sent_by_id: 'u-actor',
+      actor_role: 'soporte',
     })
   })
 })
