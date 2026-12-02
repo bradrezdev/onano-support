@@ -21,5 +21,11 @@ export default defineConfig({
     globals: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    // Las suites comparten la MISMA base y hacen login a la vez. El hash
+    // argon2 de la API esta limitado a dos verificaciones concurrentes por
+    // proceso (para acotar la memoria nativa), asi que un tercer login
+    // simultaneo recibe 429 y la suite falla sin motivo real. Ademas, las
+    // suites se pisan los datos sinteticos: corren de una en una.
+    fileParallelism: false,
   },
 })

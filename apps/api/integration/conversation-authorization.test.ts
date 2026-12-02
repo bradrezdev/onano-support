@@ -40,14 +40,20 @@ const SERVICE = process.env.SUPABASE_SECRET_KEY
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL
 const AGENT_EMAIL = process.env.E2E_AGENT_EMAIL
 const AGENT2_EMAIL = process.env.E2E_AGENT2_EMAIL
+/**
+ * Correo unico por corrida: la cuenta se crea por la API del CRM y el CRM
+ * no tiene baja de cuenta, asi que un correo fijo dejaria una cuenta
+ * impagable de la corrida anterior y el alta siguiente fallaria.
+ */
+const RUN = Math.random().toString(36).slice(2, 10)
 /** Agente sin acceso a nada: sirve para comprobar que los controles niegan. */
-const OUTSIDER_EMAIL = 'e2e.outsider@example.test'
+const OUTSIDER_EMAIL = `e2e.outsider.${RUN}@example.test`
 /**
  * Agente con un rol PROPIO y temporal: primero puede leer sus adjuntos y
  * después se le quita el permiso (o el chat). Es el control de "la siguiente
  * descarga vuelve a comprobar la autorización".
  */
-const TEMP_EMAIL = 'e2e.temp@example.test'
+const TEMP_EMAIL = `e2e.temp.${RUN}@example.test`
 const TEMP_ROLE_KEY = 'e2e_temporal'
 const PASSWORD = process.env.E2E_PASSWORD
 
@@ -77,6 +83,11 @@ async function api(
     headers: {
       Cookie: token,
       'Content-Type': 'application/json',
+      // La API exige el origen de la SPA en toda mutacion: la sesion es una
+      // cookie propia y un comodin filtraria la sesion a cualquier sitio. El
+      // navegador lo manda solo; esta prueba habla por HTTP y debe hacerlo
+      // igual, o el middleware responde 403 `origin_rejected`.
+      Origin: process.env.CRM_WEB_ORIGIN ?? 'http://localhost:5173',
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   })
@@ -172,22 +183,24 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
     // El agente ajeno: existe, tiene permisos de soporte y no tiene acceso a
     // ningún ticket ni a ningún chat de esta suite.
-    // Idempotente: si una corrida anterior lo dejó, se borra primero.
-    const { data: existing } = await service.auth.admin.listUsers({ page: 1, perPage: 200 })
-    const previous = existing?.users.find((u) => u.email?.toLowerCase() === OUTSIDER_EMAIL)
-    if (previous) await service.auth.admin.deleteUser(previous.id)
-    const { data: created, error: oErr } = await service.auth.admin.createUser({
-      email: OUTSIDER_EMAIL,
-      password: PASSWORD!,
-      email_confirm: true,
-      user_metadata: { display_name: 'E2E Agente Ajeno' },
+    //
+    // El alta va por la API del CRM (`POST /api/users`), no por el cliente
+    // de Supabase: la cuenta vive en `crm_identity.users` y el camino viejo
+    // (`auth.users`) ya no inscribe nada — el alta es UNA transacción con
+    // `crm_identity.create_account`, identidad primero y perfil después.
+    const outsider = await api(adminToken, '/api/users', {
+      method: 'POST',
+      body: {
+        email: OUTSIDER_EMAIL,
+        password: PASSWORD!,
+        display_name: 'E2E Agente Ajeno',
+        role_key: 'soporte',
+      },
     })
-    if (oErr) throw new Error(`outsider: ${oErr.message}`)
-    outsiderId = created.user.id
-    await service
-      .from('profiles')
-      .update({ role_key: 'soporte', role: 'soporte' })
-      .eq('id', outsiderId)
+    if (outsider.status !== 201) {
+      throw new Error(`outsider: HTTP ${outsider.status} ${JSON.stringify(outsider.body)}`)
+    }
+    outsiderId = outsider.body?.data?.id
     outsiderToken = await signIn(OUTSIDER_EMAIL, PASSWORD!)
 
     const me = await api(agentToken, '/api/me')
@@ -404,26 +417,13 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
     // -----------------------------------------------------------------
     // El agente que pierde el acceso: rol propio, chats propios.
     // -----------------------------------------------------------------
-    const { data: existingUsers } = await service.auth.admin.listUsers({ page: 1, perPage: 200 })
-    const previousTemp = existingUsers?.users.find(
-      (u) => u.email?.toLowerCase() === TEMP_EMAIL,
-    )
-    if (previousTemp) await service.auth.admin.deleteUser(previousTemp.id)
+    // El rol va PRIMERO: el alta por la API valida que el rol exista.
     const { data: existingTempRole } = await service
       .from('roles')
       .select('id')
       .eq('key', TEMP_ROLE_KEY)
       .maybeSingle<{ id: string }>()
     if (existingTempRole) await service.from('roles').delete().eq('id', existingTempRole.id)
-
-    const { data: createdTemp, error: tempErr } = await service.auth.admin.createUser({
-      email: TEMP_EMAIL,
-      password: PASSWORD!,
-      email_confirm: true,
-      user_metadata: { display_name: 'E2E Agente Temporal' },
-    })
-    if (tempErr) throw new Error(`agente temporal: ${tempErr.message}`)
-    tempAgentId = createdTemp.user.id
 
     const { data: tempRole, error: tempRoleErr } = await service
       .from('roles')
@@ -445,10 +445,20 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
     ])
     if (tempPermErr) throw new Error(`role_permissions: ${tempPermErr.message}`)
 
-    await service
-      .from('profiles')
-      .update({ role_key: TEMP_ROLE_KEY, role: 'soporte' })
-      .eq('id', tempAgentId)
+    // El alta va por la API del CRM y pide el rol propio en la misma llamada.
+    const temp = await api(adminToken, '/api/users', {
+      method: 'POST',
+      body: {
+        email: TEMP_EMAIL,
+        password: PASSWORD!,
+        display_name: 'E2E Agente Temporal',
+        role_key: TEMP_ROLE_KEY,
+      },
+    })
+    if (temp.status !== 201) {
+      throw new Error(`agente temporal: HTTP ${temp.status} ${JSON.stringify(temp.body)}`)
+    }
+    tempAgentId = temp.body?.data?.id
     tempToken = await signIn(TEMP_EMAIL, PASSWORD!)
 
     const { data: cT1, error: cT1Err } = await service
