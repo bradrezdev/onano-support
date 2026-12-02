@@ -1,0 +1,205 @@
+# Alta de WhatsApp en Twilio (número +1 205 894 6147)
+
+Guía de operador: lo que hay que hacer **en la consola de Twilio** para que el
+CRM pueda recibir y enviar WhatsApp de verdad, y qué valores hay que entregar
+después. No hay secretos en este documento.
+
+La API ya está escrita de las dos puntas:
+
+| Punta | Estado | Qué falta |
+|---|---|---|
+| Entrada | Lista | La URL pública del webhook y las credenciales |
+| Salida | Lista (`sendOutboundReply`) | Las credenciales y el remitente registrado |
+
+---
+
+## 0. Antes de tocar la consola
+
+Tres cosas tienen que estar listas. Si falta una, Twilio acepta el alta pero
+el mensaje nunca sale:
+
+1. **La cuenta de Twilio debe estar "upgraded"** (con método de pago). Una
+   cuenta de prueba no puede registrar un número en WhatsApp.
+   `Console → Admin → Account billing → Upgrade account`.
+2. **Una cuenta de Meta Business** con acceso de administrador, y el negocio
+   **verificado**. La verificación la pide Meta, no Twilio: sin ella el
+   número queda limitado a 250 mensajes iniciados por el negocio cada 24 h.
+3. **Un solo WABA (cuenta de WhatsApp Business) por cuenta de Twilio.** En el
+   flujo *Self Sign-up* la cuenta de WhatsApp se crea desde la propia cuenta
+   de Twilio; no se puede linkingar una que ya exista para otra cuenta de
+   Twilio (eso es el flujo de ISV/Tech Provider, que no es este caso).
+
+---
+
+## 1. Confirmar el número
+
+`Console → Phone Numbers → +1 205 894 6147` (ya está comprado).
+
+Un número local de EE. UU. de diez dígitos **sí** es válido para WhatsApp
+—manda el prefijo de país, no el formato. No se toca nada aquí todavía.
+
+---
+
+## 2. Registrar el número como remitente de WhatsApp (Self Sign-up)
+
+`Console → Phone Numbers → +1 205 894 6147 → Configure / Set up WhatsApp`.
+
+El asistente pide:
+
+- **Nombre visible (display name)**: el nombre por el que verá al cliente el
+  número. Ejemplo: `ONANO Soporte`. Lo revisa Meta; si lo rechaza, el número
+  queda limitado a 250 mensajes cada 24 h y puede llegar a desconectarse.
+- **Categoría**: la que corresponda al negocio (servicio de soporte).
+- **Identificador de la empresa**: el de la cuenta de Meta verificada.
+
+Reglas que duelen si no se siguen:
+
+- **Nunca "Use a display name only"**. Ese modo es para números de prueba
+  (555) y **no sirve** para un número real.
+- **Máximo 10 registros por número cada 72 horas.** Si se reintenta en bucle,
+  Twilio responde con los errores `20249` / `133016` y hay que esperar.
+- **Meta da de baja un remitente sin tráfico a los 30 días** (error `63051`).
+  Con el CRM en uso real, el número recibe tráfico y no pasa.
+
+---
+
+## 3. Credenciales (dos cosas distintas, no se intercambian)
+
+`Console → Account → API keys` → **Create Standard API Key**.
+
+| Valor | Para qué | Dónde vive |
+|---|---|---|
+| `AC…` — **Account SID** | Identifica la cuenta | `TWILIO_ACCOUNT_SID` |
+| `SK…` — **API Key SID** | Usuario de las llamadas salientes | `TWILIO_API_KEY` |
+| **API Key Secret** | Contraseña de ese usuario | `TWILIO_API_SECRET` |
+| **Auth Token** | Valida la firma de los webhooks | `TWILIO_AUTH_TOKEN` |
+
+El **Auth Token** está en `Console → Account → General → Auth Token`. El
+secret de la API Key y el Auth Token **se muestran una sola vez**: hay que
+copiarlos en el momento.
+
+Por qué dos credenciales y no una:
+
+- El **Auth Token** solo se usa para **comparar firmas** de los webhooks. No
+  sale de la API en ningún momento y no da acceso a la API REST.
+- Las **API Keys** son las que hablan con la API REST (enviar mensajes,
+  descargar media). Se pueden **revocar** y limitar por recurso, cosa que el
+  Auth Token no permite. Por eso el envío usa las Keys y no el Auth Token.
+
+> Las API Keys son lo que Twilio recomienda para producción: se pueden
+> revocar y limitar por recurso. El Auth Token no da acceso a la API REST.
+
+---
+
+## 4. La URL pública del webhook
+
+Twilio entrega los mensajes entrantes a una **URL pública**. Sin ella no hay
+entrada; y la firma se valida contra esa URL exacta, así que la URL con la
+que se registra el webhook y la que se configura en el servidor tienen que
+ser **la misma cadena**.
+
+La app espera dos rutas:
+
+| Ruta | Qué recibe |
+|---|---|
+| `POST https://<host>/api/webhooks/twilio` | Mensajes entrantes |
+| `POST https://<host>/api/webhooks/twilio/status` | Estados de entrega |
+
+Cómo obtener `<host>`:
+
+- **Para probar (túnel)**: `cloudflared tunnel --url http://localhost:3000`,
+  `ngrok http 3000`, o `twilio` CLI. La URL cambia en cada arranque: hay que
+  volver a registrarla en la consola.
+- **Para producción (despliegue)**: un dominio propio con TLS. Es lo único que
+  aguanta: la URL es fija y el certificado es válido.
+
+`WEBHOOK_BASE_URL` en el servidor es **la raíz**, sin ruta: la app le añade
+`/api/webhooks/twilio` y `/api/webhooks/twilio/status`.
+
+---
+
+## 5. Registrar los webhooks en la consola
+
+`Console → Phone Numbers → +1 205 894 6147 → Configuration`:
+
+- **A message comes in** → `https://<host>/api/webhooks/twilio` (POST).
+- **Status callback** → `https://<host>/api/webhooks/twilio/status` (POST).
+
+### Los overrides de reintento (recomendado)
+
+Por defecto Twilio **reintenta una sola vez** y solo ante fallo de conexión
+(`rc=1`, `rp=ct`). Para que también reintente ante un 5xx o un timeout
+—que es el caso real de una caída de la API—, hay que añadir el fragmento:
+
+```
+https://<host>/api/webhooks/twilio#rc=3&rp=5xx,ct,rt
+```
+
+El fragmento **no forma parte de la firma**: la app lo ignora al validar, y
+por eso puede ir ahí sin romper nada.
+
+### El estado de entrega, opcional
+
+El `Status callback` es lo que hace que el CRM marque un mensaje como
+`delivered`, `read` o `failed`. Si no se registra, el envío sigue funcionando:
+el mensaje queda en `queued` y no se reporta el estado.
+
+---
+
+## 6. Sandbox (solo para prototipar)
+
+En la consola **legacy**, `Messaging → Try it Out → Sandbox` da un número
+compartido (`+1 415 523 8886`) para probar la API sin registrar nada. El
+cliente tiene que mandar el texto de activación `join <palabra clave>` al
+número del sandbox.
+
+Sirve para probar la **mecánica** del envío y del webhook. **No sirve** para
+el número real: el sandbox expira a los 3 días y nunca se puede usar en
+producción. El número de la sección 2 es el que vale.
+
+---
+
+## 7. Qué hay que entregar
+
+Estos seis valores, en un mensaje o en un archivo **fuera del repo**:
+
+```
+TWILIO_ACCOUNT_SID=AC...
+TWILIO_API_KEY=SK...
+TWILIO_API_SECRET=...
+TWILIO_AUTH_TOKEN=...
+WEBHOOK_BASE_URL=https://<host>
+```
+
+`TWILIO_WHATSAPP_FROM=whatsapp:+12058946147` ya está puesto en
+`apps/api/.env` (gitignored, 600) y no hay que cambiarlo.
+
+> **Nunca** pegar un secreto en un chat de equipo, en un issue, en un commit
+> ni en un log. Se pega en `apps/api/.env`, que está fuera de git.
+
+---
+
+## 8. Qué hace el servidor con eso
+
+1. Escribe las variables en `apps/api/.env` (permisos 600).
+2. Levanta la API y comprueba la firma: un webhook de prueba con la firma
+   mal calculada tiene que responder **403**, y con la firma correcta
+   **200**.
+3. Manda un mensaje de prueba al número propio y comprueba que sale en el
+   `MessageSid` y que el estado llega por el status callback.
+4. Deja el resultado en la bitácora.
+
+---
+
+## 9. Errores que se ven en producción
+
+| Error | Qué significa |
+|---|---|
+| `63016` | Fuera de la ventana de atención de 24 h: hace falta plantilla aprobada |
+| `63051` | Meta dio de baja el remitente por falta de tráfico |
+| `20249` / `133016` | Demasiados registros del mismo número en 72 h |
+| `21211` | El `From` no es un remitente de WhatsApp registrado en la cuenta |
+| `403` en el webhook | La firma no cuadra: `WEBHOOK_BASE_URL` no es la misma URL con la que se registró el webhook |
+
+La app ya traduce los dos primeros: `window_closed` (409) y `send_failed`
+(502).
