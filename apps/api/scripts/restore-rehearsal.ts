@@ -9,8 +9,10 @@
  *   1 · Verifica la integridad del respaldo (archivos presentes, tamaños y
  *       hashes) y que no haya archivos que el manifiesto no declare.
  *   2 · Prepara la instancia de restauración.
- *   3 · Aplica `public.sql` en una base de datos de prueba del destino y
- *       comprueba que reproduce los conteos por tabla del manifiesto.
+ *   3 · Aplica el esquema privado, `public.sql` y la vista del esquema
+ *       privado (en ese orden, por la dependencia en circulo) en una base de
+ *       datos de prueba del destino, y comprueba que reproduce los conteos
+ *       por tabla del manifiesto.
  *   4 · Limpia y recrea el esquema `public` en la instancia de restauración.
  *   5 · Aplica las migraciones del repo en la instancia de restauración.
  *   6 · Crea la cuenta de la muestra en el destino con la contraseña del
@@ -49,6 +51,11 @@ const REGISTRY = join(BACKUPS_DIR, 'registry.jsonl')
 /** Base de datos de prueba donde se aplica el volcado para contrastarlo. */
 const SCRATCH_DB = 'backup_check'
 
+/** El proyecto del stack de RESTAURACION (el del origen es otro). */
+const RESTORE_PROJECT_ID = 'onano-support-restore'
+/** El login DEDICADO con el que el API abre la sesion de identidad privada. */
+const IDENTITY_RUNTIME_ROLE = 'crm_auth_runtime'
+
 function sh(cmd: string, args: string[], opts: { cwd?: string; quiet?: boolean } = {}): string {
   const out = execFileSync(cmd, args, {
     cwd: opts.cwd ?? REPO,
@@ -65,6 +72,114 @@ function gitCommit(): string {
     return sh('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, quiet: true }).trim()
   } catch {
     return 'desconocido'
+  }
+}
+
+/**
+ * Los roles que crea el repo (las migraciones).
+ *
+ * Son roles de CLUSTER: sobreviven a un `drop schema`. Por eso el destino
+ * tiene que dejarlos caer tambien: sin esto el ensayo NO se puede repetir
+ * sobre la misma instancia de restauracion (la migracion que crea el role
+ * falla con "role already exists" y el destino queda a medio camino).
+ *
+ * Se leen de las migraciones con `git ls-files`: el repo es la fuente de
+ * verdad y el directorio del respaldo NUNCA se recorre.
+ */
+function rolesDelRepo(): string[] {
+  const roles = new Set<string>()
+  let archivos: string[] = []
+  try {
+    const salida = sh('git', ['ls-files', 'supabase/migrations'], { cwd: REPO_ROOT, quiet: true })
+    archivos = salida.split('\n').filter((f) => f.endsWith('.sql'))
+  } catch {
+    return []
+  }
+  for (const archivo of archivos) {
+    const texto = readFileSync(join(REPO_ROOT, archivo), 'utf8')
+    for (const m of texto.matchAll(/create\s+role\s+([a-z_][a-z0-9_]*)/gi)) roles.add(m[1])
+  }
+  return [...roles]
+}
+
+/**
+ * El runtime de identidad privada del DESTINO.
+ *
+ * Desde el corte de identidad, el API abre la sesion con un login DEDICADO
+ * (`crm_auth_runtime`, miembro de `crm_credential_writer`) sobre TLS
+ * VERIFICADO. Sin ese runtime, `/api/me` responde 401 y el ensayo no
+ * probaria nada: restauraria una copia en la que nadie puede entrar.
+ *
+ * Se prepara aqui, en el destino:
+ *   · un certificado autofirmado para el Postgres del destino;
+ *   · el login dedicado, con una senha generada al vuelo (nunca en un
+ *     argumento de linea de comandos);
+ *   · `CRM_IDENTITY_DATABASE_URL` y `CRM_DATABASE_CA_PEM` para el proceso.
+ *
+ * El contenedor es SIEMPRE el del destino: el origen esta apagado y no se
+ * toca.
+ */
+async function prepararIdentidadPrivada(
+  dbUrl: string,
+  workDir: string,
+): Promise<{ url: string; ca: string }> {
+  const certPath = join(workDir, 'tls.crt')
+  const keyPath = join(workDir, 'tls.key')
+  const certTmp = '/tmp/restore.crt'
+  const keyTmp = '/tmp/restore.key'
+  const contenedorDestino = `supabase_db_${RESTORE_PROJECT_ID}`
+
+  // 1 · el certificado del Postgres del destino.
+  try {
+    sh(
+      'openssl',
+      [
+        'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-nodes', '-days', '1',
+        '-subj', '/CN=localhost',
+        '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1',
+        '-keyout', keyPath,
+        '-out', certPath,
+      ],
+      { quiet: true },
+    )
+    sh('docker', ['cp', certPath, `${contenedorDestino}:${certTmp}`], { quiet: true })
+    sh('docker', ['cp', keyPath, `${contenedorDestino}:${keyTmp}`], { quiet: true })
+    sh('docker', ['exec', '-u', 'root', contenedorDestino, 'sh', '-ec', `chown postgres:postgres ${certTmp} ${keyTmp}; chmod 600 ${keyTmp}`], { quiet: true })
+    // `ALTER SYSTEM` necesita un SUPERUSUARIO y no se puede ejecutar dentro
+    // de un bloque de transacciones: cada sentencia va por separado, por
+    // `psql` dentro del contenedor del DESTINO (sin contrasena).
+    for (const sentencia of [
+      `alter system set ssl_cert_file='${certTmp}'`,
+      `alter system set ssl_key_file='${keyTmp}'`,
+      `alter system set ssl='on'`,
+      'select pg_reload_conf()',
+    ]) {
+      sh(
+        'docker',
+        ['exec', '-i', contenedorDestino, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', 'supabase_admin', '-d', 'postgres', '-c', sentencia],
+        { quiet: true },
+      )
+    }
+  } catch (e) {
+    fail('identidad privada', `no se pudo activar TLS en el Postgres del destino: ${(e as Error).message}`)
+  }
+
+  // 2 · el login dedicado. La senha va en la sentencia (nunca en un
+  //     argumento) y se genera aqui: no hay ninguna credencial en el repo.
+  const password = randomBytes(32).toString('hex')
+  try {
+    await sql(
+      dbUrl,
+      `create role ${IDENTITY_RUNTIME_ROLE} login password '${password}' in role crm_credential_writer;`,
+    )
+  } catch (e) {
+    fail('identidad privada', `no se pudo crear el login dedicado: ${(e as Error).message}`)
+  }
+
+  const port = new URL(dbUrl).port || '5432'
+  return {
+    url: `postgresql://${IDENTITY_RUNTIME_ROLE}:${password}@127.0.0.1:${port}/postgres`,
+    ca: readFileSync(certPath, 'utf8'),
   }
 }
 
@@ -260,6 +375,11 @@ function ddlDependenciasExternas(manifest: BackupManifest): string {
   const lineas = ['-- Objetos fuera de `public` de los que depende el esquema volcado.']
   for (const [, lista] of agruparPorTabla(dependencias)) {
     const primera = lista[0]
+    // Cuando el RESPALDO trae el esquema de la tabla (el esquema privado), no
+    // se crea una tabla de mentira: la real esta ahi, con sus columnas
+    // obligatorias y sus restricciones. Lo que hace falta en ese caso es
+    // rellenar las filas que la clave foranea referencia.
+    if (primera.carriedByBackup) continue
     const columnas = lista.map((d) => `"${d.column}" ${d.type}`).join(', ')
     const clave = lista.map((d) => `"${d.column}"`).join(', ')
     lineas.push(`CREATE SCHEMA IF NOT EXISTS "${primera.schema}";`)
@@ -274,6 +394,25 @@ function ddlDependenciasExternas(manifest: BackupManifest): string {
 }
 
 /**
+ * Un valor para una columna obligatoria, cuando el manifiesto no declara uno.
+ *
+ * El manifiesto manda: cuando declara el valor, se usa ese (las tablas
+ * tienen restricciones que un valor generico no cumple). Este es el plan B.
+ */
+function placeholderGenerico(tipo: string): string {
+  const t = tipo.toLowerCase()
+  if (t === 'uuid') return 'v'
+  if (t.startsWith('text') || t.startsWith('character') || t.startsWith('citext')) return 'v::text'
+  if (t.startsWith('int') || t.startsWith('numeric') || t.startsWith('decimal') || t.startsWith('float')) return '0'
+  if (t.startsWith('bool')) return 'false'
+  if (t.startsWith('date')) return 'current_date'
+  if (t.startsWith('timestamp')) return 'now()'
+  if (t.startsWith('json')) return "'{}'::jsonb"
+  if (t.startsWith('bytea')) return "'\\x'::bytea"
+  return 'null'
+}
+
+/**
  * Da de alta en las tablas referenciadas las filas que el propio volcado
  * declara en `public`, para que la clave foránea pueda validarse al
  * crearse.
@@ -284,6 +423,8 @@ function ddlPobladoDependencias(manifest: BackupManifest): string {
 
   const lineas = [
     '-- Las filas que el volcado declara en `public` también existen en las tablas que referencia.',
+    '-- Cuando el respaldo trae el esquema de la tabla, la fila es SINTÉTICA: la identidad',
+    '-- real no viaja en el respaldo público (la lleva el respaldo de identidad, aparte).',
   ]
   for (const [, lista] of agruparPorTabla(dependencias)) {
     const primera = lista[0]
@@ -294,8 +435,15 @@ function ddlPobladoDependencias(manifest: BackupManifest): string {
           `select distinct t."${d.fromColumn}" as v from "${d.fromSchema}"."${d.fromTable}" t where t."${d.fromColumn}" is not null`,
       )
       .join(' union all ')
+    // Las columnas obligatorias que el manifiesto declara se rellenan con su
+    // valor sintetico: sin ellas la fila no entra (la tabla real las exige).
+    const obligatorias = lista
+      .flatMap((d) => d.required ?? [])
+      .filter((r, i, todas) => todas.findIndex((o) => o.column === r.column) === i)
+    const columnas = [`"${primera.column}"`, ...obligatorias.map((r) => `"${r.column}"`)]
+    const valores = ['v', ...obligatorias.map((r) => r.placeholder ?? placeholderGenerico(r.type))]
     lineas.push(
-      `insert into "${primera.schema}"."${primera.table}" (${destino}) select v from (${origen}) s where v is not null on conflict do nothing;`,
+      `insert into "${primera.schema}"."${primera.table}" (${columnas.join(', ')}) select ${valores.join(', ')} from (${origen}) s where v is not null on conflict do nothing;`,
     )
   }
   return lineas.join('\n') + '\n'
@@ -378,21 +526,51 @@ async function verificarVolcadoEnScratch(
     runPsql(destino, ['-v', 'ON_ERROR_STOP=1', '-c', `create database ${SCRATCH_DB}`])
     // El esquema `public` tiene que NO existir: el volcado lo crea.
     runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-c', 'drop schema if exists public cascade'])
-    // El disparador de `public.profiles` llama a una funcion de
-    // `crm_identity`: sin el esquema privado, el volcado no se aplica. El
-    // esquema viaja en el respaldo (solo DDL, ninguna fila), y el ensayo no
-    // volca nada: solo lee el directorio del respaldo.
+    // El esquema privado viaja en el respaldo (solo DDL, ninguna fila), y el
+    // ensayo no volca nada: solo lee el directorio del respaldo.
+    //
+    // El ORDEN lo fija una dependencia en circulo entre los dos volcados:
+    //
+    //   1 · el esquema privado (funciones, tablas, politicas): el disparador
+    //       de `public.profiles` llama a `crm_identity.revoke_on_deactivation`,
+    //       y sin esa funcion el volcado de `public` no se aplica;
+    //   2 · el volcado de `public` (tablas y datos): crea `public.profiles`;
+    //   3 · la vista `crm_identity.active_profiles`: depende de
+    //       `public.profiles`, que ya existe.
+    //
+    // Por eso el esquema privado viaja en dos archivos: la vista no se puede
+    // crear antes de que exista la tabla que mira.
     const privateSchema = join(backupDir, 'crm_identity-schema.sql')
     if (!existsSync(privateSchema)) {
       return `el respaldo no trae el esquema privado: ${privateSchema}`
     }
-    runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-f', privateSchema])
-
+    const privateView = join(backupDir, 'crm_identity-view.sql')
+    if (!existsSync(privateView)) {
+      return `el respaldo no trae la vista del esquema privado: ${privateView}`
+    }
     try {
+      runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-f', privateSchema])
       runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-f', applyPath])
+      runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-f', privateView])
     } catch (e) {
       const salida = `${(e as { stdout?: string }).stdout ?? ''}${(e as { stderr?: string }).stderr ?? ''}`
       return `el volcado no se pudo aplicar en la base de prueba: ${salida.trim().slice(-600)}`
+    }
+
+    // El esquema privado tiene que quedar COMPLETO: la vista es la pieza que
+    // dependia de `public.profiles`, y su ausencia significa que el respaldo
+    // no trae el esquema privado entero.
+    const vistaPrivada = await sql<{ total: string }>(
+      scratch.url,
+      `select count(*)::text as total
+         from pg_class c
+         join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'crm_identity'
+          and c.relname = 'active_profiles'
+          and c.relkind = 'v'`,
+    )
+    if (Number(vistaPrivada[0]?.total ?? 0) !== 1) {
+      return 'la vista del esquema privado no quedo en la base de prueba'
     }
 
     const tablas = await sql<{ table_name: string }>(
@@ -517,10 +695,24 @@ async function main() {
 
   // ---------------------------------------------------------------- 3 · estado limpio
   console.log('== 3 · estado limpio del destino ==')
+  // El destino tiene que quedar como una instancia NUEVA: sin el esquema
+  // `public` (lo recrea el volcado) ni el privado (lo crean las
+  // migraciones) ni los roles del repo (son de cluster y sobreviven al
+  // `drop schema`).
   try {
-    await sql(restoreEnv.dbUrl, 'drop schema public cascade; create schema public;')
+    await sql(
+      restoreEnv.dbUrl,
+      'drop schema if exists public cascade; drop schema if exists crm_identity cascade; create schema public;',
+    )
   } catch (e) {
     fail('estado limpio', `no se pudo recrear el esquema public: ${(e as Error).message}`)
+  }
+  for (const rol of [...rolesDelRepo(), IDENTITY_RUNTIME_ROLE]) {
+    try {
+      await sql(restoreEnv.dbUrl, `drop role if exists ${rol};`)
+    } catch (e) {
+      fail('estado limpio', `no se pudo eliminar el rol ${rol}: ${(e as Error).message}`)
+    }
   }
   try {
     await sql(
@@ -641,6 +833,12 @@ async function main() {
 
   // ---------------------------------------------------------------- 8 · verificación
   console.log('== 8 · verificación en la instancia restaurada ==')
+  // El API abre la sesion con un login DEDICADO sobre TLS verificado: sin
+  // ese runtime, `/api/me` respondería 401 y la restauración no probaría que
+  // en la copia se puede entrar.
+  const identidad = await prepararIdentidadPrivada(restoreEnv.dbUrl, workDir)
+  process.env.CRM_IDENTITY_DATABASE_URL = identidad.url
+  process.env.CRM_DATABASE_CA_PEM = identidad.ca
   process.env.SUPABASE_URL = restoreEnv.apiUrl
   process.env.SUPABASE_SECRET_KEY = restoreEnv.secretKey
   process.env.NEXT_PUBLIC_SUPABASE_URL = restoreEnv.apiUrl
@@ -788,7 +986,7 @@ function prepareRestoreStack(): {
   mkdirSync(join(RESTORE_STACK_DIR, 'supabase'), { recursive: true })
   const base = readFileSync(join(REPO_ROOT, 'supabase/ci/config.toml'), 'utf8')
   const replacements: [string, string][] = [
-    ['project_id = "onano-support-ci"', 'project_id = "onano-support-restore"'],
+    ['project_id = "onano-support-ci"', `project_id = "${RESTORE_PROJECT_ID}"`],
     ['port = 54321', 'port = 54331'],
     ['port = 54322', 'port = 54332'],
     ['port = 54320', 'port = 54330'],

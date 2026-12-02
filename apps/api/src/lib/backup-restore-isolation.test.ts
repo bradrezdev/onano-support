@@ -34,10 +34,21 @@ const WORKFLOW = readRepoFile('.github/workflows/backup-restore.yml')
 const DOCS = readRepoFile('docs/respaldos.md')
 
 describe('el ensayo de restauración no alcanza el origen', () => {
-  it('no menciona docker, pg_dump ni el stack del origen', () => {
-    expect(RESTORE).not.toMatch(/docker/)
+  it('no alcanza el origen: ni por docker, ni por pg_dump, ni por una URL incrustada', () => {
+    // El ensayo toca el contenedor del DESTINO (para instalar el certificado
+    // TLS del Postgres): lo que no puede es tocar el ORIGEN, que esta apagado
+    // durante la restauracion.
     expect(RESTORE).not.toMatch(/pg_dump/)
     expect(RESTORE).not.toMatch(/onano-support-dev/)
+    expect(RESTORE).not.toMatch(/ORIGIN_/)
+    // Cada uso de docker habla con el contenedor del DESTINO (para instalar
+    // el certificado TLS del Postgres): con el origen no se habla.
+    const usos = RESTORE.match(/sh\(\s*'docker'[\s\S]{0,800}?\)/g) ?? []
+    expect(usos.length).toBeGreaterThan(0)
+    for (const uso of usos) {
+      expect(uso).toContain('contenedorDestino')
+      expect(uso).not.toMatch(/onano-support-ci|onano-support-dev/)
+    }
   })
 
   it('publica el destino de la restauración en el entorno', () => {
@@ -47,7 +58,11 @@ describe('el ensayo de restauración no alcanza el origen', () => {
 
   it('verifica la integridad antes de tocar el esquema del destino', () => {
     const integridad = RESTORE.indexOf('verifyBackupIntegrity(')
-    const limpieza = RESTORE.indexOf('drop schema public cascade')
+    // El paso de limpieza (el que toca el esquema del destino) va DESPUES de
+    // la verificacion de integridad: un respaldo corrupto no puede tocar nada.
+    const limpieza = RESTORE.indexOf(
+      'drop schema if exists public cascade; drop schema if exists crm_identity cascade',
+    )
     expect(integridad).toBeGreaterThan(-1)
     expect(limpieza).toBeGreaterThan(-1)
     expect(integridad).toBeLessThan(limpieza)
@@ -68,6 +83,39 @@ describe('el ensayo de restauración no alcanza el origen', () => {
     expect(RESTORE).toMatch(/CREATE DATABASE/i)
     expect(RESTORE).toMatch(/DROP DATABASE/i)
     expect(RESTORE).toContain('tableCounts')
+  })
+})
+
+describe('el respaldo lleva el esquema privado, y en el orden en que se puede aplicar', () => {
+  it('el creador vuelca el esquema privado en dos archivos', () => {
+    // La vista depende de `public.profiles` y el volcado de `public` depende
+    // de una funcion del esquema privado: en un solo archivo no se aplicaria
+    // ninguno de los dos.
+    expect(CREATE).toContain('crm_identity-schema.sql')
+    expect(CREATE).toContain('crm_identity-view.sql')
+  })
+
+  it('el ensayo aplica el esquema privado antes del volcado y la vista despues', () => {
+    const esquema = RESTORE.indexOf("'-f', privateSchema")
+    const volcado = RESTORE.indexOf("'-f', applyPath")
+    const vista = RESTORE.indexOf("'-f', privateView")
+    expect(esquema).toBeGreaterThan(-1)
+    expect(volcado).toBeGreaterThan(esquema)
+    expect(vista).toBeGreaterThan(volcado)
+  })
+
+  it('el ensayo deja el destino como una instancia nueva (esquemas y roles)', () => {
+    // Los roles son de CLUSTER: sobreviven al `drop schema`, y sin dejarlos
+    // caer el ensayo no se puede repetir sobre la misma instancia.
+    expect(RESTORE).toContain('drop schema if exists crm_identity cascade')
+    expect(RESTORE).toContain('drop role if exists')
+  })
+
+  it('el ensayo prepara el login dedicado con TLS verificado en el destino', () => {
+    // Sin el runtime de identidad privada, `/api/me` responde 401 y la
+    // restauracion no probaria que en la copia se puede entrar.
+    expect(RESTORE).toContain('CRM_IDENTITY_DATABASE_URL')
+    expect(RESTORE).toContain('CRM_DATABASE_CA_PEM')
   })
 })
 

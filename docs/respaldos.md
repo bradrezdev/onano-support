@@ -9,6 +9,18 @@ Un respaldo del CRM es un **directorio autocontenido** en disco con:
   tabla `public.profiles` lleva un disparador que llama a
   `crm_identity.revoke_on_deactivation()`: un volcado solo de `public` no se
   puede aplicar en una base limpia sin el esquema que el disparador necesita.
+- `crm_identity-view.sql` — la vista `crm_identity.active_profiles`, **sola**
+  y **sin filas**. Viaja aparte porque las dependencias van en círculo: el
+  volcado de `public` necesita una **función** del esquema privado (la del
+  disparador) y la vista necesita la **tabla** `public.profiles`. El orden de
+  aplicación es: esquema privado → volcado de `public` → vista.
+
+  Las filas de identidad **no** viajan en el respaldo público (la cuenta
+  real viaja en `scripts/dev/backup-private-identity.sh`). Para que la clave
+  foránea de `public.profiles` se pueda validar, el ensayo inserta filas
+  **sintéticas**: valores que cumplen las restricciones de la tabla (correo
+  con «@» y verificador con la forma de Argon2id) y que no autentican a
+  nadie.
 - `storage/<ruta>` — copia binaria de cada objeto del bucket
   `whatsapp-media`, con la misma ruta que tenía en el bucket (sin nivel
   intermedio de bucket).
@@ -100,15 +112,23 @@ El orquestador:
    - verifica que cada archivo exista, que su tamaño coincida, que su sha256
      coincida y que **no haya archivos de `storage/` que el manifiesto no
      declare**;
-   - aplica `public.sql` en una base de datos de prueba del Postgres de
-     destino (preparando las extensiones y las tablas de las que dependen las
-     claves foráneas) y compara los conteos por tabla con los del manifiesto;
-   - limpia y recrea el esquema `public` en el destino;
+   - aplica `crm_identity-schema.sql`, `public.sql` y `crm_identity-view.sql`
+     en una base de datos de prueba del Postgres de destino (preparando las
+     extensiones y las tablas de las que dependen las claves foráneas) y
+     compara los conteos por tabla con los del manifiesto;
+   - deja el destino como una instancia **nueva**: vacía los esquemas `public`
+     y `crm_identity` y elimina los roles que crea el repo (los roles son de
+     *cluster*: sobreviven al `drop schema`, y sin eliminarlos el ensayo no
+     se puede repetir sobre la misma instancia);
    - aplica las migraciones del repo (los privilegios los fijan ellas, no el
      volcado);
    - crea la cuenta de muestra en el destino con la contraseña del manifiesto;
    - inserta las filas de muestra y sube los adjuntos **con el tipo de
      contenido que declara el manifiesto**;
+   - prepara el **runtime de identidad privada** del destino: un certificado
+     autofirmado para su Postgres y el login dedicado `crm_auth_runtime` (con
+     una contraseña generada al vuelo). Sin esto, `/api/me` respondería 401 y
+     la restauración no probaría que en la copia se puede entrar;
    - inicia sesión en el destino y llama a `/api/me` y
      `/api/conversations/[id]` para comprobar identidad, permisos, relación
      cuenta-chat-cliente, historial y bytes del adjunto.

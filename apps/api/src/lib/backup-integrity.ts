@@ -30,6 +30,19 @@ export interface BackupExternalDependency {
   fromSchema: string
   fromTable: string
   fromColumn: string
+  /**
+   * ¿El respaldo trae el ESQUEMA de esta tabla?
+   *
+   * Cuando es `true` (el esquema privado viaja en el respaldo), el ensayo no
+   * crea una tabla de mentira: usa la real, y por eso tiene que rellenar sus
+   * columnas obligatorias con valores sintéticos.
+   */
+  carriedByBackup?: boolean
+  /**
+   * Columnas NOT NULL sin valor por omisión: las que el relleno tiene que
+   * inventar (con valores sintéticos) para que la fila se pueda insertar.
+   */
+  required?: Array<{ column: string; type: string; placeholder?: string }>
 }
 
 export interface BackupManifest {

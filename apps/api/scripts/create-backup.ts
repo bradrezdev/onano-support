@@ -40,6 +40,34 @@ const DEV_API = process.env.SUPABASE_URL ?? 'http://127.0.0.1:54321'
 const DEV_KEY = process.env.SUPABASE_SECRET_KEY ?? ''
 const DEV_DB = process.env.DATABASE_URL ?? ''
 
+/**
+ * Los esquemas PRIVADOS que viajan en el respaldo (solo DDL, ninguna fila).
+ *
+ * `crm_identity` es el caso: la tabla `public.profiles` lo referencia con
+ * una clave foranea, y el respaldo lleva su esquema para que el volcado de
+ * `public` se pueda aplicar en una base limpia.
+ */
+const PRIVATE_SCHEMAS = ['crm_identity']
+
+/**
+ * Los valores SINTETICOS con los que el ensayo rellena las columnas
+ * obligatorias de las tablas que el volcado referencia y no lleva (la
+ * identidad real viaja en otro respaldo: `backup-private-identity.sh`).
+ *
+ * Se declaran a mano porque las tablas tienen RESTRICCIONES que un valor
+ * generico no cumple: `crm_identity.users` exige un correo con «@» (y sin
+ * espacios) y un verificador con la forma exacta de Argon2id. Un valor mal
+ * hecho haria fallar el ensayo por un motivo que no es el del ensayo.
+ *
+ * El valor puede usar `v` (el id referenciado), que es lo que hace unico al
+ * valor: `crm_identity.users.email` tiene indice unico.
+ */
+const PLACEHOLDERS: Record<string, string> = {
+  'crm_identity.users.email': "v::text || '@respaldo.invalid'",
+  'crm_identity.users.password_hash':
+    "'$argon2id$v=19$m=65536,t=3,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'",
+}
+
 const SAMPLE_EMAIL = 'backup.rehearsal@example.test'
 const SAMPLE_BODY = 'Mensaje de muestra para el ensayo de respaldo.'
 const SAMPLE_FILE_NAME = 'backup-rehearsal.txt'
@@ -190,12 +218,29 @@ async function main() {
   await db.connect()
   let sampleUserId = ''
   try {
-    await db.query('delete from crm_identity.users where lower(email) = lower($1)', [SAMPLE_EMAIL])
-    const ins = await db.query<{ id: string }>(
-      'insert into crm_identity.users (id,email,password_hash) values (gen_random_uuid(),$1,$2) returning id',
-      [SAMPLE_EMAIL, samplePhc],
+    // La cuenta de muestra se REUSA si ya existe, y no se borra nunca: en
+    // cuanto tiene un perfil, la FK `crm_profiles_identity_fk` (ON DELETE
+    // RESTRICT) impide borrarla. Borrarla y volver a crearla solo funciona
+    // la primera vez: el respaldo tiene que poder hacerse DOS veces sobre el
+    // mismo origen (el orquestador local lo hace, y el CI lo hace sobre
+    // una instancia efímera cada vez).
+    const existente = await db.query<{ id: string }>(
+      'select id from crm_identity.users where lower(email) = lower($1)',
+      [SAMPLE_EMAIL],
     )
-    sampleUserId = ins.rows[0]!.id
+    if (existente.rows[0]) {
+      sampleUserId = existente.rows[0].id
+      await db.query(
+        'update crm_identity.users set password_hash=$2, reset_digest=null, reset_expires_at=null where id=$1',
+        [sampleUserId, samplePhc],
+      )
+    } else {
+      const ins = await db.query<{ id: string }>(
+        'insert into crm_identity.users (id,email,password_hash) values (gen_random_uuid(),$1,$2) returning id',
+        [SAMPLE_EMAIL, samplePhc],
+      )
+      sampleUserId = ins.rows[0]!.id
+    }
   } catch (e) {
     fail('preparación', `no se pudo crear la cuenta de muestra: ${(e as Error).message}`)
   }
@@ -299,36 +344,55 @@ async function main() {
   // `public.profiles` lleva un disparador que llama a
   // `crm_identity.revoke_on_deactivation()`. Un volcado solo de `public` no
   // puede aplicarse en una base limpia: el disparador no encuentra su
-  // funcion. El esquema privado viaja en su propio archivo, SOLO como DDL:
+  // funcion. El esquema privado viaja en sus propios archivos, SOLO como DDL:
   // ninguna fila (y por lo tanto ningun verificador) sale de aqui, y los
   // privilegios tampoco (los fija el repo, que es su fuente de verdad).
+  //
+  // Y viaja en DOS archivos porque las dependencias van en circulo:
+  //
+  //   · el volcado de `public` necesita la FUNCION `crm_identity.revoke_on_deactivation`
+  //     (el disparador de `public.profiles` la llama);
+  //   · la VISTA `crm_identity.active_profiles` necesita la TABLA `public.profiles`.
+  //
+  // Por eso la vista va aparte: primero el esquema privado (sin la vista),
+  // despues el volcado de `public`, y al final la vista (que ya tiene su
+  // tabla). En un solo archivo el ensayo no podria aplicar ninguno de los dos.
   const privateSchemaPath = join(backupDir, 'crm_identity-schema.sql')
-  try {
-    sh(
-      'docker',
-      [
-        'exec',
-        ORIGIN_DB_CONTAINER,
-        'pg_dump',
-        '-U',
-        'postgres',
-        '-d',
-        'postgres',
-        '--format=plain',
-        '--schema=crm_identity',
-        '--schema-only',
-        '--no-privileges',
-        '--file=/tmp/backup-crm-identity.sql',
-      ],
-      { quiet: true },
-    )
-    sh('docker', ['cp', `${ORIGIN_DB_CONTAINER}:/tmp/backup-crm-identity.sql`, privateSchemaPath], { quiet: true })
-    sh('docker', ['exec', ORIGIN_DB_CONTAINER, 'rm', '-f', '/tmp/backup-crm-identity.sql'], { quiet: true })
-  } catch (e) {
-    fail('volcado', `no se pudo volcar el esquema privado: ${(e as Error).message}`)
+  const privateViewPath = join(backupDir, 'crm_identity-view.sql')
+  const volcarEsquemaPrivado = (archivo: string, extra: string[]): void => {
+    const remoto = `/tmp/${archivo}`
+    try {
+      sh(
+        'docker',
+        [
+          'exec',
+          ORIGIN_DB_CONTAINER,
+          'pg_dump',
+          '-U',
+          'postgres',
+          '-d',
+          'postgres',
+          '--format=plain',
+          '--schema=crm_identity',
+          '--schema-only',
+          '--no-privileges',
+          ...extra,
+          `--file=${remoto}`,
+        ],
+        { quiet: true },
+      )
+      sh('docker', ['cp', `${ORIGIN_DB_CONTAINER}:${remoto}`, join(backupDir, archivo)], { quiet: true })
+      sh('docker', ['exec', ORIGIN_DB_CONTAINER, 'rm', '-f', remoto], { quiet: true })
+    } catch (e) {
+      fail('volcado', `no se pudo volcar el esquema privado (${archivo}): ${(e as Error).message}`)
+    }
   }
+  volcarEsquemaPrivado('crm_identity-schema.sql', ['-T', 'crm_identity.active_profiles'])
+  volcarEsquemaPrivado('crm_identity-view.sql', ['-t', 'crm_identity.active_profiles'])
   if (!existsSync(privateSchemaPath)) fail('volcado', `no se creó el esquema privado ${privateSchemaPath}`)
+  if (!existsSync(privateViewPath)) fail('volcado', `no se creó la vista del esquema privado ${privateViewPath}`)
   chmodSync(privateSchemaPath, FILE_MODE)
+  chmodSync(privateViewPath, FILE_MODE)
 
   // La identidad de la muestra viaja APARTE del volcado de `public`: el
   // respaldo público no lleva credenciales de nadie. Este archivo contiene
@@ -444,6 +508,7 @@ async function main() {
     from_schema: string
     from_table: string
     from_column: string
+    required_columns: Array<{ column: string; type: string }>
   }>(
     DEV_DB,
     `select n2.nspname as schema_name,
@@ -452,7 +517,22 @@ async function main() {
             format_type(a_ref.atttypid, a_ref.atttypmod) as ref_type,
             n1.nspname as from_schema,
             c1.relname as from_table,
-            a_from.attname as from_column
+            a_from.attname as from_column,
+            coalesce((
+              select json_agg(
+                       json_build_object('column', a.attname,
+                                         'type', format_type(a.atttypid, a.atttypmod))
+                       order by a.attnum)
+                from pg_attribute a
+               where a.attrelid = c2.oid
+                 and a.attnum > 0
+                 and not a.attisdropped
+                 and a.attnotnull
+                 and a.attname <> a_ref.attname
+                 and not exists (
+                       select 1 from pg_attrdef d
+                        where d.adrelid = a.attrelid and d.adnum = a.attnum)
+            ), '[]'::json) as required_columns
        from pg_constraint c
        join pg_class c1 on c1.oid = c.conrelid
        join pg_namespace n1 on n1.oid = c1.relnamespace
@@ -477,6 +557,15 @@ async function main() {
     fromSchema: row.from_schema,
     fromTable: row.from_table,
     fromColumn: row.from_column,
+    // El esquema privado viaja en el respaldo: la tabla referenciada es la
+    // real, no una tabla de mentira, y el relleno tiene que completar sus
+    // columnas obligatorias.
+    carriedByBackup: PRIVATE_SCHEMAS.includes(row.schema_name),
+    required: (row.required_columns ?? []).map((r: { column: string; type: string }) => ({
+      column: r.column,
+      type: r.type,
+      placeholder: PLACEHOLDERS[`${row.schema_name}.${row.table_name}.${r.column}`],
+    })),
   }))
 
   const files: Array<{ path: string; size: number; sha256: string; contentType?: string }> = []
@@ -485,6 +574,11 @@ async function main() {
     path: 'crm_identity-schema.sql',
     size: readFileSync(privateSchemaPath).length,
     sha256: sha256File(privateSchemaPath),
+  })
+  files.push({
+    path: 'crm_identity-view.sql',
+    size: readFileSync(privateViewPath).length,
+    sha256: sha256File(privateViewPath),
   })
   files.push({
     path: 'identity-sample.sql',
