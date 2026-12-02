@@ -50,9 +50,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sb-origin/supabase"
           cp supabase/ci/config.toml "$RUNNER_TEMP/sb-origin/supabase/config.toml"
           cd "$RUNNER_TEMP/sb-origin"
-          if ! supabase start --exclude studio,imgproxy,edge-runtime,vector,realtime,logflare,mailpit,supavisor > /tmp/sb-origin-start.log 2>&1; then
-            echo "::error::No se pudo levantar la instancia de origen"
-            tail -60 /tmp/sb-origin-start.log
+          if ! bash "$GITHUB_WORKSPACE/scripts/ci/start-supabase-retry.sh" /tmp/sb-origin-start.log --exclude studio,imgproxy,edge-runtime,vector,realtime,logflare,mailpit,supavisor; then
             exit 1
           fi
           supabase status -o env > /tmp/sb-origin-env.sh
