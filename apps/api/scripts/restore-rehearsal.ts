@@ -204,6 +204,54 @@ function psqlCommand(target: PsqlTarget, extra: string[]): { bin: string; args: 
   }
 }
 
+/**
+ * Copia el ESQUEMA del esquema privado (`crm_identity`) de la instancia
+ * restaurada a la base de prueba.
+ *
+ * Por que: desde 20261202000000_private_profiles_identity_fk.sql la tabla
+ * `public.profiles` lleva un disparador que llama a
+ * `crm_identity.revoke_on_deactivation()`. El volcado publico es, por
+ * diseno, solo de `public` (no viaja ningun verificador), asi que al
+ * aplicarlo a una base limpia el disparador no encuentra su funcion y el
+ * volcado entero se cae.
+ *
+ * Solo viaja el ESQUEMA: `pg_dump --schema-only` no saca ninguna fila, y por
+ * lo tanto ningun hash de contraseña sale de aqui. Los privilegios tampoco
+ * viajan: los fija el repo (las migraciones), que es su fuente de verdad.
+ */
+function copiarEsquemaPrivado(origen: PsqlTarget, destino: PsqlTarget, workDir: string): void {
+  const dump = join(workDir, 'crm_identity-schema.sql')
+  process.env.PGPASSWORD = origen.password
+  try {
+    sh(
+      'pg_dump',
+      [
+        '-h',
+        origen.host,
+        '-p',
+        origen.port,
+        '-U',
+        origen.user,
+        '-d',
+        origen.database,
+        '--schema-only',
+        '--no-privileges',
+        '--schema=crm_identity',
+        `--file=${dump}`,
+      ],
+      { quiet: true },
+    )
+  } catch (e) {
+    fail('volcado', `no se pudo volcar el esquema privado: ${(e as Error).message}`)
+  }
+  if (!existsSync(dump)) fail('volcado', 'no se creó el volcado del esquema privado')
+  try {
+    runPsql(destino, ['-v', 'ON_ERROR_STOP=1', '-f', dump])
+  } catch (e) {
+    fail('volcado', `no se pudo aplicar el esquema privado en la base de prueba: ${(e as Error).message}`)
+  }
+}
+
 function runPsql(target: PsqlTarget, extra: string[]): string {
   const { bin, args } = psqlCommand(target, extra)
   if (!bin.includes('libpq')) {
@@ -378,6 +426,9 @@ async function verificarVolcadoEnScratch(
     runPsql(destino, ['-v', 'ON_ERROR_STOP=1', '-c', `create database ${SCRATCH_DB}`])
     // El esquema `public` tiene que NO existir: el volcado lo crea.
     runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-c', 'drop schema if exists public cascade'])
+    // El disparador de `public.profiles` llama a una funcion de
+    // `crm_identity`: sin el esquema privado, el volcado no se aplica.
+    copiarEsquemaPrivado(psqlTarget(dbUrl), scratch, workDir)
 
     try {
       runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-f', applyPath])
@@ -506,19 +557,8 @@ async function main() {
   const restoreEnv = prepareRestoreStack()
   console.log(`   API=${restoreEnv.apiUrl} DB=${restoreEnv.dbUrl}`)
 
-  // ---------------------------------------------------------------- 3 · el volcado sirve
-  console.log('== 3 · el volcado se aplica y reproduce los conteos ==')
-  const problemaVolcado = await verificarVolcadoEnScratch(
-    restoreEnv.dbUrl,
-    manifest,
-    backupDir,
-    workDir,
-  )
-  if (problemaVolcado) fail('volcado', problemaVolcado)
-  console.log(`   tablas comprobadas: ${manifest.tableCounts?.length ?? 0}`)
-
-  // ---------------------------------------------------------------- 4 · estado limpio
-  console.log('== 4 · estado limpio del destino ==')
+  // ---------------------------------------------------------------- 3 · estado limpio
+  console.log('== 3 · estado limpio del destino ==')
   try {
     await sql(restoreEnv.dbUrl, 'drop schema public cascade; create schema public;')
   } catch (e) {
@@ -543,8 +583,8 @@ async function main() {
   }
   console.log('   esquema public recreado y privilegios por defecto aplicados')
 
-  // ---------------------------------------------------------------- 5 · migraciones
-  console.log('== 5 · migraciones del repo en la instancia restaurada ==')
+  // ---------------------------------------------------------------- 4 · migraciones
+  console.log('== 4 · migraciones del repo en la instancia restaurada ==')
   const migrateEnv = {
     ...process.env,
     DATABASE_URL: restoreEnv.dbUrl,
@@ -572,6 +612,17 @@ async function main() {
     fail('migraciones', 'la instancia restaurada no registra ninguna migración aplicada')
   }
   console.log(`   migraciones aplicadas: ${restoredLedger.length}`)
+
+  // ---------------------------------------------------------------- 5 · el volcado sirve
+  console.log('== 5 · el volcado se aplica y reproduce los conteos ==')
+  const problemaVolcado = await verificarVolcadoEnScratch(
+    restoreEnv.dbUrl,
+    manifest,
+    backupDir,
+    workDir,
+  )
+  if (problemaVolcado) fail('volcado', problemaVolcado)
+  console.log(`   tablas comprobadas: ${manifest.tableCounts?.length ?? 0}`)
 
   // ---------------------------------------------------------------- 6 · restaurar muestra
   console.log('== 6 · restauración de la muestra ==')
