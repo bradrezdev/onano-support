@@ -76,6 +76,10 @@ Los servicios lanzan errores tipados (`TicketValidationError`, `ThemeError`, `Ro
 
 Postgres de Supabase, 24 tablas, esquema 100% en SQL (no Prisma ni Drizzle). La migración se aplica con `db:migrate`, que corre los archivos de `supabase/migrations/` en orden y es idempotente.
 
+> **El repo es la fuente de verdad del esquema.** `public.schema_migrations` es solo contabilidad de lo ya aplicado: si el ledger y el repo discrepan, el repo manda. Un cambio aplicado a mano a la base alojada **tiene que** aterrizar como migración, o toda instancia construida desde el repo (CI, stack local) nace con un esquema distinto. Ya pasó: el corte de identidad se aplicó a la nube con `supabase/operator/private-profile-cutover.sql` (un script MANUAL ONLY) y no como migración, así que el CI sembraba un perfil contra una FK que apuntaba a `auth.users` — la tabla que el corte dejó vacía.
+>
+> La FK que ata perfil e identidad la crea `20261202000000_private_profiles_identity_fk.sql`: `public.profiles.id → crm_identity.users(id)`, `ON DELETE RESTRICT` (borrar una identidad **no** borra el perfil: ahí vive la bitácora).
+
 ### Dominio: identidad y permisos
 
 | Tabla | Propósito |
@@ -435,9 +439,13 @@ pnpm --filter @crm/api test:integration   # E1: quién puede cambiar cada campo 
 
 `pnpm --filter @crm/api typecheck` ya ejecuta `next typegen` antes de `tsc`: `apps/api` usa el global `LayoutProps` que Next genera, y sin ese paso un checkout limpio falla con `TS2304: Cannot find name 'LayoutProps'`.
 
+**El build no necesita credenciales de base de datos.** Con `cacheComponents: true`, un GET Route Handler se prerenderiza en el build si no toca datos de runtime; lo que lo detiene es leer `request.headers`. Por eso el cliente de Supabase se crea **después** de la comprobación de sesión: si se creara antes, el build —que no tiene `SUPABASE_URL`— truena antes de llegar a la cookie y la ruta se cae con `Error occurred prerendering page`. Lo mismo con `/api/health`, que llama `connection()` para que su `time` no quede congelado en el build.
+
 Node 22+ (`.nvmrc`), pnpm 11.22.0 (la versión sale de `packageManager`; no la fijes también en la acción de CI o la acción aborta con «Multiple versions of pnpm specified»).
 
 El workflow acepta una entrada `controlled_failure` (`unit|lint|build|e2e`) que inyecta un fallo deliberado: sirve para **demostrar que la puerta correspondiente se pone roja**.
+
+**Los registros limitan las tiradas anónimas por IP** (Docker Hub: 100 cada 6 h; ECR Public: 500 cada 6 h). Los runners de GitHub Actions comparten IP, así que el límite se alcanza sin aviso y el job muere por infraestructura con `Data limit exceeded` — un error que no dice nada del CRM. `scripts/ci/start-supabase-retry.sh` y `scripts/ci/private-identity/run.sh` reintentan **solo** ante un límite del registro, con espera creciente; cualquier otro error se propaga de inmediato (un fallo real no se reintenta).
 
 ### Tests
 
