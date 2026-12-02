@@ -1,20 +1,15 @@
 import { appendFileSync } from 'node:fs'
-import { test, expect, type Page } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './helpers/auth'
 
 /**
  * UI verification for the batch: the ten reported fixes plus the two profile
  * items. Run against a live dev server with a throwaway admin.
  *
  *   E2E_EMAIL=... E2E_PASSWORD=... pnpm exec playwright test e2e-verify
+ *
+ * La sesion se REUTILIZA (un login por worker): ver `helpers/auth.ts`.
  */
-
-async function signIn(page: Page, email: string, password: string) {
-  await page.goto('/login')
-  await page.getByLabel(/correo|email/i).fill(email)
-  await page.getByLabel(/contraseña|password/i).fill(password)
-  await page.getByRole('button', { name: /entrar|sign in|iniciar/i }).click()
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 20_000 })
-}
 
 const EMAIL = process.env.E2E_EMAIL
 const PASSWORD = process.env.E2E_PASSWORD
@@ -33,9 +28,11 @@ test.describe('lote de fixes', () => {
   // those 401s are the expected shape of a logged-out SPA, and asserting on
   // them would make every test here fail for a non-bug.
   const consoleErrors: string[] = []
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, authState }) => {
     consoleErrors.length = 0
-    await signIn(page, EMAIL!, PASSWORD!)
+    // La sesion ya esta abierta (un login por worker): se pasa la cookie al
+    // contexto de esta prueba en vez de entrar otra vez.
+    await page.context().addCookies(authState.cookies)
     // Testigo: se escribe SOLO después de un inicio de sesión real, para que
     // CI pueda distinguir "la suite protegida corrió" de "se omitió por falta
     // de credenciales". Un job verde sin este testigo no probó nada.
