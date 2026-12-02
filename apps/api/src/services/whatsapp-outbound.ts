@@ -183,17 +183,15 @@ export async function sendOutboundReply(input: {
   })
 
   // 3 · El envío a Twilio.
+  let created: { sid: string; status?: string | null }
   try {
     const client = twilioClient()
-    const created = await client.messages.create({
+    created = await client.messages.create({
       from: settings.from,
       to: whatsappAddress(phone),
       body: input.body,
       ...(statusCallbackUrl() ? { statusCallback: statusCallbackUrl() } : {}),
     })
-    const status = normalizeStatus(created.status)
-    await markSent(message.id, created.sid, status)
-    return { message: { ...message, twilio_sid: created.sid, twilio_status: status }, twilio_sid: created.sid, twilio_status: status }
   } catch (error) {
     await markFailed(message.id).catch(() => undefined)
     const code = twilioErrorCode(error)
@@ -209,5 +207,35 @@ export async function sendOutboundReply(input: {
       'Twilio no pudo enviar el mensaje. Revisa el estado del remitente y los límites de la cuenta.',
       502,
     )
+  }
+
+  // 4 · El `MessageSid` se registra DESPUÉS del envío, y es un paso aparte.
+  //
+  //     Por qué: si el envío SALIÓ y falla la escritura, el mensaje está en
+  //     WhatsApp. Marcarlo `failed` sería mentir: el agente vería que no
+  //     salió y lo mandaría otra vez (y el cliente recibiría el doble). Por
+  //     eso el fallo de registro NO se mezcla con el fallo de envío: sale
+  //     con su propio código y con el `MessageSid` en el log del servidor,
+  //     que es lo que permite reconciliar a mano.
+  const status = normalizeStatus(created.status)
+  try {
+    await markSent(message.id, created.sid, status)
+  } catch (error) {
+    console.error('[whatsapp-outbound] el mensaje salió pero no se pudo registrar su MessageSid', {
+      message_id: message.id,
+      twilio_sid: created.sid,
+      error: (error as Error).message,
+    })
+    throw new WhatsappOutboundError(
+      'send_unrecorded',
+      'El mensaje salió a WhatsApp pero no se pudo registrar su estado: no lo mandes otra vez.',
+      500,
+    )
+  }
+
+  return {
+    message: { ...message, twilio_sid: created.sid, twilio_status: status },
+    twilio_sid: created.sid,
+    twilio_status: status,
   }
 }

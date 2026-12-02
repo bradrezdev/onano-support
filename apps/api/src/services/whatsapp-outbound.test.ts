@@ -8,6 +8,8 @@ import { sendOutboundReply, WhatsappOutboundError } from './whatsapp-outbound'
 type Response = { data: unknown; error?: unknown }
 
 class QueryMock {
+  /** El UPDATE puede fallar (se inyecta con `updateError`). */
+  private updateFailed = false
   constructor(
     private readonly payload: Response,
     private readonly onUpdate?: (rows: unknown) => void,
@@ -19,6 +21,7 @@ class QueryMock {
   limit() { return this }
   update(rows?: unknown) {
     this.onUpdate?.(rows)
+    this.updateFailed = true
     return this
   }
   maybeSingle(): Promise<Response> {
@@ -30,9 +33,13 @@ class QueryMock {
     return Promise.resolve({ ...this.payload, data: d })
   }
   then<T>(onFulfilled: (v: Response) => T): Promise<T> {
-    return Promise.resolve(this.payload).then(onFulfilled)
+    const payload = this.updateFailed && updateError ? { data: null, error: updateError } : this.payload
+    return Promise.resolve(payload).then(onFulfilled)
   }
 }
+
+/** El error del siguiente UPDATE, si hay que simular que la escritura falla. */
+let updateError: unknown = null
 
 const tables: Record<string, Response> = {}
 const updates: { table: string; rows: unknown }[] = []
@@ -89,6 +96,7 @@ beforeEach(() => {
   for (const key of Object.keys(tables)) delete tables[key]
   updates.length = 0
   rpcCalls.length = 0
+  updateError = null
   mockSettings.mockReturnValue({
     accountSid: 'AC123',
     apiKey: 'SK123',
@@ -190,6 +198,20 @@ describe('envío saliente a WhatsApp', () => {
     await expect(
       sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toMatchObject({ code: 'window_closed', status: 409 })
+  })
+
+  it('si el mensaje salió pero no se puede registrar el MessageSid, NO se marca como fallido', async () => {
+    // El mensaje ESTÁ en WhatsApp: marcarlo `failed` sería mentir, y el
+    // agente lo mandaría otra vez (el cliente recibiría el doble).
+    tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
+    updateError = { message: 'duplicate key value violates unique constraint "messages_twilio_sid_key"' }
+
+    await expect(
+      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
+    ).rejects.toMatchObject({ code: 'send_unrecorded', status: 500 })
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+    expect(updates.find((u) => (u.rows as { twilio_status?: string }).twilio_status === 'failed')).toBeFalsy()
   })
 
   it('un actor que no es el titular recibe assignment_changed ANTES de mirar nada más', async () => {

@@ -14,9 +14,17 @@ import { loginSession } from '../scripts/lib/session'
  * MessageSid. Por HTTP, la puerta se comprueba con lo que el CI puede
  * probar: que un actor sin permiso recibe 409 y que no se guarda nada.
  */
-const mockTwilioCreate = vi.hoisted(() =>
-  vi.fn(async () => ({ sid: 'SMe2e0000000000000000000000000000', status: 'queued' })),
-)
+const mockTwilioCreate = vi.hoisted(() => {
+  // Cada envio necesita su PROPIO MessageSid: `messages.twilio_sid` es UNICO
+  // en la base, asi que reutilizar el mismo sid en dos envios hace fallar la
+  // segunda escritura (y la prueba mediria el error de la base, no el
+  // comportamiento del envio).
+  let n = 0
+  return vi.fn(async () => {
+    n += 1
+    return { sid: `SMe2e${String(n).padStart(28, '0')}`, status: 'queued' }
+  })
+})
 
 vi.mock('@/lib/twilio', () => ({
   twilioSettings: () => ({
@@ -606,7 +614,7 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
       sent_by_id: agentId,
       actor_role: 'soporte',
     })
-    expect(res.twilio_sid).toBe('SMe2e0000000000000000000000000000')
+    expect(res.twilio_sid).toMatch(/^SMe2e[0-9]{28}$/)
     expect(res.twilio_status).toBe('queued')
     expect(await countMessages(body)).toBe(1)
   })
@@ -784,7 +792,7 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
       sent_by_id: agent2Id,
       actor_role: 'soporte',
     })
-    expect(sent.twilio_sid).toBe('SMe2e0000000000000000000000000000')
+    expect(sent.twilio_sid).toMatch(/^SMe2e[0-9]{28}$/)
     expect(await countMessages(body)).toBe(1)
 
     // A ya no puede ni leer el chat ni escribir en él.
