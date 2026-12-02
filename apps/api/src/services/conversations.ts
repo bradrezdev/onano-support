@@ -275,6 +275,55 @@ export async function appendInboundMessage(input: {
  * changed hands while the agent was typing, nothing is written and the caller
  * gets `assignment_changed`.
  */
+/**
+ * El error de una regla de conversación, con su código y su estado.
+ *
+ * Las reglas viven en el SQL (`append_outbound_message`); esta función las
+ * expone para que la COMPROBACIÓN y el error digan lo mismo.
+ */
+export function conversationRuleError(code: string): ConversationError {
+  const found = Object.values(RPC_ERRORS).find((e) => e.code === code)
+  if (found) return new ConversationError(found.code, found.message, found.status)
+  return new ConversationError('db_error', code, 500)
+}
+
+/**
+ * ¿Puede este actor escribir en esta conversación?
+ *
+ * Es una LECTURA: no escribe nada. Existe para que el error de
+ * autorización sea el PRIMERO y el correcto. Si antes se comprobaran la
+ * ventana de atención o la configuración de Twilio, un agente que no es el
+ * titular recibiría un 503 o un 409 de ventana en vez de un
+ * `assignment_changed` — y el control de seguridad dejaría de probar lo que
+ * dice probar (además de filtrarle a un ajeno el estado del chat).
+ *
+ * La GARANTÍA no está aquí: `append_outbound_message` vuelve a validar con
+ * el chat bloqueado, en la misma transacción del INSERT. Esta es la UX; el
+ * SQL es la puerta.
+ */
+export async function assertCanWriteToConversation(input: {
+  conversation_id: string
+  actor_id: string
+  actor_role: string
+}): Promise<void> {
+  const admin = createSupabaseAdminClient()
+  const { data, error } = await admin
+    .from('conversations')
+    .select('assigned_agent_id')
+    .eq('id', input.conversation_id)
+    .maybeSingle<{ assigned_agent_id: string | null }>()
+  if (error) throw new ConversationError('db_error', error.message, 500)
+  if (!data) throw conversationRuleError('conversation_not_found')
+  if (data.assigned_agent_id === null) throw conversationRuleError('conversation_unassigned')
+  if (
+    data.assigned_agent_id !== input.actor_id &&
+    input.actor_role !== 'admin' &&
+    input.actor_role !== 'supervisor'
+  ) {
+    throw conversationRuleError('assignment_changed')
+  }
+}
+
 export async function appendOutboundMessage(input: {
   conversation_id: string
   body: string

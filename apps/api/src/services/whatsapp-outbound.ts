@@ -19,7 +19,11 @@
  */
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
-import { appendOutboundMessage, type MessageRow } from './conversations'
+import {
+  appendOutboundMessage,
+  assertCanWriteToConversation,
+  type MessageRow,
+} from './conversations'
 import {
   statusCallbackUrl,
   twilioClient,
@@ -123,7 +127,20 @@ export async function sendOutboundReply(input: {
   conversation_id: string
   body: string
   sent_by_id: string
+  actor_role: string
 }): Promise<OutboundReplyResult> {
+  // 0 · La AUTORIZACIÓN va primero, y es una lectura. Si el actor no es el
+  //     titular, el error tiene que ser `assignment_changed`: si se
+  //     comprobaran antes la ventana o la configuración de Twilio, el ajeno
+  //     recibiría un 503 o un 409 de ventana, y el control de seguridad no
+  //     probaría lo que dice probar. La escritura vuelve a validar con el
+  //     chat bloqueado: esta comprobación es la UX, el SQL es la puerta.
+  await assertCanWriteToConversation({
+    conversation_id: input.conversation_id,
+    actor_id: input.sent_by_id,
+    actor_role: input.actor_role,
+  })
+
   // 1 · La ventana de atención se comprueba antes de escribir nada.
   const inbound = await lastInboundAt(input.conversation_id)
   if (!inbound) {

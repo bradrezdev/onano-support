@@ -102,12 +102,13 @@ beforeEach(() => {
 describe('envío saliente a WhatsApp', () => {
   it('registra el mensaje, lo envía y guarda el MessageSid', async () => {
     tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
-    tables['conversations'] = { data: [{ contact: { whatsapp_number: '+525551234567' } }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
 
     const result = await sendOutboundReply({
       conversation_id: 'conv-1',
       body: 'Ya lo resolvimos.',
       sent_by_id: 'agent-1',
+      actor_role: 'soporte',
     })
 
     expect(result.twilio_sid).toBe('SM123')
@@ -126,10 +127,10 @@ describe('envío saliente a WhatsApp', () => {
 
   it('fuera de la ventana de 24 h no escribe ni envía', async () => {
     tables['messages'] = { data: [{ created_at: '2026-11-30T11:00:00Z' }] }
-    tables['conversations'] = { data: [{ contact: { whatsapp_number: '+525551234567' } }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
 
     await expect(
-      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1' }),
+      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toMatchObject({ code: 'window_closed', status: 409 })
     expect(mockCreate).not.toHaveBeenCalled()
     expect(rpcCalls).toHaveLength(0)
@@ -137,10 +138,10 @@ describe('envío saliente a WhatsApp', () => {
 
   it('un cliente que nunca escribió tampoco admite respuesta libre', async () => {
     tables['messages'] = { data: null }
-    tables['conversations'] = { data: [{ contact: { whatsapp_number: '+525551234567' } }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
 
     await expect(
-      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1' }),
+      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toMatchObject({ code: 'window_closed', status: 409 })
     expect(mockCreate).not.toHaveBeenCalled()
   })
@@ -150,10 +151,10 @@ describe('envío saliente a WhatsApp', () => {
       throw new mockNotConfigured(['TWILIO_AUTH_TOKEN'])
     })
     tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
-    tables['conversations'] = { data: [{ contact: { whatsapp_number: '+525551234567' } }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
 
     await expect(
-      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1' }),
+      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toMatchObject({ code: 'twilio_not_configured', status: 503 })
     expect(rpcCalls).toHaveLength(0)
     expect(mockCreate).not.toHaveBeenCalled()
@@ -161,21 +162,21 @@ describe('envío saliente a WhatsApp', () => {
 
   it('un cliente sin teléfono no se puede responder', async () => {
     tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
-    tables['conversations'] = { data: [{ contact: { whatsapp_number: null } }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: null } }] }
 
     await expect(
-      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1' }),
+      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toMatchObject({ code: 'contact_without_phone', status: 422 })
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
   it('si Twilio rechaza el envío, la fila queda marcada como fallida', async () => {
     tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
-    tables['conversations'] = { data: [{ contact: { whatsapp_number: '+525551234567' } }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
     mockCreate.mockRejectedValue(Object.assign(new Error('Twilio is down'), { code: 20001 }))
 
     await expect(
-      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1' }),
+      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toMatchObject({ code: 'send_failed', status: 502 })
     const failed = updates.find((u) => (u.rows as { twilio_status?: string }).twilio_status === 'failed')
     expect(failed).toBeTruthy()
@@ -183,21 +184,41 @@ describe('envío saliente a WhatsApp', () => {
 
   it('el error 63016 de Twilio se traduce a ventana cerrada', async () => {
     tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
-    tables['conversations'] = { data: [{ contact: { whatsapp_number: '+525551234567' } }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
     mockCreate.mockRejectedValue(Object.assign(new Error('Outside messaging window'), { code: 63016 }))
 
     await expect(
-      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1' }),
+      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toMatchObject({ code: 'window_closed', status: 409 })
+  })
+
+  it('un actor que no es el titular recibe assignment_changed ANTES de mirar nada más', async () => {
+    // El chat es de otro: el error tiene que ser de autorización, no un 503
+    // por la configuración de Twilio ni un 409 por la ventana.
+    tables['conversations'] = {
+      data: [{ assigned_agent_id: 'otro-agente', contact: { whatsapp_number: '+525551234567' } }],
+    }
+    tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
+
+    await expect(
+      sendOutboundReply({
+        conversation_id: 'conv-1',
+        body: 'hola',
+        sent_by_id: 'agent-1',
+        actor_role: 'soporte',
+      }),
+    ).rejects.toMatchObject({ code: 'assignment_changed', status: 409 })
+    expect(rpcCalls).toHaveLength(0)
+    expect(mockCreate).not.toHaveBeenCalled()
   })
 
   it('si el agente perdió el chat, no se envía nada', async () => {
     tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
-    tables['conversations'] = { data: [{ contact: { whatsapp_number: '+525551234567' } }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
     mockAdmin.rpc.mockRejectedValueOnce(Object.assign(new Error('assignment_changed'), { code: 'C0007' }))
 
     await expect(
-      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1' }),
+      sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toThrow()
     expect(mockCreate).not.toHaveBeenCalled()
   })

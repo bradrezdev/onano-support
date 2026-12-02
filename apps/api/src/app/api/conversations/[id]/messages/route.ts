@@ -33,6 +33,7 @@ export async function POST(request: Request, ctx: Params) {
       conversation_id: id,
       body: parsed.data.body,
       sent_by_id: auth.user.id,
+      actor_role: auth.user.role,
     })
     return NextResponse.json({ data: result.message }, { status: 201 })
   } catch (err) {

@@ -320,6 +320,7 @@ Un **fallo temporal de almacenamiento responde 5xx, nunca 200**: un 200 sería u
 
 `POST /api/conversations/:id/messages` **manda** la respuesta del agente a WhatsApp. El orden no es decorativo:
 
+0. **Se comprueba la asignación del chat** (una lectura: `assignment_changed` es un 409). Va primero a propósito: si un agente no es el titular, su error tiene que ser de autorización — no un 503 por la configuración de Twilio ni un 409 de ventana. La escritura vuelve a validar con el chat bloqueado: el SQL es la puerta, esta comprobación es la UX.
 1. **Se comprueba la ventana de atención de 24 h** (desde el último mensaje **del cliente**). Fuera de la ventana, Meta no admite texto libre: hace falta una plantilla aprobada. Se comprueba **antes de escribir nada**, así que no queda un mensaje que nunca salió.
 2. **Se registra** el mensaje con `append_outbound_message`, que valida la asignación del chat en la misma transacción. Si el agente ya no es el titular, **no se escribe ni se envía nada**.
 3. **Se envía** a Twilio (con reintento automático ante `429`). Si el envío falla, la fila queda marcada `failed`: el agente ve que no salió.

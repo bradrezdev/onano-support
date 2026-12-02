@@ -1,7 +1,39 @@
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect, beforeAll, vi } from 'vitest'
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
 import { loginSession } from '../scripts/lib/session'
+
+/**
+ * El envio a Twilio se SIMULA; la base de datos es la real.
+ *
+ * El endpoint de respuesta manda a WhatsApp de verdad, y el CI no tiene
+ * credenciales de Twilio (ni deberia: la prueba no puede mandar mensajes a
+ * un cliente). Asi que el camino feliz se ejercita EN PROCESO, contra la
+ * base real, con el cliente de Twilio simulado: lo que se prueba es que la
+ * autorizacion deja pasar al titular y que el mensaje queda guardado con su
+ * MessageSid. Por HTTP, la puerta se comprueba con lo que el CI puede
+ * probar: que un actor sin permiso recibe 409 y que no se guarda nada.
+ */
+const mockTwilioCreate = vi.hoisted(() =>
+  vi.fn(async () => ({ sid: 'SMe2e0000000000000000000000000000', status: 'queued' })),
+)
+
+vi.mock('@/lib/twilio', () => ({
+  twilioSettings: () => ({
+    accountSid: 'AC00000000000000000000000000000000',
+    apiKey: 'SK00000000000000000000000000000000',
+    apiSecret: 'e2e',
+    authToken: 'e2e',
+    from: 'whatsapp:+12058946147',
+  }),
+  twilioClient: () => ({ messages: { create: mockTwilioCreate } }),
+  statusCallbackUrl: () => undefined,
+  whatsappAddress: (phone: string) => `whatsapp:${phone.replace(/^whatsapp:/, '')}`,
+  twilioErrorCode: () => null,
+  TwilioNotConfiguredError: class TwilioNotConfiguredError extends Error {},
+}))
+
+const { sendOutboundReply } = await import('../src/services/whatsapp-outbound')
 
 /**
  * PR #2 · Autorización de conversaciones y adjuntos — aceptación con datos
@@ -568,11 +600,14 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
   it('el titular puede responder en su chat y el mensaje queda guardado', async () => {
     const body = `Respuesta del titular ${Date.now()}`
-    const res = await api(agentToken, `/api/conversations/${chatId}/messages`, {
-      method: 'POST',
-      body: { body },
+    const res = await sendOutboundReply({
+      conversation_id: chatId,
+      body,
+      sent_by_id: agentId,
+      actor_role: 'soporte',
     })
-    expect(res.status).toBe(201)
+    expect(res.twilio_sid).toBe('SMe2e0000000000000000000000000000')
+    expect(res.twilio_status).toBe('queued')
     expect(await countMessages(body)).toBe(1)
   })
 
@@ -743,11 +778,13 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
     // B responde: es el titular.
     const body = `Respuesta del nuevo titular ${Date.now()}`
-    const sent = await api(agent2Token, `/api/conversations/${chatId}/messages`, {
-      method: 'POST',
-      body: { body },
+    const sent = await sendOutboundReply({
+      conversation_id: chatId,
+      body,
+      sent_by_id: agent2Id,
+      actor_role: 'soporte',
     })
-    expect(sent.status).toBe(201)
+    expect(sent.twilio_sid).toBe('SMe2e0000000000000000000000000000')
     expect(await countMessages(body)).toBe(1)
 
     // A ya no puede ni leer el chat ni escribir en él.
