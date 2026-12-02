@@ -204,54 +204,6 @@ function psqlCommand(target: PsqlTarget, extra: string[]): { bin: string; args: 
   }
 }
 
-/**
- * Copia el ESQUEMA del esquema privado (`crm_identity`) de la instancia
- * restaurada a la base de prueba.
- *
- * Por que: desde 20261202000000_private_profiles_identity_fk.sql la tabla
- * `public.profiles` lleva un disparador que llama a
- * `crm_identity.revoke_on_deactivation()`. El volcado publico es, por
- * diseno, solo de `public` (no viaja ningun verificador), asi que al
- * aplicarlo a una base limpia el disparador no encuentra su funcion y el
- * volcado entero se cae.
- *
- * Solo viaja el ESQUEMA: `pg_dump --schema-only` no saca ninguna fila, y por
- * lo tanto ningun hash de contraseña sale de aqui. Los privilegios tampoco
- * viajan: los fija el repo (las migraciones), que es su fuente de verdad.
- */
-function copiarEsquemaPrivado(origen: PsqlTarget, destino: PsqlTarget, workDir: string): void {
-  const dump = join(workDir, 'crm_identity-schema.sql')
-  process.env.PGPASSWORD = origen.password
-  try {
-    sh(
-      'pg_dump',
-      [
-        '-h',
-        origen.host,
-        '-p',
-        origen.port,
-        '-U',
-        origen.user,
-        '-d',
-        origen.database,
-        '--schema-only',
-        '--no-privileges',
-        '--schema=crm_identity',
-        `--file=${dump}`,
-      ],
-      { quiet: true },
-    )
-  } catch (e) {
-    fail('volcado', `no se pudo volcar el esquema privado: ${(e as Error).message}`)
-  }
-  if (!existsSync(dump)) fail('volcado', 'no se creó el volcado del esquema privado')
-  try {
-    runPsql(destino, ['-v', 'ON_ERROR_STOP=1', '-f', dump])
-  } catch (e) {
-    fail('volcado', `no se pudo aplicar el esquema privado en la base de prueba: ${(e as Error).message}`)
-  }
-}
-
 function runPsql(target: PsqlTarget, extra: string[]): string {
   const { bin, args } = psqlCommand(target, extra)
   if (!bin.includes('libpq')) {
@@ -427,8 +379,14 @@ async function verificarVolcadoEnScratch(
     // El esquema `public` tiene que NO existir: el volcado lo crea.
     runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-c', 'drop schema if exists public cascade'])
     // El disparador de `public.profiles` llama a una funcion de
-    // `crm_identity`: sin el esquema privado, el volcado no se aplica.
-    copiarEsquemaPrivado(psqlTarget(dbUrl), scratch, workDir)
+    // `crm_identity`: sin el esquema privado, el volcado no se aplica. El
+    // esquema viaja en el respaldo (solo DDL, ninguna fila), y el ensayo no
+    // volca nada: solo lee el directorio del respaldo.
+    const privateSchema = join(backupDir, 'crm_identity-schema.sql')
+    if (!existsSync(privateSchema)) {
+      return `el respaldo no trae el esquema privado: ${privateSchema}`
+    }
+    runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-f', privateSchema])
 
     try {
       runPsql(scratch, ['-v', 'ON_ERROR_STOP=1', '-f', applyPath])

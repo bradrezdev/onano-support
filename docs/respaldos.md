@@ -4,6 +4,11 @@ Un respaldo del CRM es un **directorio autocontenido** en disco con:
 
 - `public.sql` — volcado plano del esquema `public` (**esquema y datos**, sin
   privilegios: los fija el repo, que es su fuente de verdad).
+- `crm_identity-schema.sql` — el **esquema** del esquema privado, **sin
+  filas**: ninguna credencial viaja en el respaldo público. Viaja porque la
+  tabla `public.profiles` lleva un disparador que llama a
+  `crm_identity.revoke_on_deactivation()`: un volcado solo de `public` no se
+  puede aplicar en una base limpia sin el esquema que el disparador necesita.
 - `storage/<ruta>` — copia binaria de cada objeto del bucket
   `whatsapp-media`, con la misma ruta que tenía en el bucket (sin nivel
   intermedio de bucket).

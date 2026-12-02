@@ -293,6 +293,43 @@ async function main() {
   if (!existsSync(dumpPath)) fail('volcado', `no se creó el volcado ${dumpPath}`)
   chmodSync(dumpPath, FILE_MODE)
 
+  // El ESQUEMA del esquema privado viaja con el respaldo, sin filas.
+  //
+  // Por que: desde 20261202000000_private_profiles_identity_fk.sql la tabla
+  // `public.profiles` lleva un disparador que llama a
+  // `crm_identity.revoke_on_deactivation()`. Un volcado solo de `public` no
+  // puede aplicarse en una base limpia: el disparador no encuentra su
+  // funcion. El esquema privado viaja en su propio archivo, SOLO como DDL:
+  // ninguna fila (y por lo tanto ningun verificador) sale de aqui, y los
+  // privilegios tampoco (los fija el repo, que es su fuente de verdad).
+  const privateSchemaPath = join(backupDir, 'crm_identity-schema.sql')
+  try {
+    sh(
+      'docker',
+      [
+        'exec',
+        ORIGIN_DB_CONTAINER,
+        'pg_dump',
+        '-U',
+        'postgres',
+        '-d',
+        'postgres',
+        '--format=plain',
+        '--schema=crm_identity',
+        '--schema-only',
+        '--no-privileges',
+        '--file=/tmp/backup-crm-identity.sql',
+      ],
+      { quiet: true },
+    )
+    sh('docker', ['cp', `${ORIGIN_DB_CONTAINER}:/tmp/backup-crm-identity.sql`, privateSchemaPath], { quiet: true })
+    sh('docker', ['exec', ORIGIN_DB_CONTAINER, 'rm', '-f', '/tmp/backup-crm-identity.sql'], { quiet: true })
+  } catch (e) {
+    fail('volcado', `no se pudo volcar el esquema privado: ${(e as Error).message}`)
+  }
+  if (!existsSync(privateSchemaPath)) fail('volcado', `no se creó el esquema privado ${privateSchemaPath}`)
+  chmodSync(privateSchemaPath, FILE_MODE)
+
   // La identidad de la muestra viaja APARTE del volcado de `public`: el
   // respaldo público no lleva credenciales de nadie. Este archivo contiene
   // solo la cuenta sintética de muestra, para que el ensayo pueda probar que
@@ -444,6 +481,11 @@ async function main() {
 
   const files: Array<{ path: string; size: number; sha256: string; contentType?: string }> = []
   files.push({ path: 'public.sql', size: readFileSync(dumpPath).length, sha256: sha256File(dumpPath) })
+  files.push({
+    path: 'crm_identity-schema.sql',
+    size: readFileSync(privateSchemaPath).length,
+    sha256: sha256File(privateSchemaPath),
+  })
   files.push({
     path: 'identity-sample.sql',
     size: readFileSync(identityPath).length,
