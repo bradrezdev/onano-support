@@ -7,9 +7,11 @@ import { test as base, expect, type Page, type StorageState } from '@playwright/
  */
 export async function signIn(page: Page, email: string, password: string) {
   await page.goto('/login')
-  await page.getByLabel(/email/i).fill(email)
-  await page.getByLabel(/password/i).fill(password)
-  await page.getByRole('button', { name: /sign in|iniciar|entrar/i }).click()
+  // El formulario esta en español: el locator tiene que aceptar las dos
+  // lenguas (el login en ingles nunca se habia ejercido desde la suite).
+  await page.getByLabel(/correo|email/i).fill(email)
+  await page.getByLabel(/contraseña|password/i).fill(password)
+  await page.getByRole('button', { name: /entrar|sign in|iniciar/i }).click()
   // Wait for redirect away from /login.
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15_000 })
 }
