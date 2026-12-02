@@ -18,11 +18,40 @@ vi.mock('@/services/conversations', async (importOriginal) => {
   }
 })
 
+// La ruta llama al servicio que registra Y envia. El error tipado se conserva
+// real: la ruta lo distingue con `instanceof`.
+const mockSendOutbound = vi.fn()
+vi.mock('@/services/whatsapp-outbound', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/whatsapp-outbound')>()
+  return {
+    ...actual,
+    sendOutboundReply: (...args: unknown[]) => mockSendOutbound(...args),
+  }
+})
+
 const { POST } = await import('./route')
 
 beforeEach(() => {
   mockRequireRole.mockReset()
   mockAppendOutbound.mockReset()
+  mockSendOutbound.mockReset()
+  // Por defecto el envío funciona: cada prueba que necesita otro resultado
+  // lo sobrescribe.
+  mockSendOutbound.mockResolvedValue({
+    message: {
+      id: 'm-1',
+      conversation_id: 'c-1',
+      direction: 'out',
+      body: 'hola',
+      media_urls: null,
+      twilio_sid: 'SM-1',
+      twilio_status: 'queued',
+      sent_by_id: 'u-actor',
+      created_at: '2026-01-01',
+    },
+    twilio_sid: 'SM-1',
+    twilio_status: 'queued',
+  })
 })
 
 function okAuth(role: 'admin' | 'supervisor' | 'soporte' = 'soporte', id = 'u-1') {
@@ -118,25 +147,30 @@ describe('POST /api/conversations/[id]/messages — Zod', () => {
 })
 
 describe('POST /api/conversations/[id]/messages — happy path', () => {
-  it('returns 201 with the inserted message', async () => {
+  it('returns 201 with the sent message', async () => {
     okAuth('soporte', 'u-actor')
-    mockAppendOutbound.mockResolvedValue({
-      id: 'm-1',
-      conversation_id: 'c-1',
-      direction: 'out',
-      body: 'hola',
-      media_urls: null,
-      twilio_sid: null,
-      twilio_status: null,
-      sent_by_id: 'u-actor',
-      created_at: '2026-01-01',
+    mockSendOutbound.mockResolvedValue({
+      message: {
+        id: 'm-1',
+        conversation_id: 'c-1',
+        direction: 'out',
+        body: 'hola',
+        media_urls: null,
+        twilio_sid: 'SM-1',
+        twilio_status: 'queued',
+        sent_by_id: 'u-actor',
+        created_at: '2026-01-01',
+      },
+      twilio_sid: 'SM-1',
+      twilio_status: 'queued',
     })
     const res = await POST(postReq({ body: 'hola' }), ctx('c-1'))
     expect(res.status).toBe(201)
-    const body = (await res.json()) as { data: { id: string; sent_by_id: string } }
+    const body = (await res.json()) as { data: { id: string; sent_by_id: string; twilio_sid: string } }
     expect(body.data.id).toBe('m-1')
     expect(body.data.sent_by_id).toBe('u-actor')
-    expect(mockAppendOutbound).toHaveBeenCalledWith({
+    expect(body.data.twilio_sid).toBe('SM-1')
+    expect(mockSendOutbound).toHaveBeenCalledWith({
       conversation_id: 'c-1',
       body: 'hola',
       sent_by_id: 'u-actor',
@@ -148,7 +182,7 @@ describe('POST /api/conversations/[id]/messages — error mapping', () => {
   it('maps ConversationError to its declared status', async () => {
     okAuth()
     const { ConversationError } = await import('@/services/conversations')
-    mockAppendOutbound.mockRejectedValue(new ConversationError('forbidden', 'nope', 403))
+    mockSendOutbound.mockRejectedValue(new ConversationError('forbidden', 'nope', 403))
     const res = await POST(postReq({ body: 'hi' }), ctx('c-1'))
     expect(res.status).toBe(403)
     const body = (await res.json()) as { code: string }
@@ -157,10 +191,20 @@ describe('POST /api/conversations/[id]/messages — error mapping', () => {
 
   it('returns 500 db_error for non-ConversationError exceptions', async () => {
     okAuth()
-    mockAppendOutbound.mockRejectedValue(new Error('connect ECONNREFUSED'))
+    mockSendOutbound.mockRejectedValue(new Error('connect ECONNREFUSED'))
     const res = await POST(postReq({ body: 'hi' }), ctx('c-1'))
     expect(res.status).toBe(500)
     const body = (await res.json()) as { code: string }
     expect(body.code).toBe('db_error')
+  })
+
+  it('maps WhatsappOutboundError to its declared status', async () => {
+    okAuth()
+    const { WhatsappOutboundError } = await import('@/services/whatsapp-outbound')
+    mockSendOutbound.mockRejectedValue(new WhatsappOutboundError('window_closed', 'cerrada', 409))
+    const res = await POST(postReq({ body: 'hi' }), ctx('c-1'))
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { code: string }
+    expect(body.code).toBe('window_closed')
   })
 })

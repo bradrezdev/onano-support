@@ -1,0 +1,196 @@
+/**
+ * Envío de una respuesta saliente a WhatsApp.
+ *
+ * El orden importa y no es negociable:
+ *
+ *   1. Se valida la VENTANA DE ATENCIÓN (24 h desde el último mensaje del
+ *      cliente). Fuera de la ventana, Meta no admite texto libre: se
+ *      necesita una plantilla aprobada. Se comprueba ANTES de escribir nada,
+ *      para no dejar un mensaje que nunca salió.
+ *   2. Se REGISTRA el mensaje con `append_outbound_message`, que valida la
+ *      asignación del chat en la misma transacción. Si el agente ya no es el
+ *      titular, no se escribe nada — y por tanto no se envía nada.
+ *   3. Se ENVÍA a Twilio. Si el envío falla, el registro queda marcado como
+ *      `failed`: el agente ve que no salió, en vez de un envío fantasma.
+ *
+ * La fila se escribe antes del envío a propósito: primero se comprueba que
+ * el agente tiene el derecho de escribir, después se manda. Al revés, un
+ * agente que perdió el chat igual habría mandando el mensaje al cliente.
+ */
+
+import { createSupabaseAdminClient } from '@/lib/supabase/admin'
+import { appendOutboundMessage, type MessageRow } from './conversations'
+import {
+  statusCallbackUrl,
+  twilioClient,
+  twilioErrorCode,
+  twilioSettings,
+  whatsappAddress,
+  TwilioNotConfiguredError,
+} from '@/lib/twilio'
+
+/** Error con la forma del repo: `status` + `code`. La ruta lo traduce. */
+export class WhatsappOutboundError extends Error {
+  status: number
+  code: string
+  constructor(code: string, message: string, status: number) {
+    super(message)
+    this.name = 'WhatsappOutboundError'
+    this.code = code
+    this.status = status
+  }
+}
+
+/** Meta: 24 horas desde el último mensaje del cliente. */
+export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/** Error de Twilio: el mensaje va fuera de la ventana de atención. */
+const OUTSIDE_WINDOW = 63016
+
+export interface OutboundReplyResult {
+  message: MessageRow
+  twilio_sid: string
+  twilio_status: MessageRow['twilio_status']
+}
+
+/** Los estados que la columna admite; lo demás se guarda como `queued`. */
+const ALLOWED_STATUS = new Set(['queued', 'sent', 'delivered', 'read', 'failed'])
+function normalizeStatus(status: string | null | undefined): MessageRow['twilio_status'] {
+  if (!status) return 'queued'
+  return ALLOWED_STATUS.has(status) ? (status as MessageRow['twilio_status']) : 'queued'
+}
+
+/**
+ * El último mensaje ENTRANTE de la conversación. La ventana de atención se
+ * cuenta desde ahí, no desde el último mensaje en general: una respuesta
+ * nuestra no la reinicia.
+ */
+async function lastInboundAt(conversationId: string): Promise<string | null> {
+  const admin = createSupabaseAdminClient()
+  const { data, error } = await admin
+    .from('messages')
+    .select('created_at')
+    .eq('conversation_id', conversationId)
+    .eq('direction', 'in')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  return (data as { created_at?: string } | null)?.created_at ?? null
+}
+
+/** El teléfono del cliente, en E.164. Sin teléfono no hay a quién escribir. */
+async function contactPhone(conversationId: string): Promise<string | null> {
+  const admin = createSupabaseAdminClient()
+  const { data, error } = await admin
+    .from('conversations')
+    .select('contact:contacts(whatsapp_number)')
+    .eq('id', conversationId)
+    .maybeSingle()
+  if (error) throw error
+  const contact = (data as { contact?: { whatsapp_number?: string } | null } | null)?.contact
+  return contact?.whatsapp_number ?? null
+}
+
+/** El mensaje queda con el `MessageSid` y el estado real de Twilio. */
+async function markSent(messageId: string, sid: string, status: MessageRow['twilio_status']): Promise<void> {
+  const admin = createSupabaseAdminClient()
+  const { error } = await admin.from('messages').update({ twilio_sid: sid, twilio_status: status }).eq('id', messageId)
+  if (error) throw error
+}
+
+/** El mensaje queda marcado como fallido: el agente ve que no salió. */
+async function markFailed(messageId: string): Promise<void> {
+  const admin = createSupabaseAdminClient()
+  const { error } = await admin
+    .from('messages')
+    .update({ twilio_status: 'failed' })
+    .eq('id', messageId)
+    .is('twilio_sid', null)
+  if (error) throw error
+}
+
+/**
+ * Envía la respuesta del agente al cliente.
+ *
+ * @throws {WhatsappOutboundError} con `status` + `code`:
+ *   · `twilio_not_configured` (503) — faltan credenciales.
+ *   · `window_closed` (409) — el cliente no escribió hace más de 24 h.
+ *   · `contact_without_phone` (422) — el cliente no tiene teléfono.
+ *   · `send_failed` (502) — Twilio rechazó el envío.
+ */
+export async function sendOutboundReply(input: {
+  conversation_id: string
+  body: string
+  sent_by_id: string
+}): Promise<OutboundReplyResult> {
+  // 1 · La ventana de atención se comprueba antes de escribir nada.
+  const inbound = await lastInboundAt(input.conversation_id)
+  if (!inbound) {
+    throw new WhatsappOutboundError(
+      'window_closed',
+      'Ese cliente no ha escrito en las últimas 24 horas: WhatsApp exige una plantilla aprobada.',
+      409,
+    )
+  }
+  const elapsed = Date.now() - new Date(inbound).getTime()
+  if (!Number.isFinite(elapsed) || elapsed > SERVICE_WINDOW_MS) {
+    throw new WhatsappOutboundError(
+      'window_closed',
+      'La ventana de atención de 24 horas está cerrada: WhatsApp exige una plantilla aprobada.',
+      409,
+    )
+  }
+
+  const phone = await contactPhone(input.conversation_id)
+  if (!phone) {
+    throw new WhatsappOutboundError('contact_without_phone', 'El cliente no tiene teléfono registrado.', 422)
+  }
+
+  let settings
+  try {
+    settings = twilioSettings()
+  } catch (error) {
+    if (error instanceof TwilioNotConfiguredError) {
+      throw new WhatsappOutboundError('twilio_not_configured', 'Twilio no está configurado en este entorno.', 503)
+    }
+    throw error
+  }
+
+  // 2 · El registro valida la asignación del chat en la misma transacción:
+  // si el agente ya no es el titular, esto falla y no se envía nada.
+  const message = await appendOutboundMessage({
+    conversation_id: input.conversation_id,
+    body: input.body,
+    sent_by_id: input.sent_by_id,
+  })
+
+  // 3 · El envío a Twilio.
+  try {
+    const client = twilioClient()
+    const created = await client.messages.create({
+      from: settings.from,
+      to: whatsappAddress(phone),
+      body: input.body,
+      ...(statusCallbackUrl() ? { statusCallback: statusCallbackUrl() } : {}),
+    })
+    const status = normalizeStatus(created.status)
+    await markSent(message.id, created.sid, status)
+    return { message: { ...message, twilio_sid: created.sid, twilio_status: status }, twilio_sid: created.sid, twilio_status: status }
+  } catch (error) {
+    await markFailed(message.id).catch(() => undefined)
+    const code = twilioErrorCode(error)
+    if (code === OUTSIDE_WINDOW) {
+      throw new WhatsappOutboundError(
+        'window_closed',
+        'La ventana de atención de 24 horas está cerrada: WhatsApp exige una plantilla aprobada.',
+        409,
+      )
+    }
+    throw new WhatsappOutboundError(
+      'send_failed',
+      'Twilio no pudo enviar el mensaje. Revisa el estado del remitente y los límites de la cuenta.',
+      502,
+    )
+  }
+}

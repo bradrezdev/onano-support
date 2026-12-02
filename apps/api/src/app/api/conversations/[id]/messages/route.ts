@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requirePermission } from '@/lib/auth'
 import { parseJson } from '@/lib/validate'
-import { appendOutboundMessage, ConversationError } from '@/services/conversations'
+import { ConversationError } from '@/services/conversations'
+import { sendOutboundReply, WhatsappOutboundError } from '@/services/whatsapp-outbound'
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -11,12 +12,13 @@ const ReplyBody = z.object({
 })
 
 /**
- * Agent posts an outbound reply. Inserts into messages with direction='out',
- * increments conversations.last_message_at via DB trigger.
+ * Agent posts an outbound reply.
  *
- * The actual Twilio HTTP send is deferred: this slice only persists the
- * message. A separate worker (not in scope here) will pick it up and POST
- * to Twilio once TWILIO_* env vars are configured.
+ * The message is REGISTERED first (which validates the chat assignment in the
+ * same transaction) and SENT to WhatsApp right after. The order is not
+ * cosmetic: a reply must never reach a customer from an agent who lost the
+ * chat. If the send fails, the row stays marked `failed` so the agent sees
+ * that it did not go out.
  */
 export async function POST(request: Request, ctx: Params) {
   const auth = await requirePermission(['conversation.assign'], request)
@@ -27,13 +29,19 @@ export async function POST(request: Request, ctx: Params) {
   if ('error' in parsed) return parsed.error
 
   try {
-    const message = await appendOutboundMessage({
+    const result = await sendOutboundReply({
       conversation_id: id,
       body: parsed.data.body,
       sent_by_id: auth.user.id,
     })
-    return NextResponse.json({ data: message }, { status: 201 })
+    return NextResponse.json({ data: result.message }, { status: 201 })
   } catch (err) {
+    if (err instanceof WhatsappOutboundError) {
+      return NextResponse.json(
+        { code: err.code, error: err.code, message: err.message },
+        { status: err.status },
+      )
+    }
     if (err instanceof ConversationError) {
       return NextResponse.json(
         { code: err.code, error: err.code, message: err.message },
