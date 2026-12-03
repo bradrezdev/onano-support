@@ -2,23 +2,22 @@ import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 
 /**
  * La FORMA del deploy.
  *
- * El servicio `api` vive dentro de `services` de Vercel, y un servicio no
- * puede emitir middleware: la Edge Function se rechaza en la fase
- * "Deploying outputs" (Vercel Build Output API → Services → Constraints:
- * "Middleware is not supported inside a service" y "The Edge runtime is not
- * supported inside a service").
+ * Un servicio de Vercel no puede emitir middleware, y renombrarlo a
+ * `proxy.ts` tampoco lo arregla (dentro de un service el proxy nunca se
+ * ejecuta). El porqué, con su evidencia, está en
+ * `docs/despliegue-vercel.md`; aquí solo se fija la forma del repositorio.
  *
- * Renombrar `middleware.ts` a `proxy.ts` NO lo arregla: dentro de un service
- * el proxy nunca se ejecuta (vercel/vercel#16915), así que el control de
- * seguridad se despliega sin correr. Un guard que no se ejecuta es peor que
- * no tener guard: por eso el guard de origen vive en la capa de auth.
+ * La puerta que lo verifica contra el BUILD real es
+ * `apps/api/scripts/assert-no-edge-output.ts`.
  *
- * Estas pruebas fijan la forma del artefacto que se despliega. La puerta que
- * la verifica en CI sobre el build real es `scripts/assert-no-edge-output.ts`.
+ * Para leer el código se usa el AST de TypeScript y NO expresiones
+ * regulares: un regex no distingue un comentario de una cadena, y una puerta
+ * que se puede engañar con un `/*` dentro de un literal no es una puerta.
  */
 
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -38,6 +37,128 @@ function sourceFiles(dir: string): string[] {
   return out
 }
 
+function parse(file: string): ts.SourceFile {
+  return ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+}
+
+/**
+ * ¿La llamada es a `name` con la FORMA exigida?
+ *
+ * `member: true` exige una llamada a un miembro (`twilio.validateRequest`),
+ * que es como se llama a la validación de la firma; `member: false` exige
+ * una llamada a una función suelta (`trustedOrigin`). Aceptar cualquier
+ * receptor dejaría pasar una función local que se llamara igual.
+ */
+function hasCall(node: ts.Node, name: string, member: boolean): boolean {
+  let found = false
+  const visit = (child: ts.Node) => {
+    if (found) return
+    if (ts.isCallExpression(child)) {
+      const callee = child.expression
+      if (member) {
+        if (ts.isPropertyAccessExpression(callee) && callee.name.text === name) found = true
+      } else if (ts.isIdentifier(callee) && callee.text === name) {
+        found = true
+      }
+    }
+    ts.forEachChild(child, visit)
+  }
+  ts.forEachChild(node, visit)
+  return found
+}
+
+/** Las llamadas a un guard dentro de un handler. */
+function guardCalls(node: ts.Node): ts.CallExpression[] {
+  const calls: ts.CallExpression[] = []
+  const visit = (child: ts.Node) => {
+    if (ts.isCallExpression(child) && isGuardCall(child)) calls.push(child)
+    ts.forEachChild(child, visit)
+  }
+  ts.forEachChild(node, visit)
+  return calls
+}
+
+/** ¿La llamada le pasa la `request` como último argumento? */
+function passesRequest(node: ts.Node, param: string | undefined): boolean {
+  let found = false
+  const visit = (child: ts.Node) => {
+    if (found) return
+    if (ts.isCallExpression(child) && isGuardCall(child)) {
+      const last = child.arguments[child.arguments.length - 1]
+      if (last && ts.isIdentifier(last) && last.text === param) found = true
+    }
+    ts.forEachChild(child, visit)
+  }
+  ts.forEachChild(node, visit)
+  return found
+}
+
+const GUARDS = new Set(['requireUser', 'requirePermission', 'requireRole', 'requireAllPermissions'])
+const METHODS = ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE']
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+function isGuardCall(call: ts.CallExpression): boolean {
+  const callee = call.expression
+  const name = ts.isIdentifier(callee)
+    ? callee.text
+    : ts.isPropertyAccessExpression(callee)
+      ? callee.name.text
+      : ''
+  return GUARDS.has(name)
+}
+
+/**
+ * Los handlers EXPORTADOS de un route handler, con su cuerpo y el nombre
+ * del primer parámetro (la petición que llega).
+ *
+ * Se exportan tanto `export function POST()` como `export const POST = ...`
+ * como `const POST = ...; export { POST }`: el AST lo dice sin adivinar. El
+ * parámetro puede llamarse `_request`: lo que importa es que sea EL de la
+ * petición, no que se llame exactamente `request`.
+ */
+function exportedHandlers(file: string): { method: string; node: ts.Node; request?: string }[] {
+  const source = parse(file)
+  const exported = new Set<string>()
+  const declared = new Map<string, ts.Node>()
+
+  for (const stmt of source.statements) {
+    const isExported = ts.canHaveModifiers(stmt)
+      ? ts.getModifiers(stmt)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+      : false
+    if (ts.isFunctionDeclaration(stmt) && stmt.name) {
+      declared.set(stmt.name.text, stmt)
+      if (isExported) exported.add(stmt.name.text)
+    }
+    if (ts.isVariableStatement(stmt)) {
+      for (const d of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(d.name)) {
+          declared.set(d.name.text, d)
+          if (isExported) exported.add(d.name.text)
+        }
+      }
+    }
+    if (ts.isExportDeclaration(stmt) && stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
+      for (const element of stmt.exportClause.elements) exported.add(element.name.text)
+    }
+  }
+
+  return METHODS.filter((m) => exported.has(m))
+    .map((method) => ({ method, node: declared.get(method)! }))
+    .filter((h) => Boolean(h.node))
+    .map((handler) => ({ ...handler, request: requestParam(handler.node) }))
+}
+
+/** El nombre del primer parámetro del handler: la petición que llega. */
+function requestParam(node: ts.Node): string | undefined {
+  const fn = ts.isVariableDeclaration(node) ? node.initializer : node
+  if (!fn) return undefined
+  const isFn =
+    ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)
+  if (!isFn) return undefined
+  const first = fn.parameters[0]?.name
+  return first && ts.isIdentifier(first) ? first.text : undefined
+}
+
 describe('deploy shape — el servicio api no emite middleware', () => {
   it('no existe src/middleware.ts', () => {
     expect(existsSync(path.join(srcRoot, 'middleware.ts'))).toBe(false)
@@ -50,9 +171,37 @@ describe('deploy shape — el servicio api no emite middleware', () => {
   })
 
   it('ningún archivo de src declara el runtime edge', () => {
-    const offenders = sourceFiles(srcRoot).filter((file) =>
-      /runtime\s*[:=]\s*['"]edge['"]/.test(readFileSync(file, 'utf8')),
-    )
+    const offenders: string[] = []
+    const isEdge = (initializer: ts.Expression | undefined) =>
+      initializer !== undefined && ts.isStringLiteral(initializer) && initializer.text === 'edge'
+
+    for (const file of sourceFiles(srcRoot)) {
+      const source = parse(file)
+      const visit = (node: ts.Node) => {
+        // Las DOS formas de declarar el runtime Edge:
+        //   · `export const runtime = 'edge'` (declaración por ruta), y
+        //   · `{ runtime: 'edge' }` (propiedad de objeto).
+        // Con la segunda forma sola, la declaración por ruta se escapaba.
+        if (
+          ts.isPropertyAssignment(node) &&
+          ts.isIdentifier(node.name) &&
+          node.name.text === 'runtime' &&
+          isEdge(node.initializer)
+        ) {
+          offenders.push(path.relative(apiRoot, file))
+        }
+        if (
+          ts.isVariableDeclaration(node) &&
+          ts.isIdentifier(node.name) &&
+          node.name.text === 'runtime' &&
+          isEdge(node.initializer)
+        ) {
+          offenders.push(path.relative(apiRoot, file))
+        }
+        ts.forEachChild(node, visit)
+      }
+      ts.forEachChild(source, visit)
+    }
     expect(offenders).toEqual([])
   })
 })
@@ -71,16 +220,29 @@ describe('deploy shape — el Cache-Control viaja en la configuración', () => {
  * se queda sin control: por eso la puerta lo exige aquí, y no en una nota.
  */
 describe('deploy shape — toda ruta que pide permiso pasa la petición', () => {
-  it('ninguna llamada a require* se queda sin `request`', () => {
+  it('ninguna llamada a require* se queda sin la petición del handler', () => {
     const offenders: string[] = []
     const routes = sourceFiles(path.join(srcRoot, 'app')).filter((f) => f.endsWith('route.ts'))
 
     for (const file of routes) {
-      const text = readFileSync(file, 'utf8')
-      const calls = text.match(/require(?:User|Role|Permission|AllPermissions)\([^)]*\)/g) ?? []
-      for (const call of calls) {
-        if (!call.includes('request')) {
-          offenders.push(`${path.relative(apiRoot, file)} → ${call.replace(/\s+/g, ' ')}`)
+      const rel = path.relative(apiRoot, file)
+      for (const handler of exportedHandlers(file)) {
+        const calls = guardCalls(handler.node)
+        if (calls.length === 0) continue
+
+        // Un handler cuyo primer parámetro no se puede identificar (o que no
+        // lo tiene) no se salta: se marca. Un control que se salta lo que no
+        // entiende es un control que no controla.
+        if (!handler.request) {
+          offenders.push(`${rel} → ${handler.method} (petición no identificable)`)
+          continue
+        }
+
+        for (const call of calls) {
+          const last = call.arguments[call.arguments.length - 1]
+          if (!last || !ts.isIdentifier(last) || last.text !== handler.request) {
+            offenders.push(`${rel} → ${handler.method}`)
+          }
         }
       }
     }
@@ -90,38 +252,57 @@ describe('deploy shape — toda ruta que pide permiso pasa la petición', () => 
 })
 
 /**
- * El middleware viejo cubría TODAS las rutas `/api/*` por su matcher,
+ * El middleware viejo cubría TODAS las rutas `/api/*` por su `matcher`,
  * independientemente del helper que llamaran. El guard nuevo vive en
- * `requireUser`: si una ruta que muta no pasa por ahí, se queda sin control
- * de origen. Las exentas se nombran UNA POR UNA: los webhooks de Twilio (los
- * protege la firma) y las rutas de identidad (tienen su propio guard).
+ * `requireUser`: si un handler que muta no pasa por ahí, se queda sin
+ * control de origen.
+ *
+ * El control es POR HANDLER: un `GET` guardado no convierte en guardar al
+ * `POST` de al lado, y un handler declarado como `export const POST = ...`
+ * cuenta igual que uno `export async function POST`.
  */
 describe('deploy shape — toda mutación pasa por el guard de origen', () => {
-  const EXENTAS = [
-    'app/api/webhooks/twilio/route.ts',
-    'app/api/webhooks/twilio/status/route.ts',
-    'app/api/identity/[action]/route.ts',
-  ]
+  /**
+   * Las exentas y el control que las respalda. Quitar ese control es quitar
+   * la protección: por eso la puerta lo comprueba, y no solo la lista.
+   *
+   * `member: true` exige la llamada a un miembro (`twilio.validateRequest`);
+   * `member: false` exige la llamada a una función (`trustedOrigin`).
+   */
+  const EXENTAS: Record<string, { call: string; member: boolean }> = {
+    // Los webhooks los protege la FIRMA de Twilio (y nunca se omite).
+    'app/api/webhooks/twilio/route.ts': { call: 'validateRequest', member: true },
+    'app/api/webhooks/twilio/status/route.ts': { call: 'validateRequest', member: true },
+    // Las rutas de identidad tienen su propio guard de origen.
+    'app/api/identity/[action]/route.ts': { call: 'trustedOrigin', member: false },
+  }
 
-  it('ninguna ruta que muta se queda fuera del guard sin estar exenta', () => {
+  it('ningún handler que muta se queda fuera del guard sin estar exento', () => {
     const offenders: string[] = []
     const routes = sourceFiles(path.join(srcRoot, 'app')).filter((f) => f.endsWith('route.ts'))
 
     for (const file of routes) {
       const rel = path.relative(srcRoot, file).split(path.sep).join('/')
-      if (EXENTAS.includes(rel)) continue
+      if (rel in EXENTAS) continue
 
-      const text = readFileSync(file, 'utf8')
-      const muta = /export async function (POST|PATCH|PUT|DELETE)\b/.test(text)
-      if (!muta) continue
-
-      if (!/require(?:User|Permission|Role|AllPermissions)\(/.test(text)) offenders.push(rel)
+      for (const handler of exportedHandlers(file)) {
+        if (!MUTATING.has(handler.method)) continue
+        if (!passesRequest(handler.node, handler.request)) {
+          offenders.push(`${rel} → ${handler.method}`)
+        }
+      }
     }
 
     expect(offenders).toEqual([])
   })
 
-  it('las exentas siguen siendo las de siempre (una exenta nueva se nombra aquí)', () => {
-    expect(EXENTAS).toHaveLength(3)
+  it('cada exenta conserva el control que la respalda', () => {
+    const offenders: string[] = []
+    for (const [rel, control] of Object.entries(EXENTAS)) {
+      const file = path.join(srcRoot, rel)
+      expect(existsSync(file)).toBe(true)
+      if (!hasCall(parse(file), control.call, control.member)) offenders.push(rel)
+    }
+    expect(offenders).toEqual([])
   })
 })

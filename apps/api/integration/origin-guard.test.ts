@@ -108,23 +108,29 @@ describe.skipIf(!enabled)('el guard de origen — la puerta de las mutaciones', 
 
   it('una mutación con el origen de la SPA sí se acepta', async () => {
     const nombre = 'Nombre Sintético Origen'
-    const res = await api(agentToken, '/api/me', {
-      method: 'PATCH',
-      body: { display_name: nombre },
-    })
+    try {
+      const res = await api(agentToken, '/api/me', {
+        method: 'PATCH',
+        body: { display_name: nombre },
+      })
 
-    expect(res.status).toBe(200)
+      expect(res.status).toBe(200)
 
-    const me = await api(agentToken, '/api/me')
-    expect(me.body?.data?.display_name).toBe(nombre)
+      const me = await api(agentToken, '/api/me')
+      expect(me.body?.data?.display_name).toBe(nombre)
+    } finally {
+      // El nombre vuelve SIEMPRE: un fallo a mitad no deja el perfil sucio
+      // (el stack local es persistente y el caso se repite).
+      const restore = await api(agentToken, '/api/me', {
+        method: 'PATCH',
+        body: { display_name: originalName },
+      })
+      expect(restore.status).toBe(200)
+    }
   })
 
   it('el nombre vuelve al que tenía (limpieza del caso)', async () => {
-    const res = await api(agentToken, '/api/me', {
-      method: 'PATCH',
-      body: { display_name: originalName },
-    })
-
-    expect(res.status).toBe(200)
+    const me = await api(agentToken, '/api/me')
+    expect(me.body?.data?.display_name).toBe(originalName)
   })
 })
