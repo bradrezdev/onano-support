@@ -14,7 +14,8 @@
     "db:migrate": "tsx scripts/db.ts migrate",
     "db:exec": "tsx scripts/db.ts exec",
     "db:query": "tsx scripts/db.ts query",
-    "db:tables": "tsx scripts/db.ts tables"
+    "db:tables": "tsx scripts/db.ts tables",
+    "assert:deploy-shape": "tsx scripts/assert-no-edge-output.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",

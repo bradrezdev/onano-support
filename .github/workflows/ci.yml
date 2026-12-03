@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       controlled_failure:
-        description: 'Inyecta un fallo controlado (unit|lint|build|e2e|private-identity|none)'
+        description: 'Inyecta un fallo controlado (unit|lint|build|deploy-shape|e2e|private-identity|none)'
         type: choice
         default: 'none'
         options:
@@ -20,6 +20,7 @@ on:
           - unit
           - lint
           - build
+          - deploy-shape
           - e2e
           - private-identity
 
@@ -117,6 +118,24 @@ jobs:
           fi
           exit "${code}"
 
+      # The shape of the deploy, checked against the REAL build: a service of
+      # Vercel cannot emit middleware (the Edge Function is rejected at
+      # deploy) and a prerender inside a service answers with the platform's
+      # NOT_FOUND. This gate is what would have turned the deploy RED before
+      # the push.
+      - name: Deploy shape (sin Edge, sin /api prerenderizado)
+        run: |
+          set +e
+          pnpm --filter @crm/api assert:deploy-shape 2>&1 | tee /tmp/deploy-shape.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exit_deploy_shape=${code}" >> "$GITHUB_ENV"
+          if [ "${{ inputs.controlled_failure }}" = "deploy-shape" ]; then
+            echo "::error::FALLO CONTROLADO INYECTADO (paso: forma del deploy)"
+            exit 1
+          fi
+          exit "${code}"
+
       - name: Verification summary
         if: always()
         run: |
@@ -133,6 +152,10 @@ jobs:
             echo ""
             echo "**Build** — see the Build step log"
             echo "exit code: \`${exit_build:-n/d}\`"
+            echo ""
+            echo "**Forma del deploy** (sin Edge, sin /api prerenderizado)"
+            cat /tmp/deploy-shape.log 2>/dev/null || echo "no summary captured"
+            echo "exit code: \`${exit_deploy_shape:-n/d}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
