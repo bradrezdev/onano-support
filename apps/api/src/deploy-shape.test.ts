@@ -41,20 +41,41 @@ function parse(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
 }
 
-/** ¿La llamada es a `name` (o a `algo.name`)? */
-function isCallTo(node: ts.Node, name: string): boolean {
+/**
+ * ¿La llamada es a `name` con la FORMA exigida?
+ *
+ * `member: true` exige una llamada a un miembro (`twilio.validateRequest`),
+ * que es como se llama a la validación de la firma; `member: false` exige
+ * una llamada a una función suelta (`trustedOrigin`). Aceptar cualquier
+ * receptor dejaría pasar una función local que se llamara igual.
+ */
+function hasCall(node: ts.Node, name: string, member: boolean): boolean {
   let found = false
   const visit = (child: ts.Node) => {
     if (found) return
     if (ts.isCallExpression(child)) {
       const callee = child.expression
-      if (ts.isIdentifier(callee) && callee.text === name) found = true
-      else if (ts.isPropertyAccessExpression(callee) && callee.name.text === name) found = true
+      if (member) {
+        if (ts.isPropertyAccessExpression(callee) && callee.name.text === name) found = true
+      } else if (ts.isIdentifier(callee) && callee.text === name) {
+        found = true
+      }
     }
     ts.forEachChild(child, visit)
   }
   ts.forEachChild(node, visit)
   return found
+}
+
+/** Las llamadas a un guard dentro de un handler. */
+function guardCalls(node: ts.Node): ts.CallExpression[] {
+  const calls: ts.CallExpression[] = []
+  const visit = (child: ts.Node) => {
+    if (ts.isCallExpression(child) && isGuardCall(child)) calls.push(child)
+    ts.forEachChild(child, visit)
+  }
+  ts.forEachChild(node, visit)
+  return calls
 }
 
 /** ¿La llamada le pasa la `request` como último argumento? */
@@ -151,15 +172,29 @@ describe('deploy shape — el servicio api no emite middleware', () => {
 
   it('ningún archivo de src declara el runtime edge', () => {
     const offenders: string[] = []
+    const isEdge = (initializer: ts.Expression | undefined) =>
+      initializer !== undefined && ts.isStringLiteral(initializer) && initializer.text === 'edge'
+
     for (const file of sourceFiles(srcRoot)) {
       const source = parse(file)
       const visit = (node: ts.Node) => {
+        // Las DOS formas de declarar el runtime Edge:
+        //   · `export const runtime = 'edge'` (declaración por ruta), y
+        //   · `{ runtime: 'edge' }` (propiedad de objeto).
+        // Con la segunda forma sola, la declaración por ruta se escapaba.
         if (
           ts.isPropertyAssignment(node) &&
           ts.isIdentifier(node.name) &&
           node.name.text === 'runtime' &&
-          ts.isStringLiteral(node.initializer) &&
-          node.initializer.text === 'edge'
+          isEdge(node.initializer)
+        ) {
+          offenders.push(path.relative(apiRoot, file))
+        }
+        if (
+          ts.isVariableDeclaration(node) &&
+          ts.isIdentifier(node.name) &&
+          node.name.text === 'runtime' &&
+          isEdge(node.initializer)
         ) {
           offenders.push(path.relative(apiRoot, file))
         }
@@ -192,17 +227,23 @@ describe('deploy shape — toda ruta que pide permiso pasa la petición', () => 
     for (const file of routes) {
       const rel = path.relative(apiRoot, file)
       for (const handler of exportedHandlers(file)) {
-        if (!handler.request) continue
-        const visit = (node: ts.Node) => {
-          if (ts.isCallExpression(node) && isGuardCall(node)) {
-            const last = node.arguments[node.arguments.length - 1]
-            if (!last || !ts.isIdentifier(last) || last.text !== handler.request) {
-              offenders.push(`${rel} → ${handler.method}`)
-            }
-          }
-          ts.forEachChild(node, visit)
+        const calls = guardCalls(handler.node)
+        if (calls.length === 0) continue
+
+        // Un handler cuyo primer parámetro no se puede identificar (o que no
+        // lo tiene) no se salta: se marca. Un control que se salta lo que no
+        // entiende es un control que no controla.
+        if (!handler.request) {
+          offenders.push(`${rel} → ${handler.method} (petición no identificable)`)
+          continue
         }
-        ts.forEachChild(handler.node, visit)
+
+        for (const call of calls) {
+          const last = call.arguments[call.arguments.length - 1]
+          if (!last || !ts.isIdentifier(last) || last.text !== handler.request) {
+            offenders.push(`${rel} → ${handler.method}`)
+          }
+        }
       }
     }
 
@@ -224,13 +265,16 @@ describe('deploy shape — toda mutación pasa por el guard de origen', () => {
   /**
    * Las exentas y el control que las respalda. Quitar ese control es quitar
    * la protección: por eso la puerta lo comprueba, y no solo la lista.
+   *
+   * `member: true` exige la llamada a un miembro (`twilio.validateRequest`);
+   * `member: false` exige la llamada a una función (`trustedOrigin`).
    */
-  const EXENTAS: Record<string, string> = {
+  const EXENTAS: Record<string, { call: string; member: boolean }> = {
     // Los webhooks los protege la FIRMA de Twilio (y nunca se omite).
-    'app/api/webhooks/twilio/route.ts': 'validateRequest',
-    'app/api/webhooks/twilio/status/route.ts': 'validateRequest',
+    'app/api/webhooks/twilio/route.ts': { call: 'validateRequest', member: true },
+    'app/api/webhooks/twilio/status/route.ts': { call: 'validateRequest', member: true },
     // Las rutas de identidad tienen su propio guard de origen.
-    'app/api/identity/[action]/route.ts': 'trustedOrigin',
+    'app/api/identity/[action]/route.ts': { call: 'trustedOrigin', member: false },
   }
 
   it('ningún handler que muta se queda fuera del guard sin estar exento', () => {
@@ -257,7 +301,7 @@ describe('deploy shape — toda mutación pasa por el guard de origen', () => {
     for (const [rel, control] of Object.entries(EXENTAS)) {
       const file = path.join(srcRoot, rel)
       expect(existsSync(file)).toBe(true)
-      if (!isCallTo(parse(file), control)) offenders.push(rel)
+      if (!hasCall(parse(file), control.call, control.member)) offenders.push(rel)
     }
     expect(offenders).toEqual([])
   })

@@ -72,16 +72,19 @@ if (middlewareManifest) {
     )
   }
   // La sección `functions` registra las funciones de route que se despliegan
-  // por su cuenta: aquí el discriminador es el RUNTIME que declara la
-  // entrada (las de Edge se rechazan dentro de un servicio).
+  // por su cuenta. El discriminador es el RUNTIME declarado, y también los
+  // archivos emitidos: en los builds de este repo la sección viene vacía
+  // (`{}`), así que el control que de veras se ha probado es el del
+  // manifiesto de middleware y el del directorio `server/edge`.
   for (const [key, entry] of Object.entries(manifest.functions ?? {})) {
-    const runtime = entry.runtime ?? ''
     const files = [entry.entrypoint, ...(entry.files ?? [])].filter(Boolean) as string[]
-    const edge = runtime === 'edge' || files.some((f) => f.includes('server/edge/'))
-    if (edge) {
+    const edgeFiles = files.filter((f) => f.includes('server/edge/'))
+    if (entry.runtime === 'edge' || edgeFiles.length > 0) {
       problems.push(
-        `El build declaró la función "${key}" en el runtime "${runtime || 'edge'}": ` +
-          `una Edge function dentro de un servicio se rechaza al desplegar.`,
+        `El build declaró la función "${key}"` +
+          (entry.runtime ? ` con runtime "${entry.runtime}"` : '') +
+          (edgeFiles.length > 0 ? ` y emitió ${edgeFiles.join(', ')}` : '') +
+          `: una Edge function dentro de un servicio se rechaza al desplegar.`,
       )
     }
   }
