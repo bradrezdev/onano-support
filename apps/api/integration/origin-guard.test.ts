@@ -121,10 +121,11 @@ describe.skipIf(!enabled)('el guard de origen — la puerta de las mutaciones', 
     } finally {
       // El nombre vuelve SIEMPRE: un fallo a mitad no deja el perfil sucio
       // (el stack local es persistente y el caso se repite).
-      await api(agentToken, '/api/me', {
+      const restore = await api(agentToken, '/api/me', {
         method: 'PATCH',
         body: { display_name: originalName },
       })
+      expect(restore.status).toBe(200)
     }
   })
 

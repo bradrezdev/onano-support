@@ -36,24 +36,68 @@ function sourceFiles(dir: string): string[] {
  * Los comentarios se quitan antes de buscar: una mención a `requireUser(`
  * dentro de un comentario no es una llamada, y contarla como tal dejaría
  * pasar una ruta sin control de origen.
+ *
+ * El lector respeta strings y plantillas: un `/*` dentro de un literal abre
+ * un comentario fantasma que podría BORRAR código (y con él, un handler).
  */
 function stripComments(text: string): string {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .split('\n')
-    .filter((line) => !line.trim().startsWith('//'))
-    .join('\n')
+  let out = ''
+  let mode: 'code' | 'line' | 'block' | 'sq' | 'dq' | 'tpl' = 'code'
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]!
+    const next = text[i + 1]
+    if (mode === 'code') {
+      if (ch === '/' && next === '/') { mode = 'line'; i += 2; continue }
+      if (ch === '/' && next === '*') { mode = 'block'; i += 2; continue }
+      if (ch === "'") { mode = 'sq'; out += ch; i++; continue }
+      if (ch === '"') { mode = 'dq'; out += ch; i++; continue }
+      if (ch === '`') { mode = 'tpl'; out += ch; i++; continue }
+      out += ch
+      i++
+      continue
+    }
+    if (mode === 'line') {
+      if (ch === '\n') { mode = 'code'; out += ch }
+      i++
+      continue
+    }
+    if (mode === 'block') {
+      if (ch === '*' && next === '/') { mode = 'code'; i += 2; continue }
+      i++
+      continue
+    }
+    // Un literal: se copia tal cual, con sus escapes.
+    out += ch
+    if (ch === '\\') { out += next ?? ''; i += 2; continue }
+    if ((mode === 'sq' && ch === "'") || (mode === 'dq' && ch === '"') || (mode === 'tpl' && ch === '`')) {
+      mode = 'code'
+    }
+    i++
+  }
+  return out
 }
 
-/** Las declaraciones de handler de un route handler, con su cuerpo. */
-const HANDLER = /(?:export\s+(?:async\s+)?function\s+|export\s+const\s+)(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\b/g
+/**
+ * Las declaraciones de handler de un route handler, con su cuerpo.
+ *
+ * El cuerpo de un handler termina en el handler siguiente o en la siguiente
+ * declaración `export` del archivo: un helper exportado más abajo NO es
+ * parte del handler (si lo fuera, una llamada al guard dentro de ese helper
+ * daría por guardado un handler que no lo llama).
+ */
+const HANDLER =
+  /(?:export\s+(?:async\s+)?function\s+|export\s+const\s+|const\s+)(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\s*(?==|\()/g
 
 function handlers(text: string): { method: string; body: string }[] {
   const matches = [...text.matchAll(HANDLER)]
-  return matches.map((match, index) => ({
-    method: match[1]!,
-    body: text.slice(match.index, matches[index + 1]?.index ?? text.length),
-  }))
+  const exports = [...text.matchAll(/^export\s/gm)].map((m) => m.index!)
+  return matches.map((match, index) => {
+    const start = match.index!
+    const nextHandler = matches[index + 1]?.index ?? text.length
+    const nextExport = exports.find((at) => at > start) ?? text.length
+    return { method: match[1]!, body: text.slice(start, Math.min(nextHandler, nextExport)) }
+  })
 }
 
 describe('deploy shape — el servicio api no emite middleware', () => {

@@ -58,6 +58,7 @@ const middlewareManifest = readJson(path.join(nextDir, 'server', 'middleware-man
 if (middlewareManifest) {
   const manifest = middlewareManifest as {
     middleware?: Record<string, { entrypoint?: string; files?: string[] }>
+    functions?: Record<string, { entrypoint?: string; files?: string[] }>
   }
   for (const [key, entry] of Object.entries(manifest.middleware ?? {})) {
     const files = [entry.entrypoint, ...(entry.files ?? [])].filter(Boolean) as string[]
@@ -70,9 +71,22 @@ if (middlewareManifest) {
         : `El build emitió middleware/proxy para "${key}": ${files.join(', ')}.`,
     )
   }
+  // La sección `functions` es donde Next registra las funciones de route que
+  // se despliegan por su cuenta: una de ellas en Edge también se rechaza.
+  for (const [key, entry] of Object.entries(manifest.functions ?? {})) {
+    const files = [entry.entrypoint, ...(entry.files ?? [])].filter(Boolean) as string[]
+    const edge = files.filter((f) => f.includes('server/edge/'))
+    if (edge.length > 0) {
+      problems.push(
+        `El build emitió una función Edge para "${key}": ${edge.join(', ')}. ` +
+          `Una Edge function dentro de un servicio se rechaza al desplegar.`,
+      )
+    }
+  }
 }
 
-// Una Edge function puede existir aunque el manifiesto no la mencione.
+// Una Edge function puede existir aunque el manifiesto no la mencione: con el
+// middleware viejo, el build deja `server/edge/chunks` (comprobado).
 if (existsSync(path.join(nextDir, 'server', 'edge'))) {
   problems.push(
     `El build tiene ${path.relative(apiRoot, path.join(nextDir, 'server', 'edge'))}: ` +
