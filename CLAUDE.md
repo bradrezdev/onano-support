@@ -18,10 +18,10 @@ CRM interno de ONANO Global para gestionar incidencias (pagos, registros, red, e
 
 El `README.md` raíz refleja el estado real del proyecto. Lo que hay en el árbol:
 
-- **`apps/api/`** — Next.js 16.4.6 (App Router, `:3000`), TS strict, Zod 4, clientes Supabase server + admin. 42 route handlers bajo `src/app/api/`.
+- **`apps/api/`** — Next.js 16.4.6 (App Router, `:3000`), TS strict, Zod 4, clientes Supabase server + admin. 46 route handlers bajo `src/app/api/`.
 - **`apps/web/`** — React 19 + Vite (`:5173`), Tailwind v3, Zustand, React Router v6. Cero acceso a Postgres: todo pasa por la API.
-- **`supabase/migrations/`** — 20 migraciones SQL. **El esquema vive aquí, no en Prisma/Drizzle.**
-- **`apps/api/src/middleware.ts`** — CORS. Sin él el SPA ve "Load failed" en cada `fetch` cross-origin.
+- **`supabase/migrations/`** — 32 migraciones SQL. **El esquema vive aquí, no en Prisma/Drizzle.**
+- **`apps/api/src/lib/origin-guard.ts`** — guard de origen (puro). Lo aplica `requireUser` en `src/lib/auth.ts`: toda mutación exige el `Origin` exacto de la SPA y responde 403 `origin_rejected`. No hay middleware ni CORS: el servicio de Vercel no puede emitir middleware, y en servicios la SPA y la API comparten origen.
 - **`apps/api/scripts/db.ts`** — herramienta admin contra Postgres directo (supera RLS).
 
 ## Commands
@@ -92,7 +92,7 @@ Esto significa tres cosas que no son obvias:
 
 - **Los route handlers llaman a `services/`, nunca a Supabase directo.** La lógica de negocio y sus errores tipados (`ThemeError`, `TicketValidationError`, `UserValidationError`) viven en `src/services/`; las rutas solo traducen a status codes.
 - **La API usa el cliente `service_role`, que BYPASSES RLS.** Las políticas RLS no protegen nada contra el único cliente que la app usa. Para lo que habla con `service_role`, la defensa real es a nivel de GRANT: `ticket_history` es append-only porque tiene `REVOKE UPDATE, DELETE, TRUNCATE ... FROM service_role`, no por una política. Si añades una restricción de escritura, revoca el privilegio; una política sola es decorativa.
-- **No hay trigger de signup.** `handle_new_user` (AFTER INSERT sobre `auth.users`) se retiró en `20251130000000_private_identity_cutover_hardening.sql`: con `profiles.id` referenciando `crm_identity.users(id)`, ese camino es inválido. La cuenta y su perfil los escribe `crm_identity.create_account` en UNA transaccion, asi que una cuenta a medias es imposible.
+- **No hay trigger de signup.** `handle_new_user` (AFTER INSERT sobre `auth.users`) se retiró en `20261130000000_private_identity_cutover_hardening.sql`: con `profiles.id` referenciando `crm_identity.users(id)`, ese camino es inválido. La cuenta y su perfil los escribe `crm_identity.create_account` en UNA transaccion, asi que una cuenta a medias es imposible.
 - **Soft delete:** `deleted_at` + índices parciales. Las listas de trabajo filtran `.is('deleted_at', null)` y la papelera usa `.not(...)`. Es un eje aparte de `status`.
 - **Cerrar acopla la fase:** `POST /api/tickets/:id/close` salta a la fase terminal de mayor posición del proyecto; reabrir baja a la primera no terminal.
 
@@ -127,5 +127,5 @@ Un ticket sin `theme_id` **no aparece en el tablero** — `PipelinePage` filtra 
 - **Los E2E protegidos hacen `skip` si faltan `E2E_EMAIL`/`E2E_PASSWORD`.** Un "todo verde" puede ser 0 tests ejecutados. Un E2E que toque datos reales debe crear su propia fila y borrarla en `finally` — renombrar una fila de producción "funciona" y aun así destruye información.
 - **`next dev` reinyecta `apps/api/AGENTS.md`** en cada arranque; no lo borres a mano. Next.js 16 tiene breaking changes: lee `node_modules/next/dist/docs/` antes de escribir código de API.
 - **Stale dev servers.** `pnpm -r --parallel` no mata una instancia anterior. Antes de arrancar: `lsof -nP -iTCP:3000 -sTCP:LISTEN`. Matar solo la API no basta: la mitad web morirá igual con EADDRINUSE.
-- **Twilio: los webhooks son reales, el envío saliente no.** `POST /api/webhooks/twilio` valida firma HMAC-SHA1 y registra mensajes entrantes; `/status` actualiza estados por SID. **No hay llamada al SDK de Twilio** — nada envía realmente por WhatsApp todavía.
+- **Twilio: los webhooks y el envío saliente son reales.** `POST /api/webhooks/twilio` valida la firma y registra mensajes entrantes; `/status` actualiza estados por SID. El envío saliente va por `sendOutboundReply`: primero comprueba la ASIGNACIÓN del chat, luego la ventana de 24 h, y solo entonces registra el mensaje y llama a la API de Twilio (`TWILIO_API_KEY` + `TWILIO_API_SECRET`). Un envío que sí salió nunca se marca como fallido.
 - **`pnpm` v11 con workspaces.** No introduzcas `package-lock.json` ni `yarn.lock`.

@@ -43,7 +43,7 @@ Los **clientes** no inician sesión: son registros de control interno. Los **usu
 ┌─────────────────┐        cookie de sesión (HttpOnly)       ┌──────────────────┐
 │  apps/web       │ ────────────────────────────────────────▶ │  apps/api        │
 │  React 19 SPA   │ ◀──────────────────────────────────────── │  Next.js 16      │
-│                 │         JSON + ApiError(status, code)      │  42 route        │
+│                 │         JSON + ApiError(status, code)      │  46 route        │
 │  Zustand store  │                                           │  handlers        │
 │  apiFetch()     │                                           │        │         │
 └─────────────────┘                                           │        ▼         │
@@ -370,7 +370,7 @@ WEBHOOK_BASE_URL=https://<tu-dominio>
 `apps/web/.env`:
 
 ```bash
-VITE_API_BASE_URL=http://localhost:3000
+VITE_API_BASE_URL=                     # vacío: la SPA y la API comparten origen
 VITE_SUPABASE_URL=https://<proyecto>.supabase.co
 VITE_SUPABASE_ANON_KEY=<publishable key>
 ```
@@ -384,7 +384,7 @@ El prefijo es `VITE_` porque la web es una SPA de Vite: solo se expone al navega
 El [`vercel.json`](./vercel.json) despliega `apps/api` como el servicio Next.js `api` y `apps/web` como el servicio Vite `web`, bajo un mismo dominio. Mantén el directorio raíz del proyecto Vercel en la raíz del repositorio para que se aplique esta configuración.
 
 - `/api/*` se enruta al API; el resto del tráfico llega a la SPA. El fallback de `web` mantiene operativas las rutas directas de React Router.
-- La SPA llama a `/api` en el mismo origen. No configures `VITE_API_BASE_URL` en Vercel; se usa `http://localhost:3000` solo en desarrollo local.
+- La SPA llama a `/api` en el mismo origen, **también en desarrollo local**: `VITE_API_BASE_URL` va **vacío** y el proxy de Vite (`apps/web/vite.config.ts`) reenvía `/api` a `localhost:3000`. No hay CORS en ninguna parte: la API no emite middleware (un servicio de Vercel no puede) y el guard de origen vive en la capa de auth de la API.
 - Configura en Vercel las variables de runtime que requiere la API. `CRM_WEB_ORIGIN` debe ser el origen HTTPS exacto del dominio publicado, sin ruta ni barra final. Configura `WEBHOOK_BASE_URL` con ese mismo origen para validar las firmas de Twilio. No pongas secretos en variables `VITE_*`.
 - Las vistas previas usan un origen distinto; como la API valida `CRM_WEB_ORIGIN` de forma exacta, también hay que configurarlo para el origen de preview antes de probar login o escrituras allí.
 - No hacen falta bindings entre servicios: la llamada web→API ocurre desde el navegador por la ruta pública `/api`, y el API no llama a la web.
@@ -546,11 +546,11 @@ pnpm tsx scripts/smoke-http.ts     # route handlers sobre una sesión real
 pnpm tsx scripts/make-e2e-admin.ts # admin temporal para E2E (bórralo después)
 ```
 
-**Por qué los smoke tests existen:** los unit tests mockean Supabase, y un mock no tiene triggers, ni columnas, ni constraints. En este proyecto eso ya encontró tres bugs que 355 tests unitarios dejaron pasar — entre ellos un `INSERT` duplicado contra `profiles` que **fallaría el 100% de las veces en producción** y que ningún mock podía detectar.
+**Por qué los smoke tests existen:** los unit tests mockean Supabase, y un mock no tiene triggers, ni columnas, ni constraints. En este proyecto eso ya encontró tres bugs que las pruebas unitarias dejaron pasar — entre ellos un `INSERT` duplicado contra `profiles` que **fallaría el 100% de las veces en producción** y que ningún mock podía detectar.
 
 `smoke-batch.ts` restaura lo que modifica. Los dos crean datos reales: nunca los corras contra una base compartida.
 
-**Estado actual:** 344 API + 34 web + 18 Playwright = **396 verde**. Build limpio.
+**Estado actual:** **541 API + 111 web** unitarias en verde, más **59 controles de aceptación** contra la base real (los cuenta `scripts/ci/count-access-controls.mjs`) y los Playwright del job E2E. Build limpio.
 
 > `pnpm lint` hoy sale con **código 0**: oxlint falla por errores, no por warnings. Quedan **24 warnings y 0 errores** — casi todos preexistentes (`set-state-in-effect` y `exhaustive-deps` en el mismo patrón de carga de datos de casi todas las páginas). El error que sí había (`react-hooks/rules-of-hooks` sobre el fixture de Playwright) se corrigió; el conteo se publica en el resumen del job de CI.
 
@@ -563,9 +563,8 @@ apps/
   api/                      # Next.js 16 — App Router bajo src/app
     src/app/api/            # 46 route handlers (tickets, conversations, users,
                             #   roles, themes, categories, webhooks, me, dashboard…)
-    src/middleware.ts        # CORS — sin él el SPA ve "Load failed"
-    src/lib/                # auth.ts, permissions.ts, phone.ts, sanitize.ts,
-                            #   validate.ts, supabase/{server,admin}
+    src/lib/                # auth.ts, origin-guard.ts, permissions.ts, phone.ts,
+                            #   sanitize.ts, validate.ts, supabase/{server,admin}
     src/services/           # lógica de negocio y queries (tickets, conversations,
                             #   users, roles, themes, categories, audit, inbox,
                             #   whatsapp-inbound, conversation-notes,
