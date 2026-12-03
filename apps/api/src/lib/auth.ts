@@ -4,6 +4,7 @@ import { currentIdentity } from '@/services/private-auth/repository'
 import { tokenDigest } from '@/services/private-auth/crypto'
 import { NextResponse } from 'next/server'
 import { createSupabaseAdminClient } from './supabase/admin'
+import { isOriginExempt, isSafeMethod, originRejected, probeOrigin } from './origin-guard'
 import type { Permission } from './permissions'
 
 export interface AuthedUser {
@@ -95,12 +96,63 @@ export async function getCurrentUser(request?: Request): Promise<AuthedUser | nu
 }
 
 /**
+ * La puerta del origen.
+ *
+ * El middleware que hacía esto ya no existe: un servicio de Vercel no puede
+ * emitir middleware (la Edge Function se rechaza en el deploy) y renombrarlo
+ * a `proxy.ts` tampoco sirve, porque dentro de un service el proxy nunca se
+ * ejecuta. El control vive aquí, en la capa de auth, que es la puerta que ya
+ * cruzan todas las rutas.
+ *
+ * Se responde 403 `origin_rejected` — y no 401 — porque la sesión puede
+ * estar perfectamente: lo que falla es el ORIGEN de la escritura. Un 401
+ * diría "no hay sesión" y mandaría al cliente a iniciar sesión otra vez.
+ *
+ * Sin `CRM_WEB_ORIGIN` no hay origen de confianza contra el cual validar:
+ * la puerta se cierra con 503 y se dice por qué. Un entorno incompleto
+ * falla ruidoso, nunca en silencio.
+ */
+async function originRejection(request?: Request): Promise<NextResponse | null> {
+  // Todas las rutas pasan la petición (lo fija `src/deploy-shape.test.ts`):
+  // sin ella no hay método que mirar y no hay nada que decidir.
+  if (!request) return null
+
+  const probe = probeOrigin(request)
+  if (isSafeMethod(probe.method)) return null
+  if (isOriginExempt(probe.pathname)) return null
+
+  let expected: string
+  try {
+    expected = webOrigin()
+  } catch (error) {
+    console.warn('[auth] CRM_WEB_ORIGIN no está configurado o no es un origen exacto', error)
+    return NextResponse.json(
+      {
+        code: 'origin_unavailable',
+        error: 'origin_unavailable',
+        message: 'Origin guard is not configured',
+      },
+      { status: 503 },
+    )
+  }
+
+  if (!originRejected(probe, expected)) return null
+  return NextResponse.json(
+    { code: 'origin_rejected', error: 'origin_rejected', message: 'Origin not allowed' },
+    { status: 403 },
+  )
+}
+
+/**
  * Returns 401 response when no user, 403 when role doesn't match.
  * Returns the user on success so callers can use it directly.
  */
 export async function requireUser(request?: Request): Promise<
   { user: AuthedUser } | { error: NextResponse }
 > {
+  const rejection = await originRejection(request)
+  if (rejection) return { error: rejection }
+
   const user = await getCurrentUser(request)
   if (!user) {
     return {
