@@ -126,7 +126,8 @@ async function api(
       // La API exige el origen de la SPA en toda mutacion: la sesion es una
       // cookie propia y un comodin filtraria la sesion a cualquier sitio. El
       // navegador lo manda solo; esta prueba habla por HTTP y debe hacerlo
-      // igual, o el middleware responde 403 `origin_rejected`.
+      // igual, o el guard de origen (capa de auth) responde 403
+      // `origin_rejected`.
       Origin: process.env.CRM_WEB_ORIGIN ?? 'http://localhost:5173',
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
