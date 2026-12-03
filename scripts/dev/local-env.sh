@@ -4,7 +4,8 @@
 # El destino de desarrollo es el stack local (Supabase CLI + Docker), que es
 # persistente (volumen Docker) y está aislado tanto del CI como del proyecto
 # alojado anterior. Este script lee las claves del stack vivo —no las lleva
-# escritas— y deja las variables en `apps/api/.env` y `apps/web/.env`.
+# escritas— y deja las variables en `apps/api/.env.stack` y
+# `apps/web/.env.stack` (el entorno REAL, `apps/*/.env`, no se toca).
 #
 # La identidad del CRM es propia (`crm_identity.users`): este script deja el
 # stack listo para ese camino.
@@ -158,7 +159,12 @@ EOF
 
 cat > "${REPO_ROOT}/apps/web/.env.stack" <<EOF
 # Stack LOCAL de Supabase CLI + Docker. Generado por scripts/dev/local-env.sh.
-VITE_API_BASE_URL=http://localhost:3000
+# El SPA y la API COMPARTEN ORIGEN: el proxy de Vite (/api → localhost:3000)
+# hace de puente. Con la variable vacía el fetch es a /api/* sobre el mismo
+# origen, así que NO hace falta CORS — y no debe haberlo: el servicio de
+# Vercel no puede emitir middleware y el guard de origen vive en la capa de
+# auth de la API.
+VITE_API_BASE_URL=
 VITE_SUPABASE_URL=${API_URL}
 VITE_SUPABASE_ANON_KEY=${PUBLISHABLE_KEY}
 EOF
