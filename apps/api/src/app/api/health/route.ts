@@ -25,7 +25,9 @@ export async function GET() {
       {
         ok: false,
         error: 'missing_env',
-        detail: 'NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SECRET_KEY not set',
+        // QUÉ variable falta, no "una de estas dos": un mensaje ambiguo manda
+        // a quien está de guardia a comparar nombres en el panel.
+        detail: !url ? 'NEXT_PUBLIC_SUPABASE_URL not set' : 'SUPABASE_SECRET_KEY not set',
       },
       { status: 500 },
     )
