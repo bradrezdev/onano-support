@@ -1,21 +1,18 @@
 import { describe, it, expect } from 'vitest'
-import { isOriginExempt, isSafeMethod, originRejected, probeOrigin } from './origin-guard'
+import {
+  isOriginExempt,
+  isSafeMethod,
+  needsOrigin,
+  originRejected,
+  probeOrigin,
+} from './origin-guard'
 
 /**
- * El guard de origen.
+ * El guard de origen (puro).
  *
- * La sesión del CRM es una cookie propia: si una mutación llegara desde otro
- * sitio, el navegador mandaría la cookie y la escritura ocurriría con la
- * sesión de quien la pidió. Por eso toda mutación exige el origen EXACTO de
- * la SPA.
- *
- * Este módulo vive en la capa de autenticación (no en un middleware) porque
- * un servicio de Vercel no puede emitir middleware: la Edge Function se
- * rechaza al desplegar. Y no basta con moverlo: un guard que no se ejecuta
- * es peor que no tener guard.
- *
- * El módulo es PURO: decide, no lee el entorno. El origen esperado lo
- * inyecta quien lo llama.
+ * El porqué de que viva en la capa de autenticación y no en un middleware
+ * está en el módulo (`origin-guard.ts`). Aquí se fija la DECISIÓN: qué es
+ * una mutación, qué rutas están exentas y qué se rechaza.
  */
 
 const ORIGIN = 'https://crm.example.test'
@@ -92,6 +89,27 @@ describe('origin-guard — los webhooks de Twilio', () => {
     expect(isOriginExempt('/api/webhooks/twilio-otro')).toBe(false)
     expect(isOriginExempt('/api/webhooks')).toBe(false)
     expect(isOriginExempt('/api/me')).toBe(false)
+  })
+})
+
+describe('origin-guard — qué necesita un origen de confianza', () => {
+  it('una mutación necesita origen', () => {
+    expect(needsOrigin({ method: 'PATCH', pathname: '/api/me', origin: null })).toBe(true)
+    expect(needsOrigin({ method: 'POST', pathname: '/api/tickets', origin: null })).toBe(true)
+    expect(needsOrigin({ method: 'DELETE', pathname: '/api/contacts/1', origin: null })).toBe(true)
+  })
+
+  it('una lectura NO necesita origen (un entorno incompleto no puede romperla)', () => {
+    expect(needsOrigin({ method: 'GET', pathname: '/api/me', origin: null })).toBe(false)
+    expect(needsOrigin({ method: 'HEAD', pathname: '/api/me', origin: null })).toBe(false)
+    expect(needsOrigin({ method: 'OPTIONS', pathname: '/api/me', origin: null })).toBe(false)
+  })
+
+  it('un webhook de Twilio NO necesita origen (lo protege la firma)', () => {
+    expect(needsOrigin({ method: 'POST', pathname: '/api/webhooks/twilio', origin: null })).toBe(false)
+    expect(
+      needsOrigin({ method: 'POST', pathname: '/api/webhooks/twilio/status', origin: null }),
+    ).toBe(false)
   })
 })
 

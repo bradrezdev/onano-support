@@ -54,6 +54,16 @@ export function probeOrigin(request: Request): OriginProbe {
 }
 
 /**
+ * ¿Esta petición necesita un origen de confianza?
+ *
+ * Es la pregunta que se hace ANTES de leer el entorno: una lectura no
+ * necesita origen, así que un entorno incompleto no puede romperla.
+ */
+export function needsOrigin(probe: OriginProbe): boolean {
+  return !isSafeMethod(probe.method) && !isOriginExempt(probe.pathname)
+}
+
+/**
  * ¿La mutación viene de un origen que no es el de la SPA?
  *
  * Un Origin ausente también se rechaza: el navegador siempre lo manda en una
@@ -61,7 +71,6 @@ export function probeOrigin(request: Request): OriginProbe {
  * SPA (y esa es la misma semántica que tenía el middleware).
  */
 export function originRejected(probe: OriginProbe, expected: string): boolean {
-  if (isSafeMethod(probe.method)) return false
-  if (isOriginExempt(probe.pathname)) return false
+  if (!needsOrigin(probe)) return false
   return probe.origin !== expected
 }

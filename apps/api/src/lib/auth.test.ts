@@ -195,3 +195,56 @@ describe('el guard de origen — una lectura no depende del Origin', () => {
     expect('error' in result).toBe(false)
   })
 })
+
+/**
+ * Un entorno incompleto falla RUIDOSO: sin `CRM_WEB_ORIGIN` no hay origen de
+ * confianza contra el cual validar una mutación, así que la puerta se cierra
+ * con 503 y dice por qué. Un 403 `origin_rejected` mentiría (el origen no
+ * es que sea ajeno: es que no hay ninguno configurado), y un 401 sería peor.
+ */
+describe('el guard de origen — el entorno incompleto', () => {
+  const mutation = () =>
+    new Request('http://localhost:3000/api/me', {
+      method: 'PATCH',
+      headers: { cookie: `crm-dev-session=${TOKEN}`, origin: 'http://localhost:3000' },
+    })
+
+  it('sin CRM_WEB_ORIGIN una mutación responde 503 origin_unavailable', async () => {
+    delete process.env.CRM_WEB_ORIGIN
+
+    const result = await requireUser(mutation())
+
+    expect('error' in result).toBe(true)
+    if (!('error' in result)) return
+    expect(result.error.status).toBe(503)
+    expect(await result.error.json()).toMatchObject({ code: 'origin_unavailable' })
+  })
+
+  it('con un CRM_WEB_ORIGIN que no es un origen exacto, lo mismo', async () => {
+    process.env.CRM_WEB_ORIGIN = 'http://localhost:3000/ruta'
+
+    const result = await requireUser(mutation())
+
+    expect('error' in result).toBe(true)
+    if (!('error' in result)) return
+    expect(result.error.status).toBe(503)
+    expect(await result.error.json()).toMatchObject({ code: 'origin_unavailable' })
+  })
+
+  it('una lectura tampoco falla en SILENCIO: sin origen de confianza, revienta', async () => {
+    // Una lectura no necesita el origen para VALIDAR nada, pero sí para
+    // saber qué cookie de sesión leer (la de desarrollo y la de producción
+    // se llaman distinto). Sin `CRM_WEB_ORIGIN` no se puede ni leer la
+    // sesión: el fallo es ruidoso (500), nunca un "no hay sesión" silencioso
+    // que mandaría al usuario a iniciar sesión otra vez.
+    delete process.env.CRM_WEB_ORIGIN
+    mockCurrentIdentity.mockResolvedValue({ id: 'user-1', email: 'alguien@ejemplo.test' })
+    mockCreateAdmin.mockImplementation(() => adminStub())
+
+    const request = new Request('http://localhost:3000/api/me', {
+      headers: { cookie: `crm-dev-session=${TOKEN}` },
+    })
+
+    await expect(requireUser(request)).rejects.toThrow('Missing CRM_WEB_ORIGIN')
+  })
+})
