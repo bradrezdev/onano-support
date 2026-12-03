@@ -9,13 +9,15 @@
  *   · alguno de sus casos fue omitido (skipped) o quedó pendiente,
  *   · se ejecutaron menos casos de los obligatorios.
  *
- *   node scripts/ci/count-access-controls.mjs <reporte.json> [mínimo] [mínimo_recepción]
+ *   node scripts/ci/count-access-controls.mjs <reporte.json> [mínimo] [mínimo_recepción] [mínimo_origen]
  *
  * Las suites obligatorias:
  *   · integration/conversation-authorization.test.ts — autorización de
  *     conversaciones y adjuntos (PR #2).
  *   · integration/whatsapp-inbound.test.ts — recepción de WhatsApp (E3):
  *     entregas simultáneas, cliente nuevo, hilo cerrado y caída con reintento.
+ *   · integration/origin-guard.test.ts — el guard de origen: una mutación
+ *     desde otro sitio se rechaza con 403 `origin_rejected` y no se escribe.
  */
 
 import { readFileSync } from 'node:fs'
@@ -23,6 +25,7 @@ import { readFileSync } from 'node:fs'
 const file = process.argv[2]
 const MINIMUM = Number(process.argv[3] ?? 32)
 const INBOUND_MINIMUM = Number(process.argv[4] ?? 8)
+const ORIGIN_MINIMUM = Number(process.argv[5] ?? 6)
 
 const SUITES = [
   {
@@ -35,11 +38,16 @@ const SUITES = [
     minimum: INBOUND_MINIMUM,
     label: 'recepción de WhatsApp',
   },
+  {
+    file: 'integration/origin-guard.test.ts',
+    minimum: ORIGIN_MINIMUM,
+    label: 'guard de origen',
+  },
 ]
 
 if (!file) {
   console.error(
-    'uso: node scripts/ci/count-access-controls.mjs <reporte.json> [mínimo] [mínimo_recepción]',
+    'uso: node scripts/ci/count-access-controls.mjs <reporte.json> [mínimo] [mínimo_recepción] [mínimo_origen]',
   )
   process.exit(2)
 }
