@@ -58,7 +58,7 @@ const middlewareManifest = readJson(path.join(nextDir, 'server', 'middleware-man
 if (middlewareManifest) {
   const manifest = middlewareManifest as {
     middleware?: Record<string, { entrypoint?: string; files?: string[] }>
-    functions?: Record<string, { entrypoint?: string; files?: string[] }>
+    functions?: Record<string, { runtime?: string; entrypoint?: string; files?: string[] }>
   }
   for (const [key, entry] of Object.entries(manifest.middleware ?? {})) {
     const files = [entry.entrypoint, ...(entry.files ?? [])].filter(Boolean) as string[]
@@ -71,15 +71,17 @@ if (middlewareManifest) {
         : `El build emitió middleware/proxy para "${key}": ${files.join(', ')}.`,
     )
   }
-  // La sección `functions` es donde Next registra las funciones de route que
-  // se despliegan por su cuenta: una de ellas en Edge también se rechaza.
+  // La sección `functions` registra las funciones de route que se despliegan
+  // por su cuenta: aquí el discriminador es el RUNTIME que declara la
+  // entrada (las de Edge se rechazan dentro de un servicio).
   for (const [key, entry] of Object.entries(manifest.functions ?? {})) {
+    const runtime = entry.runtime ?? ''
     const files = [entry.entrypoint, ...(entry.files ?? [])].filter(Boolean) as string[]
-    const edge = files.filter((f) => f.includes('server/edge/'))
-    if (edge.length > 0) {
+    const edge = runtime === 'edge' || files.some((f) => f.includes('server/edge/'))
+    if (edge) {
       problems.push(
-        `El build emitió una función Edge para "${key}": ${edge.join(', ')}. ` +
-          `Una Edge function dentro de un servicio se rechaza al desplegar.`,
+        `El build declaró la función "${key}" en el runtime "${runtime || 'edge'}": ` +
+          `una Edge function dentro de un servicio se rechaza al desplegar.`,
       )
     }
   }
