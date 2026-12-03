@@ -6,19 +6,13 @@ import { fileURLToPath } from 'node:url'
 /**
  * La FORMA del deploy.
  *
- * El servicio `api` vive dentro de `services` de Vercel, y un servicio no
- * puede emitir middleware: la Edge Function se rechaza en la fase
- * "Deploying outputs" (Vercel Build Output API → Services → Constraints:
- * "Middleware is not supported inside a service" y "The Edge runtime is not
- * supported inside a service").
+ * Un servicio de Vercel no puede emitir middleware, y renombrarlo a
+ * `proxy.ts` tampoco lo arregla (dentro de un service el proxy nunca se
+ * ejecuta). El porqué, con su evidencia, está en
+ * `docs/despliegue-vercel.md`; aquí solo se fija la forma del repositorio.
  *
- * Renombrar `middleware.ts` a `proxy.ts` NO lo arregla: dentro de un service
- * el proxy nunca se ejecuta (vercel/vercel#16915), así que el control de
- * seguridad se despliega sin correr. Un guard que no se ejecuta es peor que
- * no tener guard: por eso el guard de origen vive en la capa de auth.
- *
- * Estas pruebas fijan la forma del artefacto que se despliega. La puerta que
- * la verifica en CI sobre el build real es `scripts/assert-no-edge-output.ts`.
+ * La puerta que lo verifica contra el BUILD real es
+ * `apps/api/scripts/assert-no-edge-output.ts`.
  */
 
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -36,6 +30,30 @@ function sourceFiles(dir: string): string[] {
     }
   }
   return out
+}
+
+/**
+ * Los comentarios se quitan antes de buscar: una mención a `requireUser(`
+ * dentro de un comentario no es una llamada, y contarla como tal dejaría
+ * pasar una ruta sin control de origen.
+ */
+function stripComments(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('//'))
+    .join('\n')
+}
+
+/** Las declaraciones de handler de un route handler, con su cuerpo. */
+const HANDLER = /(?:export\s+(?:async\s+)?function\s+|export\s+const\s+)(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\b/g
+
+function handlers(text: string): { method: string; body: string }[] {
+  const matches = [...text.matchAll(HANDLER)]
+  return matches.map((match, index) => ({
+    method: match[1]!,
+    body: text.slice(match.index, matches[index + 1]?.index ?? text.length),
+  }))
 }
 
 describe('deploy shape — el servicio api no emite middleware', () => {
@@ -76,7 +94,7 @@ describe('deploy shape — toda ruta que pide permiso pasa la petición', () => 
     const routes = sourceFiles(path.join(srcRoot, 'app')).filter((f) => f.endsWith('route.ts'))
 
     for (const file of routes) {
-      const text = readFileSync(file, 'utf8')
+      const text = stripComments(readFileSync(file, 'utf8'))
       const calls = text.match(/require(?:User|Role|Permission|AllPermissions)\([^)]*\)/g) ?? []
       for (const call of calls) {
         if (!call.includes('request')) {
@@ -90,38 +108,57 @@ describe('deploy shape — toda ruta que pide permiso pasa la petición', () => 
 })
 
 /**
- * El middleware viejo cubría TODAS las rutas `/api/*` por su matcher,
+ * El middleware viejo cubría TODAS las rutas `/api/*` por su `matcher`,
  * independientemente del helper que llamaran. El guard nuevo vive en
- * `requireUser`: si una ruta que muta no pasa por ahí, se queda sin control
- * de origen. Las exentas se nombran UNA POR UNA: los webhooks de Twilio (los
- * protege la firma) y las rutas de identidad (tienen su propio guard).
+ * `requireUser`: si un handler que muta no pasa por ahí, se queda sin
+ * control de origen.
+ *
+ * El control es POR HANDLER, no por archivo: un `GET` guardado no convierte
+ * en guardar al `POST` de al lado, y un handler declarado como
+ * `export const POST = ...` cuenta igual que uno `export async function`.
  */
 describe('deploy shape — toda mutación pasa por el guard de origen', () => {
-  const EXENTAS = [
-    'app/api/webhooks/twilio/route.ts',
-    'app/api/webhooks/twilio/status/route.ts',
-    'app/api/identity/[action]/route.ts',
-  ]
+  const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
-  it('ninguna ruta que muta se queda fuera del guard sin estar exenta', () => {
+  /**
+   * Las exentas y el control que las respalda. Quitar ese control es quitar
+   * la protección: por eso la puerta lo comprueba, y no solo la lista.
+   */
+  const EXENTAS: Record<string, RegExp> = {
+    // Los webhooks los protege la FIRMA de Twilio (y nunca se omite).
+    'app/api/webhooks/twilio/route.ts': /twilio\.validateRequest\(/,
+    'app/api/webhooks/twilio/status/route.ts': /twilio\.validateRequest\(/,
+    // Las rutas de identidad tienen su propio guard de origen.
+    'app/api/identity/[action]/route.ts': /trustedOrigin\(/,
+  }
+
+  it('ningún handler que muta se queda fuera del guard sin estar exento', () => {
     const offenders: string[] = []
     const routes = sourceFiles(path.join(srcRoot, 'app')).filter((f) => f.endsWith('route.ts'))
 
     for (const file of routes) {
       const rel = path.relative(srcRoot, file).split(path.sep).join('/')
-      if (EXENTAS.includes(rel)) continue
+      if (rel in EXENTAS) continue
 
-      const text = readFileSync(file, 'utf8')
-      const muta = /export async function (POST|PATCH|PUT|DELETE)\b/.test(text)
-      if (!muta) continue
-
-      if (!/require(?:User|Permission|Role|AllPermissions)\(/.test(text)) offenders.push(rel)
+      const text = stripComments(readFileSync(file, 'utf8'))
+      for (const handler of handlers(text)) {
+        if (!MUTATING.has(handler.method)) continue
+        if (!/require(?:User|Permission|Role|AllPermissions)\(/.test(handler.body)) {
+          offenders.push(`${rel} → ${handler.method}`)
+        }
+      }
     }
 
     expect(offenders).toEqual([])
   })
 
-  it('las exentas siguen siendo las de siempre (una exenta nueva se nombra aquí)', () => {
-    expect(EXENTAS).toHaveLength(3)
+  it('cada exenta conserva el control que la respalda', () => {
+    const offenders: string[] = []
+    for (const [rel, control] of Object.entries(EXENTAS)) {
+      const file = path.join(srcRoot, rel)
+      expect(existsSync(file)).toBe(true)
+      if (!control.test(stripComments(readFileSync(file, 'utf8')))) offenders.push(rel)
+    }
+    expect(offenders).toEqual([])
   })
 })

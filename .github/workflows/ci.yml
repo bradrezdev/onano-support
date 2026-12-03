@@ -336,6 +336,9 @@ jobs:
       # recepción de WhatsApp (E3). Si alguna no aparece, se omite o se queda
       # corta, el job falla.
       - name: Count access controls
+        # Los tres mínimos obligatorios, en el orden del script:
+        # autorización de conversaciones (32) · recepción de WhatsApp (8) ·
+        # guard de origen (6). Un control omitido es un control PENDIENTE.
         run: node scripts/ci/count-access-controls.mjs /tmp/integration-results.json 32 8 6
 
       - name: E2E (Playwright, autenticado)

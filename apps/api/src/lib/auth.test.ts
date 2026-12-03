@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 /**
  * El guard de sesión.
@@ -65,6 +65,15 @@ beforeEach(() => {
     throw new Error('Supabase admin client requires SUPABASE_URL and SUPABASE_SECRET_KEY')
   })
   mockCurrentIdentity.mockResolvedValue(null)
+})
+
+/**
+ * El origen de confianza se lee del entorno, así que un test que lo cambia
+ * lo deja cambiado: aquí se restaura SIEMPRE, para que el orden de los casos
+ * no importe y ningún test posterior herede un entorno que no es el suyo.
+ */
+afterEach(() => {
+  process.env.CRM_WEB_ORIGIN = 'http://localhost:3000'
 })
 
 describe('getCurrentUser — una petición sin sesión', () => {
