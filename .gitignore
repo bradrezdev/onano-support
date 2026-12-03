@@ -6,19 +6,28 @@ dist/
 **/dist/
 .next/
 **/.next/
+# Variables de entorno: solo se versionan plantillas sin secretos.
 .env
-.env.local
-.env.*.local
-.env.legacy
+.env.*
 **/.env
-**/.env.local
-**/.env.*.local
-**/.env.legacy
+**/.env.*
+!.env.example
+!**/.env.example
+!.env.sample
+!**/.env.sample
+# Claves privadas y certificados locales.
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
 .DS_Store
 *.log
 .cache/
 .turbo/
 .vite/
+.vercel/
 .atl/
 coverage/
 .idea/
@@ -39,7 +48,3 @@ pnpm-lock.yaml.bak
 
 # Índice local de CodeGraph (no es fuente)
 .codegraph/
-
-# Configuracion del stack local desechable (generada por scripts/dev/local-env.sh)
-.env.stack
-**/.env.stack

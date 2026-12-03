@@ -379,6 +379,16 @@ El prefijo es `VITE_` porque la web es una SPA de Vite: solo se expone al navega
 
 `.env` y `.env.local` están en `.gitignore` a nivel de repo. Nunca los commitees.
 
+### Despliegue en Vercel
+
+El [`vercel.json`](./vercel.json) despliega `apps/api` como el servicio Next.js `api` y `apps/web` como el servicio Vite `web`, bajo un mismo dominio. Mantén el directorio raíz del proyecto Vercel en la raíz del repositorio para que se aplique esta configuración.
+
+- `/api/*` se enruta al API; el resto del tráfico llega a la SPA. El fallback de `web` mantiene operativas las rutas directas de React Router.
+- La SPA llama a `/api` en el mismo origen. No configures `VITE_API_BASE_URL` en Vercel; se usa `http://localhost:3000` solo en desarrollo local.
+- Configura en Vercel las variables de runtime que requiere la API. `CRM_WEB_ORIGIN` debe ser el origen HTTPS exacto del dominio publicado, sin ruta ni barra final. Configura `WEBHOOK_BASE_URL` con ese mismo origen para validar las firmas de Twilio. No pongas secretos en variables `VITE_*`.
+- Las vistas previas usan un origen distinto; como la API valida `CRM_WEB_ORIGIN` de forma exacta, también hay que configurarlo para el origen de preview antes de probar login o escrituras allí.
+- No hacen falta bindings entre servicios: la llamada web→API ocurre desde el navegador por la ruta pública `/api`, y el API no llama a la web.
+
 ### 3. Esquema
 
 ```bash
