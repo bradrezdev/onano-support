@@ -20,10 +20,10 @@ S6 · (derivada) El refresco no castiga al servidor: pide solo lo nuevo. Aceptac
 
 T1 · S1, S2 · inline · hacer honesto el fallo de Twilio: registrar el error real, distinguir credencial / remitente / límites / ventana, y documentar el diagnóstico en `docs/twilio-setup.md`. → `05ad14a`
 T2 · S1 · paso humano (o API autorizada) · dejar una API Key de Twilio que autentique en `apps/api/.env` y en las variables de Vercel: la clave actual (`SKe5faa3…`) **existe** en la cuenta pero su secreto no autentica (401/8001 en todas las rutas). → PENDIENTE
-T3 · S4, S6 · inline · `GET /api/conversations/:id?since=` que devuelve solo lo nuevo, con su prueba. → este commit
-T4 · S3, S4 · inline · hook de refresco en vivo + `ConversationDetailPage` en vivo, con su prueba. → este commit
-T5 · S5 · inline · `InboxPage` en vivo, con su prueba. → este commit
-T6 · S1, S2, S3, S4, S5, S6 · inline · verificar: typecheck, tests, lint, build; y actualizar `PRODUCT_SPEC.md` y `AGENTS.md` con lo que cambió. → este commit
+T3 · S4, S6 · inline · `GET /api/conversations/:id?since=` que devuelve solo lo nuevo, con su prueba. → `28702eb`
+T4 · S3, S4 · inline · hook de refresco en vivo + `ConversationDetailPage` en vivo, con su prueba. → `28702eb`
+T5 · S5 · inline · `InboxPage` en vivo, con su prueba. → `28702eb`
+T6 · S1, S2, S3, S4, S5, S6 · inline · verificar: typecheck, tests, lint, build; y actualizar `PRODUCT_SPEC.md` y `AGENTS.md` con lo que cambió. → `28702eb`
 
 ## Log
 
