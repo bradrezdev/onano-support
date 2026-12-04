@@ -18,6 +18,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['integration/**/*.test.ts'],
+    // La suite escribe registros reales: solo puede correr contra una
+    // instancia local. El guard detiene la corrida si el destino no lo es.
+    globalSetup: ['integration/global-setup.ts'],
     globals: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,

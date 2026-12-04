@@ -20,6 +20,7 @@ import 'dotenv/config'
 import { Client } from 'pg'
 import { createSupabaseAdminClient } from '../src/lib/supabase/admin'
 import { hashPassword } from '../src/services/private-auth/crypto'
+import { requireLocalTarget } from '../src/lib/local-target'
 
 const PASSWORD = 'E2E-sintetico-9931'
 const ADMIN_EMAIL = 'e2e.admin@example.test'
@@ -47,6 +48,10 @@ function sslFor(url: string): false | { rejectUnauthorized: boolean } {
 async function db(): Promise<Client> {
   const url = process.env.DATABASE_URL
   if (!url) throw new Error('Falta DATABASE_URL')
+  // La siembra crea CUENTAS con contraseña conocida en la base de destino.
+  // Contra el proyecto de la nube eso es una cuenta real con una clave
+  // públicamente conocida: solo puede correr contra una instancia desechable.
+  requireLocalTarget('DATABASE_URL', url)
   const client = new Client({ connectionString: url, ssl: sslFor(url) })
   await client.connect()
   return client

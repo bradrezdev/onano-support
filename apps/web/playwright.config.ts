@@ -12,6 +12,10 @@ import { defineConfig, devices } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './e2e',
+  // Las E2E autenticadas escriben registros reales: solo pueden correr
+  // contra una API sobre una instancia local. El guard detiene la corrida
+  // si el destino no lo es.
+  globalSetup: './e2e/global-setup.ts',
   timeout: 30_000,
   fullyParallel: true,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

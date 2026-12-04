@@ -23,7 +23,8 @@
     /* Path aliases */
     "paths": {
       "@/*": ["./src/*"],
-      "@policy": ["../api/src/services/private-auth/password-policy.ts"]
+      "@policy": ["../api/src/services/private-auth/password-policy.ts"],
+      "@localtarget": ["../api/src/lib/local-target.ts"]
     },
 
     /* Linting */
