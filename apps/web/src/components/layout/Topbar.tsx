@@ -6,6 +6,11 @@ export function Topbar() {
   const { profile, signOut, user } = useAuthStore()
   const navigate = useNavigate()
 
+  const handleLogout = async () => {
+    await signOut()
+    navigate('/login', { replace: true, state: { redirect: '/' } })
+  }
+
   if (!profile) {
     return (
       <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-6">
@@ -41,7 +46,7 @@ export function Topbar() {
           <span className="leading-tight">
             <span className="block text-sm font-medium text-slate-900">{name}</span>
             <span className="block text-xs uppercase tracking-wide text-slate-500">
-              {profile.role}
+              {profile.role_key}
             </span>
           </span>
           <ChevronDown size={14} className="text-slate-400" />
@@ -49,12 +54,12 @@ export function Topbar() {
 
         <button
           type="button"
-          onClick={() => signOut()}
+          onClick={handleLogout}
           className="btn-ghost"
           aria-label="Cerrar sesión"
         >
           <LogOut size={16} />
-          Salir
+          Cerrar sesión
         </button>
       </div>
     </header>

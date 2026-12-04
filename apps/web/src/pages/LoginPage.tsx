@@ -10,7 +10,7 @@ export default function LoginPage() {
   const { session, signIn } = useAuthStore()
   const navigate = useNavigate()
   const location = useLocation()
-  const redirect = (location.state as LocationState | null)?.redirect ?? '/inbox'
+  const redirect = (location.state as LocationState | null)?.redirect ?? '/'
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')

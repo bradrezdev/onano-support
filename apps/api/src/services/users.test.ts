@@ -216,7 +216,6 @@ describe('updateUser — mutations', () => {
 
     const out = await users.updateUser('u-2', { suspend: true }, 'u-1')
     expect(out.suspended_at).toBeTruthy()
-    expect((out as unknown as Record<string, unknown>).suspended_by).toBe('u-1')
     expect(mockAdmin.rpc).toHaveBeenCalledWith(
       'admin_update_profile',
       expect.objectContaining({ p_suspend: true, p_actor: 'u-1' }),

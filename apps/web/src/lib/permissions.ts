@@ -18,6 +18,8 @@ export type Role = 'admin' | 'supervisor' | 'soporte'
 
 export type Permission =
   | 'admin.createUser'
+  | 'admin.changePassword'
+  | 'admin.editAccount'
   | 'admin.suspendUser'
   | 'admin.deleteUser'
   | 'admin.assignRole'
@@ -62,6 +64,8 @@ export type Action = Permission
 const SHIPPED_KEYRINGS: Record<Role, ReadonlySet<Permission>> = {
   admin: new Set<Permission>([
     'admin.createUser',
+    'admin.changePassword',
+    'admin.editAccount',
     'admin.suspendUser',
     'admin.deleteUser',
     'admin.assignRole',

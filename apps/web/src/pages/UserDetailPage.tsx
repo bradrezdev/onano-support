@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Pause, Play } from 'lucide-react'
 import clsx from 'clsx'
 import { api, ApiError } from '@/lib/api'
+import { canWith } from '@/lib/permissions'
+import { passwordPolicyMessage } from '@/lib/password-policy'
 import { useAuthStore } from '@/stores/auth'
 import type { UserWithCounts } from '@/lib/users'
-import type { Role } from '@/lib/permissions'
 
 interface Ticket {
   id: string
@@ -17,35 +18,47 @@ interface Ticket {
   updated_at: string
 }
 
-const ROLE_OPTIONS: { value: Role; label: string }[] = [
-  { value: 'admin', label: 'Admin' },
-  { value: 'supervisor', label: 'Supervisor' },
-  { value: 'soporte', label: 'Soporte' },
-]
-
 export default function UserDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
   const profile = useAuthStore((s) => s.profile)
-  const isAdmin = profile?.role === 'admin'
+  const isAdmin = canWith(profile, 'admin.assignRole') || canWith(profile, 'admin.suspendUser') || canWith(profile, 'admin.changePassword')
   const isSelf = profile?.id === id
 
   const [user, setUser] = useState<UserWithCounts | null>(null)
   const [tickets, setTickets] = useState<Ticket[]>([])
+  const [roles, setRoles] = useState<{ key: string; label: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [cpOpen, setCpOpen] = useState(false)
+  const [cpBusy, setCpBusy] = useState(false)
+  const [cpError, setCpError] = useState<string | null>(null)
+  const [cpPassword, setCpPassword] = useState('')
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    if (cpOpen) {
+      dialogRef.current?.showModal()
+      setCpPassword('')
+      setCpError(null)
+    } else {
+      dialogRef.current?.close()
+    }
+  }, [cpOpen])
 
   async function load() {
     setLoading(true)
     setError(null)
     try {
-      const [u, t] = await Promise.all([
+      const [u, t, r] = await Promise.all([
         api.get<{ data: UserWithCounts }>(`/api/users/${id}`),
         api.get<{ data: Ticket[] }>(`/api/tickets?assigned_to=${id}&limit=50`),
+        api.get<{ data: { key: string; label: string }[] }>('/api/roles'),
       ])
       setUser(u.data)
       setTickets(t.data)
+      setRoles(r.data)
     } catch (err) {
       setError((err as ApiError).message)
     } finally {
@@ -65,7 +78,7 @@ export default function UserDetailPage() {
     }
   }, [id])
 
-  async function patchUser(body: { role?: Role; suspend?: boolean }) {
+  async function patchUser(body: { role?: string; suspend?: boolean }) {
     setBusy(true)
     setActionError(null)
     try {
@@ -78,11 +91,12 @@ export default function UserDetailPage() {
     }
   }
 
-  function changeRole(next: Role) {
-    if (!user || next === user.role) return
+  function changeRole(next: string) {
+    if (!user || next === user.role_key) return
+    const label = roles.find((r) => r.key === next)?.label ?? next
     if (
       !confirm(
-        `Cambiar rol de ${user.display_name ?? user.email} a "${ROLE_OPTIONS.find((r) => r.value === next)?.label}"?`,
+        `Cambiar rol de ${user.display_name ?? user.email} a "${label}"?`,
       )
     ) {
       return
@@ -103,6 +117,27 @@ export default function UserDetailPage() {
       return
     }
     void patchUser({ suspend: willSuspend })
+  }
+
+  async function handleChangePassword(e: FormEvent) {
+    e.preventDefault()
+    setCpError(null)
+    if (!user) return
+    const problem = passwordPolicyMessage(cpPassword)
+    if (problem) {
+      setCpError(problem)
+      return
+    }
+    setCpBusy(true)
+    try {
+      await api.patch(`/api/users/${id}`, { password: cpPassword })
+      setCpOpen(false)
+      setCpPassword('')
+    } catch (err) {
+      setCpError((err as ApiError).message)
+    } finally {
+      setCpBusy(false)
+    }
   }
 
   if (loading) {
@@ -149,7 +184,7 @@ export default function UserDetailPage() {
           </div>
           <div className="text-xs text-slate-500">{user.email}</div>
           <div className="mt-1 text-xs text-slate-400">
-            Rol: <span className="font-medium">{user.role}</span>
+            Rol: <span className="font-medium">{user.role_key}</span>
           </div>
         </div>
         <div className="grid grid-cols-3 gap-4 text-center text-xs">
@@ -190,13 +225,13 @@ export default function UserDetailPage() {
             </label>
             <select
               id="role-select"
-              value={user.role}
+              value={user.role_key}
               disabled={busy}
-              onChange={(e) => changeRole(e.target.value as Role)}
+              onChange={(e) => changeRole(e.target.value)}
               className="input w-auto"
             >
-              {ROLE_OPTIONS.map((r) => (
-                <option key={r.value} value={r.value}>
+              {roles.map((r) => (
+                <option key={r.key} value={r.key}>
                   {r.label}
                 </option>
               ))}
@@ -209,6 +244,14 @@ export default function UserDetailPage() {
             >
               {suspended ? <Play size={14} /> : <Pause size={14} />}
               {suspended ? 'Reactivar' : 'Suspender'}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setCpPassword(''); setCpError(null); setCpOpen(true) }}
+              disabled={busy || cpBusy}
+              className="btn-ghost text-sm"
+            >
+              Cambiar contraseña
             </button>
           </div>
         </section>
@@ -240,6 +283,56 @@ export default function UserDetailPage() {
           </ul>
         )}
       </section>
+
+      <dialog
+        ref={dialogRef}
+        onCancel={() => setCpOpen(false)}
+        className="fixed inset-0 z-50 flex items-center justify-center"
+      >
+        <div className="bg-white rounded-2xl p-6 shadow-xl w-full max-w-sm border border-slate-200">
+          <h3 className="mb-1 text-lg font-semibold text-slate-900">
+            Cambiar contraseña
+          </h3>
+          <p className="mb-4 text-sm text-slate-500">
+            La nueva contraseña se aplica de inmediato. El usuario deberá usarla en su próximo inicio de sesión.
+          </p>
+          {cpError && (
+            <p className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {cpError}
+            </p>
+          )}
+          <form onSubmit={handleChangePassword} className="space-y-3">
+            <label htmlFor="cp-password" className="text-xs font-medium text-slate-600 block">
+              Nueva contraseña
+            </label>
+            <input
+              id="cp-password"
+              type="password"
+              value={cpPassword}
+              onChange={(e) => setCpPassword(e.target.value)}
+              autoComplete="new-password"
+              className="input"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCpOpen(false)}
+                disabled={cpBusy}
+                className="btn-ghost text-sm disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={cpBusy}
+                className="btn-primary text-sm disabled:opacity-50"
+              >
+                {cpBusy ? 'Guardando…' : 'Guardar'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </dialog>
     </div>
   )
 }

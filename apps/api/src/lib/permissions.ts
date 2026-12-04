@@ -18,6 +18,8 @@ import type { AuthedUser } from './auth'
 
 export type Permission =
   | 'admin.createUser'
+  | 'admin.changePassword'
+  | 'admin.editAccount'
   | 'admin.suspendUser'
   | 'admin.deleteUser'
   | 'admin.assignRole'
@@ -60,6 +62,8 @@ export interface PermissionMeta {
 
 export const PERMISSION_CATALOG: readonly PermissionMeta[] = [
   { key: 'admin.createUser', label: 'Crear usuarios', group: 'Cuentas' },
+  { key: 'admin.changePassword', label: 'Cambiar contraseñas', group: 'Cuentas' },
+  { key: 'admin.editAccount', label: 'Editar cuenta', group: 'Cuentas' },
   { key: 'admin.suspendUser', label: 'Suspender usuarios', group: 'Cuentas' },
   { key: 'admin.deleteUser', label: 'Desactivar usuarios', group: 'Cuentas' },
   { key: 'admin.assignRole', label: 'Asignar roles', group: 'Cuentas' },

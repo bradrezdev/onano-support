@@ -1,6 +1,7 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 
 import { directory, provision } from '@/services/private-auth/repository'
+import { runtimePool } from '@/services/private-auth/pool'
 import { hashPassword, passwordProblem } from '@/services/private-auth/crypto'
 
 export interface UserWithProfile {
@@ -268,11 +269,36 @@ export async function updateUser(
     ...(change.suspend !== undefined
       ? {
           suspended_at: change.suspend ? new Date().toISOString() : null,
-          suspended_by: change.suspend ? actorId : null,
         }
       : {}),
     ...(change.display_name !== undefined ? { display_name: change.display_name } : {}),
   } as UserWithProfile
+}
+
+/**
+ * Sets an existing account's password to an absolute value (no old password
+ * required). The API route gates this on `admin.changePassword`; the SQL
+ * entrypoint is security-definer so `crm_auth_runtime` can write the hash.
+ * Advances the credential version via the `crm_credential_rotation` trigger,
+ * invalidating all existing sessions for the account.
+ */
+export async function changeUserPassword(
+  id: string,
+  password: string,
+  actorId: string,
+): Promise<void> {
+  const problem = passwordProblem(password)
+  if (problem) throw new UserValidationError('weak_password', problem)
+  const phc = await hashPassword(password)
+  try {
+    await runtimePool().query('select crm_identity.admin_set_password($1,$2)', [id, phc])
+  } catch (error) {
+    const code = (error as { code?: string }).code
+    if (code === 'P0001') {
+      throw new UserValidationError('not_found', 'Usuario no encontrado o no elegible')
+    }
+    throw new UserValidationError('change_unavailable', 'No se pudo cambiar la contraseña. Revisa e intenta de nuevo.')
+  }
 }
 
 export interface CreateUserInput {

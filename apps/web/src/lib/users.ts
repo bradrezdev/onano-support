@@ -5,6 +5,7 @@ export interface UserWithProfile {
   email: string | null
   display_name: string | null
   role: Role
+  role_key: string
   avatar_url: string | null
   suspended_at: string | null
   deleted_at: string | null

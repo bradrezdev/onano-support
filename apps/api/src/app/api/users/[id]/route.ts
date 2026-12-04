@@ -7,6 +7,7 @@ import {
   findUserOrThrow,
   getUserTicketCounts,
   updateUser,
+  changeUserPassword,
   UserValidationError,
 } from '@/services/users'
 
@@ -17,6 +18,8 @@ const UserPatchBody = z.object({
   role: z.string().min(1).max(31).regex(/^[a-z][a-z0-9_]*$/).optional(),
   suspend: z.boolean().optional(),
   display_name: z.string().min(0).max(120).optional(),
+  /** Absolute new password (no old password required). Admin-only. */
+  password: z.string().min(10).max(50).optional(),
 })
 
 export async function GET(request: Request, ctx: Params) {
@@ -32,7 +35,7 @@ export async function GET(request: Request, ctx: Params) {
     return NextResponse.json({ data: { ...user, ...counts } })
   } catch (err) {
     const e = err as { code?: string; message?: string }
-    if (e.code === 'user_not_found' || e.message?.includes('not found')) {
+    if (e.code === 'user_not_found' || e.code === 'user_not_enrolled' || e.message?.includes('not found')) {
       return NextResponse.json(
         { code: 'not_found', error: 'not_found', message: 'User not found' },
         { status: 404 },
@@ -53,13 +56,21 @@ export async function PATCH(request: Request, ctx: Params) {
   const parsed = await parseJson(request, UserPatchBody)
   if ('error' in parsed) return parsed.error
 
-  // The patch can change a role, suspend someone, or both — and those are
-  // separate powers. Requiring the union would let someone with only
-  // `admin.suspendUser` also rewrite roles. Require exactly what was asked.
+  // The patch can change a role, suspend someone, edit the display name, or
+  // set a password — and those are separate powers. Requiring the union would
+  // let someone with only `admin.suspendUser` also rewrite roles. Require
+  // exactly what was asked.
   const needed: Permission[] = []
   if (parsed.data.role !== undefined) needed.push('admin.assignRole')
   if (parsed.data.suspend !== undefined) needed.push('admin.suspendUser')
-  if (needed.length === 0) needed.push('admin.assignRole')
+  if (parsed.data.display_name !== undefined) needed.push('admin.editAccount')
+  if (parsed.data.password !== undefined) needed.push('admin.changePassword')
+  if (needed.length === 0) {
+    return NextResponse.json(
+      { code: 'no_fields', error: 'no_fields', message: 'No se envió ningún campo para actualizar' },
+      { status: 400 },
+    )
+  }
 
   const held = auth.user.permissions
   const denied = needed.filter((p) => !held.includes(p))
@@ -76,6 +87,11 @@ export async function PATCH(request: Request, ctx: Params) {
   }
 
   try {
+    if (parsed.data.password !== undefined) {
+      await changeUserPassword(id, parsed.data.password, auth.user.id)
+      const updated = await findUserOrThrow(id)
+      return NextResponse.json({ data: updated })
+    }
     const updated = await updateUser(id, parsed.data, auth.user.id)
     return NextResponse.json({ data: updated })
   } catch (err) {

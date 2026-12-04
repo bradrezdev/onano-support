@@ -266,11 +266,9 @@ describe('PATCH /api/users/[id] — Zod validation', () => {
     expect(body.code).toBe('validation_failed')
   })
 
-  it('accepts empty patch (all fields optional) as 200 with the before state', async () => {
+  it('rejects empty patch (no fields to mutate) as 400 no_fields', async () => {
     okAuth()
-    const before = makeUserPayload('soporte')
-    setupFindUser(before)
-    // No update call because nothing differs.
+    setupFindUser(makeUserPayload('soporte'))
     const res = await PATCH(
       new Request('http://x/api/users/u-target', {
         method: 'PATCH',
@@ -279,10 +277,9 @@ describe('PATCH /api/users/[id] — Zod validation', () => {
       }),
       ctx('u-target'),
     )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { data: { id: string; role: string } }
-    expect(body.data.id).toBe('u-target')
-    expect(body.data.role).toBe('soporte')
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { code: string }
+    expect(body.code).toBe('no_fields')
   })
 })
 
