@@ -18,12 +18,12 @@ S6 · (derivada) El refresco no castiga al servidor: pide solo lo nuevo. Aceptac
 
 ## Tasks
 
-T1 · S1, S2 · inline · hacer honesto el fallo de Twilio: registrar el error real, distinguir credencial / remitente / límites / ventana, y documentar el diagnóstico en `docs/twilio-setup.md`. → `05ad14a`
-T2 · S1 · paso humano (o API autorizada) · dejar una API Key de Twilio que autentique en `apps/api/.env` y en las variables de Vercel: la clave actual (`SKe5faa3…`) **existe** en la cuenta pero su secreto no autentica (401/8001 en todas las rutas). → PENDIENTE
-T3 · S4, S6 · inline · `GET /api/conversations/:id?since=` que devuelve solo lo nuevo, con su prueba. → `28702eb`
-T4 · S3, S4 · inline · hook de refresco en vivo + `ConversationDetailPage` en vivo, con su prueba. → `28702eb`
-T5 · S5 · inline · `InboxPage` en vivo, con su prueba. → `28702eb`
-T6 · S1, S2, S3, S4, S5, S6 · inline · verificar: typecheck, tests, lint, build; y actualizar `PRODUCT_SPEC.md` y `AGENTS.md` con lo que cambió. → `28702eb`
+T1 · S1, S2 · inline · hacer honesto el fallo de Twilio: registrar el error real, distinguir credencial / remitente / límites / ventana, y documentar el diagnóstico en `docs/twilio-setup.md`. → `2c25375`
+T2 · S1 · paso humano (o API autorizada) · dejar una API Key de Twilio que autentique en `apps/api/.env` y en las variables de Vercel: la clave actual (**su SID no se anota aquí**) **existe** en la cuenta pero su secreto no autentica (401/8001 en todas las rutas). → PENDIENTE
+T3 · S4, S6 · inline · `GET /api/conversations/:id?since=` que devuelve solo lo nuevo, con su prueba. → `cce79af`
+T4 · S3, S4 · inline · hook de refresco en vivo + `ConversationDetailPage` en vivo, con su prueba. → `cce79af`
+T5 · S5 · inline · `InboxPage` en vivo, con su prueba. → `cce79af`
+T6 · S1, S2, S3, S4, S5, S6 · inline · verificar: typecheck, tests, lint, build; y actualizar `PRODUCT_SPEC.md` y `AGENTS.md` con lo que cambió. → `cce79af`
 T7 · S3, S4, S5 · humano (publicación) · **publicar el refresco en vivo**: Production se despliega desde `main` por la integración de Git de Vercel, y el refresco vive en esta rama. Sin que la rama llegue a `main`, el chat no se actualiza. → PENDIENTE
 
 ## Log
@@ -48,3 +48,4 @@ L7 · 2026-12-03 · Second causa, en local: el `next dev` llevaba **3 h con el e
 
 L8 · 2026-12-03 · Para que el polling sirva en Production hacen falta dos cosas que ya están: `Cache-Control: private, no-store` en `/api/*` (viene de `next.config.ts`, porque el middleware ya no existe) — si el CDN guardara la respuesta, cada pasada devolvería lo mismo — y la ruta `GET /api/conversations/:id?since=` como dinámica (lee la sesión). El polling no abre ninguna conexión Realtime: el navegador no tiene credencial de datos y `anon`/`authenticated` no tienen privilegio sobre `public.messages`.
 
+L9 · 2026-12-03 · El push de la rama lo rechazó el **push protection de GitHub (GH013)**: el log L2 anotaba el **SID de la API Key de Twilio** —el identificador de un par de credenciales vivo— y una credencial escrita en el repo es una credencial filtrada. El push fue **rechazado**, así que el SID nunca salió de la máquina (ni a GitHub ni a ninguna copia). Se corrigió reescribiendo la historia de la rama (`git filter-branch --tree-filter`) para tapar el identificador en los cuatro commits, y se purgaron los objetos viejos (`refs/original` borrado, reflog expirado, `gc --prune=now`). Comprobado: el SID ya no aparece en ninguna rama del repositorio. Los `SK…` que quedan en la historia publicada son de `pnpm-lock.yaml` (hashes de integridad de npm), no credenciales. La regla que queda: **en el repo se escribe DÓNDE está la credencial (`apps/api/.env`), nunca la credencial**, y antes de publicar un `git log -p | rg 'SK[a-zA-Z0-9]{32}'` evita el susto. No hace falta rotar nada: el SID nunca se publicó y el secreto que lo acompaña solo vive en el `.env` (gitignored, 600).
