@@ -29,7 +29,6 @@ function readRepoFile(relativePath: string): string {
 const RESTORE = readRepoFile('apps/api/scripts/restore-rehearsal.ts')
 const CREATE = readRepoFile('apps/api/scripts/create-backup.ts')
 const INTEGRITY = readRepoFile('apps/api/src/lib/backup-integrity.ts')
-const ORCHESTRATOR = readRepoFile('scripts/dev/backup-and-verify-restore.sh')
 const WORKFLOW = readRepoFile('.github/workflows/backup-restore.yml')
 const DOCS = readRepoFile('docs/respaldos.md')
 
@@ -133,43 +132,44 @@ describe('la integridad del respaldo es una decisión, no una excepción', () =>
   })
 })
 
-describe('el orquestador no puede pasar en falso', () => {
+describe('el job de CI no puede pasar en falso', () => {
   it('resuelve la URL del origen desde el entorno primero', () => {
-    expect(ORCHESTRATOR).toContain('ORIGIN_API="${SUPABASE_URL:-}"')
+    expect(WORKFLOW).toContain('ORIGIN_API="${SUPABASE_URL:-}"')
   })
 
   it('el curl al origen es obligatorio, no condicional', () => {
-    expect(ORCHESTRATOR).not.toMatch(/\[ -n "\$\{ORIGIN_API\}" \] && curl/)
-    expect(ORCHESTRATOR).toMatch(/if curl -s -o \/dev\/null/)
+    expect(WORKFLOW).not.toMatch(/\[ -n "\$\{ORIGIN_API\}" \] && curl/)
+    expect(WORKFLOW).toMatch(/if curl -s -o \/dev\/null/)
   })
 
   it('comprueba que el origen contestaba antes de detenerlo', () => {
     // Si la URL estuviera mal, el curl posterior fallaría por la URL y no
     // porque el origen estuviera apagado: la demostración sería vacua.
-    expect(ORCHESTRATOR).toMatch(/if ! curl -s -o \/dev\/null/)
+    expect(WORKFLOW).toMatch(/if ! curl -s -o \/dev\/null/)
   })
 
   it('falla cuando la URL del origen no se puede resolver', () => {
-    expect(ORCHESTRATOR).toMatch(/no se pudo resolver la URL del origen/i)
+    expect(WORKFLOW).toMatch(/no se pudo resolver la URL del origen/i)
   })
 
   it('deriva los contenedores del origen de las mismas perillas que el creador', () => {
-    expect(ORCHESTRATOR).toContain('ORIGIN_PROJECT="${ORIGIN_PROJECT:-onano-support-dev}"')
-    expect(ORCHESTRATOR).toContain('ORIGIN_DB_CONTAINER="${ORIGIN_DB_CONTAINER:-supabase_db_${ORIGIN_PROJECT}}"')
+    // El origen es la instancia efímera del CI: su proyecto y su contenedor
+    // se nombran, no se adivinan.
+    expect(WORKFLOW).toContain('ORIGIN_PROJECT: onano-support-ci')
+    expect(WORKFLOW).toContain('ORIGIN_DB_CONTAINER: supabase_db_onano-support-ci')
   })
 
-  it('no pisa el destino de respaldo que fija el operador', () => {
-    expect(ORCHESTRATOR).toContain('BACKUPS_DIR')
-    expect(ORCHESTRATOR).not.toMatch(/BACKUP_DIR="\$\(/)
+  it('el respaldo nace de la salida del creador, no de un destino escrito a mano', () => {
+    expect(WORKFLOW).toContain('scripts/create-backup.ts')
+    expect(WORKFLOW).toContain('backup_dir=${BACKUP_DIR}')
   })
 
-  it('el trap comprueba que el origen volvió a levantar', () => {
-    const trap = ORCHESTRATOR.slice(ORCHESTRATOR.indexOf('restore_origin()'))
-    expect(trap).toContain('docker start')
-    // El trap consulta la misma lista de contenedores corriendo que usa la
-    // prueba de desconexión: si el origen no volvió, el ensayo no sale en verde.
-    expect(trap).toContain('contenedores_vivos')
-    expect(ORCHESTRATOR).toContain('docker ps')
+  it('el origen vuelve a levantar aunque la restauración falle', () => {
+    const paso = WORKFLOW.slice(WORKFLOW.indexOf('Restart origin containers'))
+    expect(paso).toContain('if: always()')
+    expect(paso).toContain('docker start')
+    // Y el job comprueba que el origen volvió, no solo que lo ordenó.
+    expect(paso).toContain('docker ps')
   })
 })
 

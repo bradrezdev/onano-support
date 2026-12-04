@@ -213,8 +213,8 @@ jobs:
           node scripts/ci/supabase-env.mjs /tmp/sb-env.sh
 
       # S5/S6: one validation governs migrating, starting the API and the E2E.
-      # A non-local target (the shared dev database, a production database)
-      # stops the job here.
+      # A non-local target (the CRM project in the cloud, any production
+      # database) stops the job here.
       - name: Validate isolated target
         run: pnpm --filter @crm/api exec tsx scripts/assert-isolated-target.ts
 

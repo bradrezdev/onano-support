@@ -3,10 +3,12 @@
  * API o correr las E2E (S5/S6). La misma validación gobierna los tres pasos:
  * si el destino no es local, el job se detiene aquí.
  *
- * Por qué es una puerta y no una nota: la base compartida de desarrollo
- * (`nlhfnryxvpzqynvyiduw`) tiene el esquema eliminado y está en investigación.
- * Una migración aplicada por accidente sobre ella escribiría encima de una
- * posible restauración. Este script falla SIEMPRE ante un destino no local.
+ * Por qué es una puerta y no una nota: el proyecto `nlhfnryxvpzqynvyiduw` es
+ * la base de datos del CRM y vive en la nube. Las migraciones y las pruebas
+ * del CI jamás se ejecutan contra ella: el job levanta su propia instancia
+ * efímera en el runner y esta puerta lo comprueba. Una migración aplicada
+ * por accidente sobre la base real escribiría encima de los datos del
+ * producto. Este script falla SIEMPRE ante un destino no local.
  *
  *   cd apps/api && pnpm tsx scripts/assert-isolated-target.ts
  */

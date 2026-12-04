@@ -8,12 +8,12 @@
  *
  *   cd apps/api && pnpm exec tsx scripts/create-backup.ts
  *
- * Perillas (las mismas que honra `scripts/dev/backup-and-verify-restore.sh`):
+ * Perillas:
  *   BACKUPS_DIR        · directorio donde se crean los respaldos.
  *   BACKUP_DIR         · directorio exacto de este respaldo (no se crea otro).
- *   ORIGIN_PROJECT     · id del proyecto del stack de origen (onano-support-dev).
- *   ORIGIN_DB_CONTAINER· contenedor de Postgres del origen.
- *   ORIGIN_STACK_DIR   · directorio del stack de origen.
+ *   ORIGIN_PROJECT     · id del proyecto del stack de origen (obligatorio).
+ *   ORIGIN_DB_CONTAINER· contenedor de Postgres del origen (obligatorio).
+ *   ORIGIN_STACK_DIR   · directorio del stack de origen (obligatorio).
  */
 import 'dotenv/config'
 import { execFileSync } from 'node:child_process'
@@ -31,10 +31,23 @@ const REPO_ROOT = join(REPO, '..', '..')
 const BACKUPS_DIR = process.env.BACKUPS_DIR ?? join(homedir(), 'supabase-dev/backups')
 /** Destino exacto de este respaldo; si viene vacío se genera uno con marca de tiempo. */
 const BACKUP_DIR_OVERRIDE = process.env.BACKUP_DIR ?? ''
-const ORIGIN_PROJECT = process.env.ORIGIN_PROJECT ?? 'onano-support-dev'
-const ORIGIN_STACK_DIR =
-  process.env.ORIGIN_STACK_DIR ?? join(homedir(), 'supabase-dev', ORIGIN_PROJECT)
-const ORIGIN_DB_CONTAINER = process.env.ORIGIN_DB_CONTAINER ?? `supabase_db_${ORIGIN_PROJECT}`
+/**
+ * El respaldo se crea sobre una instancia desechable: el creador saca el
+ * volcado del contenedor de Postgres del origen. Sin saber cuál es ese
+ * origen no hay nada que respaldar, y adivinarlo sería respaldar la base de
+ * datos equivocada: las perillas del origen son obligatorias.
+ */
+const ORIGIN_PROJECT = process.env.ORIGIN_PROJECT ?? ''
+const ORIGIN_STACK_DIR = process.env.ORIGIN_STACK_DIR ?? ''
+const ORIGIN_DB_CONTAINER = process.env.ORIGIN_DB_CONTAINER ?? ''
+
+if (!ORIGIN_PROJECT || !ORIGIN_STACK_DIR || !ORIGIN_DB_CONTAINER) {
+  console.error(
+    'FALLO: falta el origen del respaldo (ORIGIN_PROJECT, ORIGIN_STACK_DIR, ORIGIN_DB_CONTAINER).',
+  )
+  console.error('El respaldo se crea sobre una instancia desechable: la efímera del CI.')
+  process.exit(2)
+}
 
 const DEV_API = process.env.SUPABASE_URL ?? 'http://127.0.0.1:54321'
 const DEV_KEY = process.env.SUPABASE_SECRET_KEY ?? ''
