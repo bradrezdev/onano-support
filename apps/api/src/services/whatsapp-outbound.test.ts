@@ -84,6 +84,15 @@ vi.mock('@/lib/twilio', () => ({
     const code = (error as { code?: unknown }).code
     return typeof code === 'number' ? code : null
   },
+  twilioErrorDetails: (error: unknown) => {
+    const e = (error ?? {}) as { code?: unknown; status?: unknown; message?: unknown; moreInfo?: unknown }
+    return {
+      code: typeof e.code === 'number' ? e.code : null,
+      status: typeof e.status === 'number' ? e.status : null,
+      message: typeof e.message === 'string' ? e.message : null,
+      more_info: typeof e.moreInfo === 'string' ? e.moreInfo : null,
+    }
+  },
   TwilioNotConfiguredError: mockNotConfigured,
 }))
 
@@ -243,5 +252,89 @@ describe('envío saliente a WhatsApp', () => {
       sendOutboundReply({ conversation_id: 'conv-1', body: 'hola', sent_by_id: 'agent-1', actor_role: 'soporte' }),
     ).rejects.toThrow()
     expect(mockCreate).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// El fallo de Twilio se DISTINGUE. Antes, cualquier error de Twilio salía
+// como el mismo texto ("revisa el estado del remitente y los límites de la
+// cuenta"), y ese texto mandaba al operador a investigar la causa
+// equivocada: una API Key que no autentica no es un remitente dado de baja.
+// ---------------------------------------------------------------------------
+
+describe('el fallo de Twilio se nombra', () => {
+  const listo = () => {
+    tables['messages'] = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
+  }
+  const enviar = () =>
+    sendOutboundReply({
+      conversation_id: 'conv-1',
+      body: 'hola',
+      sent_by_id: 'agent-1',
+      actor_role: 'soporte',
+    })
+
+  it('una credencial que no autentica no se reporta como remitente ni como límite', async () => {
+    listo()
+    // 8001 es lo que devuelve Twilio cuando el par API Key/Secret no vale.
+    mockCreate.mockRejectedValue(
+      Object.assign(new Error("actor doesn't have any assertions"), { code: 8001, status: 401 }),
+    )
+
+    await expect(enviar()).rejects.toMatchObject({ code: 'twilio_unauthorized', status: 503 })
+  })
+
+  it('un remitente que no está registrado en WhatsApp tiene su propio código', async () => {
+    listo()
+    mockCreate.mockRejectedValue(
+      Object.assign(new Error("The 'From' number is not a valid WhatsApp sender"), { code: 21211, status: 400 }),
+    )
+
+    await expect(enviar()).rejects.toMatchObject({ code: 'sender_not_registered', status: 502 })
+  })
+
+  it('un remitente que no puede escribir a ese destinatario tiene su propio código', async () => {
+    listo()
+    mockCreate.mockRejectedValue(
+      Object.assign(new Error('Permission to send WhatsApp messages to this recipient is not granted'), {
+        code: 21408,
+        status: 403,
+      }),
+    )
+
+    await expect(enviar()).rejects.toMatchObject({ code: 'sender_not_allowed', status: 502 })
+  })
+
+  it('un límite de la cuenta tiene su propio código', async () => {
+    listo()
+    mockCreate.mockRejectedValue(
+      Object.assign(new Error("Account's daily messages limit reached"), { code: 22371, status: 429 }),
+    )
+
+    await expect(enviar()).rejects.toMatchObject({ code: 'account_limit', status: 502 })
+  })
+
+  it('un fallo que no se sabe clasificar sigue siendo send_failed', async () => {
+    listo()
+    mockCreate.mockRejectedValue(Object.assign(new Error('Twilio is down'), { code: 20001, status: 503 }))
+
+    await expect(enviar()).rejects.toMatchObject({ code: 'send_failed', status: 502 })
+  })
+
+  it('el error real de Twilio queda en el log del servidor', async () => {
+    listo()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockCreate.mockRejectedValue(
+      Object.assign(new Error("actor doesn't have any assertions"), { code: 8001, status: 401 }),
+    )
+
+    await expect(enviar()).rejects.toThrow()
+    // Sin esto, nadie puede saber qué dijo Twilio: el error se tragaba entero.
+    const registrado = log.mock.calls.flat().join(' ')
+    expect(registrado).toContain('8001')
+    expect(registrado).toContain("actor doesn't have any assertions")
+
+    log.mockRestore()
   })
 })

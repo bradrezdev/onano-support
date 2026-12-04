@@ -193,13 +193,86 @@ WEBHOOK_BASE_URL=https://<host>
 
 ## 9. Errores que se ven en producción
 
-| Error | Qué significa |
-|---|---|
-| `63016` | Fuera de la ventana de atención de 24 h: hace falta plantilla aprobada |
-| `63051` | Meta dio de baja el remitente por falta de tráfico |
-| `20249` / `133016` | Demasiados registros del mismo número en 72 h |
-| `21211` | El `From` no es un remitente de WhatsApp registrado en la cuenta |
-| `403` en el webhook | La firma no cuadra: `WEBHOOK_BASE_URL` no es la misma URL con la que se registró el webhook |
+El CRM **nombra** el fallo: cada motivo tiene su propio código, y el texto que
+ve el agente dice la verdad sobre la causa. El error crudo de Twilio (código y
+mensaje) queda además en el log del servidor, con el prefijo
+`[whatsapp-outbound]`.
 
-La app ya traduce los dos primeros: `window_closed` (409) y `send_failed`
-(502).
+| Código de Twilio | Qué significa | Código del CRM | HTTP |
+|---|---|---|---|
+| `63016` | Fuera de la ventana de atención de 24 h: hace falta plantilla aprobada | `window_closed` | 409 |
+| `8001`, `8005`, `20003` | La API Key no autentica | `twilio_unauthorized` | 503 |
+| `21211`, `13126`, `21617` | El número no es un remitente de WhatsApp registrado | `sender_not_registered` | 502 |
+| `21408`, `21610`, `21614` | El remitente no puede escribir a ese destinatario | `sender_not_allowed` | 502 |
+| `22371`, `63051` | Límite de la cuenta, o Meta desactivó el remitente por falta de tráfico | `account_limit` | 502 |
+| `20249` / `133016` | Demasiados registros del mismo número en 72 h | `send_failed` | 502 |
+| — | Twilio no está configurado | `twilio_not_configured` | 503 |
+| — | Cualquier otro rechazo | `send_failed` | 502 |
+
+En los **webhooks** (entrada y estado) el idioma es otro: un `403` con
+firma inválida quiere decir que `WEBHOOK_BASE_URL` no es la misma URL con la
+que se registró el webhook, y un `503` quiere decir que falta
+`TWILIO_AUTH_TOKEN` o `WEBHOOK_BASE_URL` en el entorno.
+
+> El texto que se leía antes —"Revisa el estado del remitente y los límites de
+> la cuenta"— es el mensaje de `send_failed`, el que sale cuando el fallo **no
+> se pudo clasificar**. Antes era también el mensaje de una credencial
+> inválida, y mandaba a investigar la consola de Twilio cuando el problema
+> estaba en el par API Key/Secret.
+
+### 9.1 · "actor doesn't have any assertions" (código 8001)
+
+Este es el fallo de credenciales de Twilio, y **no** tiene nada que ver con el
+remitente ni con los límites de la cuenta. Pasa cuando el par
+`TWILIO_API_KEY` / `TWILIO_API_SECRET` no autentica.
+
+Cómo se reconoce, sin adivinar:
+
+- **En Twilio no hay ningún mensaje saliente.** El registro del mensaje se
+  crea *después* de que Twilio acepte la llamada, así que un rechazo de
+  credenciales deja la cuenta **sin rastro**: ni enviado, ni fallido, ni
+  error. En la base del CRM, en cambio, la fila queda con
+  `direction='out'`, `twilio_status='failed'` y `twilio_sid=NULL`.
+- **La misma credencial falla en una lectura.** Con la API Key basta con
+  pedir la cuenta para saber si vale:
+
+  ```bash
+  curl -u "$TWILIO_API_KEY:$TWILIO_API_SECRET" \
+    "https://api.twilio.com/2010-04-01/Accounts/$TWILIO_ACCOUNT_SID.json"
+  ```
+
+  Un `200` quiere decir que la credencial sirve; un `401` con `8001` quiere
+  decir que no. El `Auth Token` de la misma cuenta puede responder `200`
+  mientras la API Key responde `401`: no es un problema de la cuenta.
+
+**La causa casi siempre es una copia.** Twilio muestra el secreto de una API
+Key **una sola vez**, al crearla. Si el secreto guardado no corresponde a la
+clave, todo lo demás sigue pareciendo bien (la clave existe, la cuenta está
+activa, el número recibe mensajes) y solo el envío falla.
+
+La salida es crear una API Key nueva y volver a guardar el par completo:
+
+```
+TWILIO_API_KEY=SK...
+TWILIO_API_SECRET=...
+```
+
+Las dos variables van juntas en `apps/api/.env` (fuera de git) y en las
+variables de entorno de Vercel. El `Auth Token` no cambia: solo valida
+firmas.
+
+### 9.2 · Comprobar el estado del remitente
+
+```bash
+# El número y lo que puede hacer (SMS, WhatsApp).
+curl -u "$TWILIO_ACCOUNT_SID:$TWILIO_AUTH_TOKEN" \
+  "https://api.twilio.com/2010-04-01/Accounts/$TWILIO_ACCOUNT_SID/Addresses.json?PhoneNumber=%2B12058946147"
+
+# Los últimos mensajes (con su código de error, si lo tuvieron).
+curl -u "$TWILIO_ACCOUNT_SID:$TWILIO_AUTH_TOKEN" \
+  "https://api.twilio.com/2010-04-01/Accounts/$TWILIO_ACCOUNT_SID/Messages.json?PageSize=10"
+```
+
+El `Auth Token` sirve aquí para leer; la API Key no siempre tiene permiso de
+lectura, y eso no significa que esté rota para enviar.
+

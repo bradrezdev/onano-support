@@ -117,3 +117,37 @@ export function twilioErrorCode(error: unknown): number | null {
   const code = (error as { code?: unknown }).code
   return typeof code === 'number' ? code : null
 }
+
+/**
+ * Todo lo que Twilio dice de un fallo, sin adivinar.
+ *
+ * El código es lo que permite distinguir una credencial que no autentica de
+ * un remitente dado de baja; el mensaje es lo que permite entenderlo sin
+ * abrir la consola. Sin esto, el error se traga y el operador investiga la
+ * causa equivocada.
+ */
+export interface TwilioErrorDetails {
+  /** El código de Twilio (8001, 21211, 63016…). `null` si no lo trae. */
+  code: number | null
+  /** El estado HTTP de la respuesta de Twilio. `null` si no lo trae. */
+  status: number | null
+  /** El mensaje de Twilio. `null` si no lo trae. */
+  message: string | null
+  /** La URL de la documentación del error. `null` si no la trae. */
+  more_info: string | null
+}
+
+export function twilioErrorDetails(error: unknown): TwilioErrorDetails {
+  const e = (error ?? {}) as {
+    code?: unknown
+    status?: unknown
+    message?: unknown
+    moreInfo?: unknown
+  }
+  return {
+    code: typeof e.code === 'number' ? e.code : null,
+    status: typeof e.status === 'number' ? e.status : null,
+    message: typeof e.message === 'string' ? e.message : null,
+    more_info: typeof e.moreInfo === 'string' ? e.moreInfo : null,
+  }
+}

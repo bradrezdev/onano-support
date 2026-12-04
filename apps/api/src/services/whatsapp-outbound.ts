@@ -27,7 +27,7 @@ import {
 import {
   statusCallbackUrl,
   twilioClient,
-  twilioErrorCode,
+  twilioErrorDetails,
   twilioSettings,
   whatsappAddress,
   TwilioNotConfiguredError,
@@ -50,6 +50,93 @@ export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /** Error de Twilio: el mensaje va fuera de la ventana de atención. */
 const OUTSIDE_WINDOW = 63016
+
+/**
+ * Los fallos de Twilio que significan cosas DISTINTAS.
+ *
+ * Antes, cualquier error de Twilio salía con el mismo texto ("revisa el
+ * estado del remitente y los límites de la cuenta"). Eso manda al operador a
+ * la consola cuando el problema real es que la credencial no autentica: la
+ * app señalaba la causa equivocada y el diagnóstico se iba a otro lado.
+ */
+const TWILIO_AUTH_CODES = new Set([8001, 8005, 20002, 20003, 20005])
+const TWILIO_SENDER_CODES = new Set([21211, 13126, 21617])
+const TWILIO_NOT_ALLOWED_CODES = new Set([21408, 21610, 21614])
+const TWILIO_LIMIT_CODES = new Set([22371, 63051])
+
+/** El fallo ya clasificado: qué se le dice al agente y con qué código. */
+interface TwilioFailure {
+  code: string
+  status: number
+  message: string
+}
+
+/**
+ * Traduce el fallo de Twilio al código del CRM.
+ *
+ * El 503 es para "este entorno no puede hablar con Twilio" (credencial
+ * ausente o inválida) y el 502 para "Twilio respondió y rechazó el envío"
+ * (remitente, destinatario, límites). La ventana cerrada conserva su 409.
+ */
+function classifyTwilioFailure(error: unknown): TwilioFailure {
+  const details = twilioErrorDetails(error)
+  const code = details.code
+
+  if (code !== null && TWILIO_AUTH_CODES.has(code)) {
+    return {
+      code: 'twilio_unauthorized',
+      status: 503,
+      message:
+        'Las credenciales de Twilio no son válidas: la API Key no autentica. Revisa TWILIO_API_KEY y TWILIO_API_SECRET del entorno.',
+    }
+  }
+  // Sin código pero con 401, la credencial es lo único que puede fallar así.
+  if (code === null && details.status === 401) {
+    return {
+      code: 'twilio_unauthorized',
+      status: 503,
+      message:
+        'Las credenciales de Twilio no son válidas: la API Key no autentica. Revisa TWILIO_API_KEY y TWILIO_API_SECRET del entorno.',
+    }
+  }
+  if (code !== null && TWILIO_SENDER_CODES.has(code)) {
+    return {
+      code: 'sender_not_registered',
+      status: 502,
+      message:
+        'El número remitente no está registrado como remitente de WhatsApp en la cuenta de Twilio. Revisa el alta del número.',
+    }
+  }
+  if (code !== null && TWILIO_NOT_ALLOWED_CODES.has(code)) {
+    return {
+      code: 'sender_not_allowed',
+      status: 502,
+      message:
+        'El remitente no puede escribir a este número. En una cuenta de prueba, el destinatario tiene que estar verificado.',
+    }
+  }
+  if (code !== null && TWILIO_LIMIT_CODES.has(code)) {
+    return {
+      code: 'account_limit',
+      status: 502,
+      message:
+        'La cuenta de Twilio alcanzó su límite de mensajes, o Meta desactivó el remitente. Revisa el estado del remitente y los límites de la cuenta.',
+    }
+  }
+  if (code === OUTSIDE_WINDOW) {
+    return {
+      code: 'window_closed',
+      status: 409,
+      message:
+        'La ventana de atención de 24 horas está cerrada: WhatsApp exige una plantilla aprobada.',
+    }
+  }
+  return {
+    code: 'send_failed',
+    status: 502,
+    message: 'Twilio no pudo enviar el mensaje. Revisa el estado del remitente y los límites de la cuenta.',
+  }
+}
 
 export interface OutboundReplyResult {
   message: MessageRow
@@ -119,9 +206,13 @@ async function markFailed(messageId: string): Promise<void> {
  *
  * @throws {WhatsappOutboundError} con `status` + `code`:
  *   · `twilio_not_configured` (503) — faltan credenciales.
+ *   · `twilio_unauthorized` (503) — las credenciales existen pero no autentican.
  *   · `window_closed` (409) — el cliente no escribió hace más de 24 h.
  *   · `contact_without_phone` (422) — el cliente no tiene teléfono.
- *   · `send_failed` (502) — Twilio rechazó el envío.
+ *   · `sender_not_registered` (502) — el número no es remitente en la cuenta.
+ *   · `sender_not_allowed` (502) — el remitente no puede escribir a ese número.
+ *   · `account_limit` (502) — límite de la cuenta o remitente desactivado.
+ *   · `send_failed` (502) — Twilio rechazó el envío y no se pudo clasificar.
  */
 export async function sendOutboundReply(input: {
   conversation_id: string
@@ -194,19 +285,26 @@ export async function sendOutboundReply(input: {
     })
   } catch (error) {
     await markFailed(message.id).catch(() => undefined)
-    const code = twilioErrorCode(error)
-    if (code === OUTSIDE_WINDOW) {
-      throw new WhatsappOutboundError(
-        'window_closed',
-        'La ventana de atención de 24 horas está cerrada: WhatsApp exige una plantilla aprobada.',
-        409,
-      )
-    }
-    throw new WhatsappOutboundError(
-      'send_failed',
-      'Twilio no pudo enviar el mensaje. Revisa el estado del remitente y los límites de la cuenta.',
-      502,
+    const failure = classifyTwilioFailure(error)
+    const details = twilioErrorDetails(error)
+    // El error REAL de Twilio queda en el log del servidor. Antes se tragaba
+    // entero: el único rastro era un texto genérico que culpaba al remitente,
+    // y un rechazo de credenciales se veía igual que un remitente dado de
+    // baja. Sin este log, el diagnóstico es a ciegas.
+    // eslint-disable-next-line no-console
+    console.error(
+      `[whatsapp-outbound] Twilio rechazó el envío (código ${details.code ?? 'sin código'}: ${details.message ?? 'sin mensaje'})`,
+      {
+        conversation_id: input.conversation_id,
+        message_id: message.id,
+        twilio_code: details.code,
+        twilio_status: details.status,
+        twilio_message: details.message,
+        twilio_more_info: details.more_info,
+        reported_as: failure.code,
+      },
     )
+    throw new WhatsappOutboundError(failure.code, failure.message, failure.status)
   }
 
   // 4 · El `MessageSid` se registra DESPUÉS del envío, y es un paso aparte.
