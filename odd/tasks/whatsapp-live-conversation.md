@@ -24,6 +24,7 @@ T3 · S4, S6 · inline · `GET /api/conversations/:id?since=` que devuelve solo 
 T4 · S3, S4 · inline · hook de refresco en vivo + `ConversationDetailPage` en vivo, con su prueba. → `28702eb`
 T5 · S5 · inline · `InboxPage` en vivo, con su prueba. → `28702eb`
 T6 · S1, S2, S3, S4, S5, S6 · inline · verificar: typecheck, tests, lint, build; y actualizar `PRODUCT_SPEC.md` y `AGENTS.md` con lo que cambió. → `28702eb`
+T7 · S3, S4, S5 · humano (publicación) · **publicar el refresco en vivo**: Production se despliega desde `main` por la integración de Git de Vercel, y el refresco vive en esta rama. Sin que la rama llegue a `main`, el chat no se actualiza. → PENDIENTE
 
 ## Log
 
@@ -40,4 +41,10 @@ L4 · 2026-12-03 · Decisiones de la implementación:
 - **El refresco vuelve a comprobar permisos** en cada pasada, porque pasa por la API y no por una atajo del navegador.
 
 L5 · 2026-12-03 · Verificación: `pnpm typecheck` (limpio), `pnpm test` (565 pruebas de la API + 125 del SPA, todas en verde), `pnpm lint` (0 errores; los avisos son los preexistentes) y `pnpm build` (las rutas de `/api/*` siguen todas dinámicas). La puerta de forma de despliegue `scripts/assert-no-edge-output.ts` sigue en verde.
+
+L6 · 2026-12-03 · Diagnóstico de «el chat no actualiza los mensajes automáticamente»: **el código del refresco en vivo nunca se publicó**. Production se despliega desde `main` por la integración de Git de Vercel (17:13 `pull --ff-only origin main` → deploy automático; el enlace de `vercel link` en `.vercel/` es de las 17:34), y el último deploy salió de `main` @ `06bf1b7` (17:54) — **dos horas antes** de que existiera el refresco (rama, 20:03). Lo que estaba abierto era ese deploy: enviar y recibir funcionaban (la credencial de Twilio ya era válida en las variables de Vercel, T2), y el chat no se actualizaba porque esa build no traía el polling. El código estaba bien y verificado; lo que faltaba era llegar a `main` (T7).
+
+L7 · 2026-12-03 · Second causa, en local: el `next dev` llevaba **3 h con el entorno viejo en memoria** — apuntaba a `http://127.0.0.1:54321`, el stack local de Supabase que hoy se eliminó del repo — así que la API local respondía `{"code":"unavailable"}` a cualquier petición que tocara la base y `/api/health` seguía announcing `ok: true` con la URL vieja. **Un `next dev` que no se reinicia después de cambiar `.env` no ve el cambio**: el proceso mantiene las variables en memoria aunque el archivo ya no sea el mismo. El reinicio lo deja en verde contra la nube.
+
+L8 · 2026-12-03 · Para que el polling sirva en Production hacen falta dos cosas que ya están: `Cache-Control: private, no-store` en `/api/*` (viene de `next.config.ts`, porque el middleware ya no existe) — si el CDN guardara la respuesta, cada pasada devolvería lo mismo — y la ruta `GET /api/conversations/:id?since=` como dinámica (lee la sesión). El polling no abre ninguna conexión Realtime: el navegador no tiene credencial de datos y `anon`/`authenticated` no tienen privilegio sobre `public.messages`.
 
