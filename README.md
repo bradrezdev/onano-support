@@ -76,7 +76,7 @@ Los servicios lanzan errores tipados (`TicketValidationError`, `ThemeError`, `Ro
 
 Postgres de Supabase, 24 tablas, esquema 100% en SQL (no Prisma ni Drizzle). La migración se aplica con `db:migrate`, que corre los archivos de `supabase/migrations/` en orden y es idempotente.
 
-> **El repo es la fuente de verdad del esquema.** `public.schema_migrations` es solo contabilidad de lo ya aplicado: si el ledger y el repo discrepan, el repo manda. Un cambio aplicado a mano a la base alojada **tiene que** aterrizar como migración, o toda instancia construida desde el repo (CI, stack local) nace con un esquema distinto. Ya pasó: el corte de identidad se aplicó a la nube con `supabase/operator/private-profile-cutover.sql` (un script MANUAL ONLY) y no como migración, así que el CI sembraba un perfil contra una FK que apuntaba a `auth.users` — la tabla que el corte dejó vacía.
+> **El repo es la fuente de verdad del esquema.** `public.schema_migrations` es solo contabilidad de lo ya aplicado: si el ledger y el repo discrepan, el repo manda. Un cambio aplicado a mano a la base alojada **tiene que** aterrizar como migración, o toda instancia construida desde el repo (CI, la nube) nace con un esquema distinto. Ya pasó: el corte de identidad se aplicó a la nube con `supabase/operator/private-profile-cutover.sql` (un script MANUAL ONLY) y no como migración, así que el CI sembraba un perfil contra una FK que apuntaba a `auth.users` — la tabla que el corte dejó vacía.
 >
 > La FK que ata perfil e identidad la crea `20261202000000_private_profiles_identity_fk.sql`: `public.profiles.id → crm_identity.users(id)`, `ON DELETE RESTRICT` (borrar una identidad **no** borra el perfil: ahí vive la bitácora).
 
@@ -245,7 +245,7 @@ La respuesta es la **misma exista o no la cuenta** («Si ese correo tiene una cu
 
 **Recargar no pierde el formulario de la contraseña.** El token se lee del fragmento al montar la página y se borra de la URL en el acto; si la URL ya no lo trae, la página pide un enlace nuevo.
 
-**El stack local entrega el correo a Mailpit.** La bandeja está en **http://127.0.0.1:54324** (el `[local_smtp]` del config del stack) — ahí aparece el enlace, no en el correo real del operador. Sin SMTP configurado (`CRM_SMTP_*`), la API responde lo mismo y no envía nada: el enlace se entrega por el terminal del operador con `scripts/private-identity.ts reset <uuid>`.
+**La instancia efímera del CI entrega el correo a Mailpit.** La bandeja está en **http://127.0.0.1:54324** (el `[local_smtp]` del config de esa instancia) — ahí aparece el enlace, no en el correo real del operador. Sin SMTP configurado (`CRM_SMTP_*`), la API responde lo mismo y no envía nada: el enlace se entrega por el terminal del operador con `scripts/private-identity.ts reset <uuid>`.
 
 ---
 
@@ -265,11 +265,11 @@ La contraseña debe tener **10–50 caracteres** con al menos una mayúscula, un
 Un operador autorizado inscribe la cuenta **por UUID** con una clave nueva en una terminal sin eco; no se leen ni convierten los verificadores de Supabase Auth:
 
 ```bash
-set -a; . ~/supabase-dev/onano-support-dev/private-operator.env; set +a
+set -a; . ~/.supabase-dev/whatsapp-crm/private-operator.cloud.env; set +a
 pnpm --filter @crm/api exec tsx scripts/private-identity.ts enroll <uuid-del-perfil>
 ```
 
-`scripts/dev/local-env.sh` deja el stack local listo (TLS en PostgreSQL, logins dedicados, `.env.stack` de la API y del SPA). No toca `apps/*/.env`: ese archivo es el entorno real.
+El DSN del operador vive **fuera del repo** (`~/.supabase-dev/whatsapp-crm/private-operator.cloud.env`, modo 600). La API nunca lo necesita.
 
 Contrato HTTP, aceptación local con cuentas sintéticas, respaldo/restauración y condiciones de corte: [docs/private-identity.md](docs/private-identity.md) y [docs/private-identity-acceptance.md](docs/private-identity-acceptance.md). El job `private-identity` de CI lo prueba con GoTrue detenido.
 
@@ -403,7 +403,7 @@ Ya no hay signup: la cuenta se inscribe con el CLI del operador, en una terminal
 
 ```bash
 # El DSN del operador vive FUERA del repo.
-set -a; . ~/supabase-dev/onano-support-dev/private-operator.env; set +a
+set -a; . ~/.supabase-dev/whatsapp-crm/private-operator.cloud.env; set +a
 pnpm --filter @crm/api exec tsx scripts/private-identity.ts enroll <uuid-del-perfil>
 ```
 
@@ -464,7 +464,7 @@ El workflow acepta una entrada `controlled_failure` (`unit|lint|build|e2e`) que 
 pnpm --filter @crm/api test src/services/users.test.ts   # un archivo
 pnpm --filter @crm/api test -t "createUser"               # un caso
 pnpm --filter @crm/web test:e2e                           # Playwright
-pnpm --filter @crm/api test:integration                   # E1 contra una base real
+pnpm --filter @crm/api test:integration                   # E1 contra una base real (solo en el CI: el guard rechaza el proyecto del CRM)
 pnpm --filter @crm/web lint                               # oxlint
 ```
 
@@ -480,16 +480,9 @@ La base de datos del CRM es el **proyecto de Supabase en la nube** (`nlhfnryxvpz
 
 ```bash
 pnpm --filter @crm/api db:migrate                       # esquema del repo, en orden
-pnpm --filter @crm/api exec tsx scripts/seed-synthetic.ts   # SOLO contra el stack local
 ```
 
-El **stack local** (Supabase CLI + Docker) es el entorno desechable del CI y de las suites de integración, con datos sintéticos. No es la base de datos del CRM:
-
-```bash
-cd ~/supabase-dev/onano-support-dev && supabase start   # levanta el stack
-bash scripts/dev/local-env.sh                           # escribe apps/*/.env.stack (NO toca apps/*/.env)
-set -a; . apps/api/.env.stack; set +a                   # para trabajar contra el stack
-```
+**No hay un segundo entorno del CRM**: el stack local de Supabase (CLI + Docker) se eliminó (2026-12-03); los datos y la identidad viven **solo** en el proyecto de la nube, y `pnpm dev` corre contra él. El CI levanta su propia instancia efímera en el runner (datos sintéticos): es el único lugar donde las suites que **crean registros** pueden correr. Tres guards lo impiden en cualquier otro destino y fallan con un mensaje claro, en vez de saltarse en silencio: `apps/api/integration/global-setup.ts` (suite de integración), `apps/web/e2e/global-setup.ts` (E2E) y la siembra sintética (`apps/api/scripts/seed-synthetic.ts`).
 
 Hasta el 2026-11-29 el proyecto de la nube se trató como "proyecto anterior" de solo lectura y se creyó que había perdido datos; el usuario verificó que nunca tuvo más información de la que tiene. El registro histórico del incidente queda en `docs/diagnostico-base-compartida.md`.
 
@@ -502,7 +495,7 @@ pnpm --filter @crm/api exec tsx scripts/validate-access-controls.ts          # i
 pnpm --filter @crm/api exec tsx scripts/validate-access-controls.ts --strict # sale con 1 si algo queda PENDIENTE
 ```
 
-El validador corre contra el **stack local** (datos sintéticos): mientras el veredicto diga que ese entorno no puede recibir datos reales, **el stack local se mantiene sintético**. Última corrida: **6 controles OK, 0 pendientes**.
+El validador corre contra el **proyecto de la nube** (el entorno real): mientras el veredicto diga que ese entorno no puede recibir datos reales, **los datos se mantienen sintéticos**. Última corrida: **6 controles OK, 0 pendientes**.
 
 ### Autorización de conversaciones y adjuntos
 
@@ -593,7 +586,7 @@ CLAUDE.md                   # guía de trabajo para agentes y personas
 ## Consideraciones operativas
 
 - **`scripts/db.ts` y los smoke tests usan `DATABASE_URL` (superuser) y la service-role key.** Nunca los apuntes a una base compartida o de producción.
-- **`bash scripts/dev/backup-and-verify-restore.sh` demuestra el respaldo desde disco**: crea un respaldo autocontenido, detiene el origen, lo restaura en otra instancia y verifica identidad, permisos, relación cuenta-chat, historial y bytes del adjunto. Ver `docs/respaldos.md`.
+- **El job de CI (`backup-restore.yml`) demuestra el respaldo desde disco**: crea un respaldo autocontenido sobre su instancia efímera, **detiene el origen**, lo restaura en otra instancia y verifica identidad, permisos, relación cuenta-chat, historial y bytes del adjunto. Ver `docs/respaldos.md`.
 - **El service-role key es un superusuario de la base.** Trátalo como tal. Nunca debe llegar al navegador — por eso vive solo en `apps/api/.env` y `SUPABASE_SECRET_KEY` no tiene prefijo público.
 - **`next dev` reinyecta `apps/api/AGENTS.md`** en cada arranque; no lo borres a mano.
 - **Instancias de dev zombis.** `pnpm -r --parallel` no mata una instancia anterior. Antes de arrancar: `lsof -nP -iTCP:3000 -sTCP:LISTEN`. Matar solo la API no alcanza — la mitad web revienta igual con `EADDRINUSE`.

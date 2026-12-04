@@ -32,7 +32,7 @@ Cómo está protegida:
 | Medida | Estado |
 |---|---|
 | Puertos publicados al host | **ninguno** (`PortBindings` vacío): no se alcanza desde la red |
-| Red | **propia** (`crm_legacy_copy_net`): no comparte red con el stack de desarrollo ni con ningún otro contenedor |
+| Red | **propia** (`crm_legacy_copy_net`): no comparte red con ningún otro contenedor |
 | `pg_hba.conf` | `trust` solo para socket local y loopback; **scram-sha-256** para cualquier otra conexión |
 | Volumen | `crm_legacy_copy_data`, dedicado a esta copia |
 | Permisos de los `.env` que la describen | `600` (antes `644`: cualquier usuario de la máquina podía leerlos) |
@@ -86,9 +86,9 @@ El alcance de esa ventana de `644` **no se limita a "los usuarios de la máquina
 2. **Contraseña del superusuario de Postgres** — expone todo el servidor, incluido el vault.
 3. Token de Twilio — solo si el operador confirma que existe uno vigente.
 
-**Cómo y cuándo:** la rotación se hace desde el panel del proyecto (API keys y contraseña de base de datos) **cuando el proyecto alojado vuelva a usarse**; mientras tanto el entorno de desarrollo apunta al stack local y no usa esas credenciales. Desde este entorno **no se puede rotar**: falta `SUPABASE_ACCESS_TOKEN` y el proyecto está en modo consulta —**no se le escribe nunca**. Si se rota, hay que actualizar `apps/api/.env.legacy` en el mismo movimiento, o el entorno local queda apuntando a una credencial muerta.
+**Cómo y cuándo:** la rotación se hace desde el panel del proyecto (API keys y contraseña de base de datos). Ese proyecto es **hoy la base de datos del CRM** (desde el 2026-11-30): la rotación se coordina con una ventana de mantenimiento y obliga a actualizar `apps/api/.env` en el mismo movimiento, o la aplicación queda apuntando a una credencial muerta. Desde este entorno **no se puede rotar**: falta `SUPABASE_ACCESS_TOKEN`.
 
-**Prioridad recomendada:** `service_role` **antes** que el token de Twilio, y solo cuando el proyecto alojado vuelva a estar en uso (mientras tanto no se usa: el entorno de desarrollo apunta al stack local).
+**Prioridad recomendada:** `service_role` **antes** que el token de Twilio: el proyecto alojado es hoy la base de datos del CRM y su service role es la llave más valiosa del tablero.
 
 ## 4 · Lo que NO es una exposición
 

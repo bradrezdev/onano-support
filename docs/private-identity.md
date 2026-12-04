@@ -1,6 +1,6 @@
 # Identidad del CRM: `crm_identity.users`
 
-**Estado (2026-11-30):** el corte está aplicado en el **proyecto de Supabase en la nube**, que es la base de datos del CRM. `public.profiles.id` referencia `crm_identity.users(id)`, `auth.users` quedó vacío y el CRM autentica **solo** contra `crm_identity.users`: no hay modo heredado, no hay JWT y no queda ninguna tabla de cuentas en `auth`. El stack local sigue existiendo como entorno desechable para el CI y las pruebas, y ahí el corte también está aplicado.
+**Estado (2026-11-30):** el corte está aplicado en el **proyecto de Supabase en la nube**, que es la base de datos del CRM. `public.profiles.id` referencia `crm_identity.users(id)`, `auth.users` quedó vacío y el CRM autentica **solo** contra `crm_identity.users`: no hay modo heredado, no hay JWT y no queda ninguna tabla de cuentas en `auth`. No hay un segundo entorno del CRM: el stack local se eliminó (2026-12-03) y el CI trabaja sobre su propia instancia efímera en el runner (datos sintéticos), con el corte también aplicado.
 
 **Local acceptance:** [API contract and isolated test results](private-identity-acceptance.md). “Preserve the account” means preserve its UUID, profile and RBAC, never read or migrate a legacy password verifier.
 
@@ -8,7 +8,7 @@ La identidad vive en un esquema propio que no está expuesto en la API de datos 
 
 ## Password policy
 
-**10–50 caracteres** con al menos una mayúscula, una minúscula, un número y un símbolo. La regla vive en un solo lugar: `passwordProblem()` en `apps/api/src/services/private-auth/crypto.ts`; la API, la SPA y el CLI del operador la usan. El verificador es Argon2id (`m=65536,t=3,p=1`, PHC) y solo existe en `crm_identity.users`.
+**10–50 caracteres** con al menos una mayúscula, una minúscula, un número y un símbolo. La regla vive en un solo lugar: `passwordPolicyProblem()` en `apps/api/src/services/private-auth/password-policy.ts` (puro, sin dependencias); la API, la SPA (alias `@policy`) y el CLI del operador la usan. `passwordProblem()` en `crypto.ts` solo renderiza el mensaje para la API. El verificador es Argon2id (`m=65536,t=3,p=1`, PHC) y solo existe en `crm_identity.users`.
 
 ## Runtime configuration
 
@@ -23,16 +23,14 @@ The CRM needs four things, and nothing else:
 
 For self-service recovery add `CRM_SMTP_HOST`, `CRM_SMTP_USER`, `CRM_SMTP_PASSWORD` and `CRM_MAIL_FROM` (approved SMTP endpoint, implicit TLS on port 465). The deployment must run Next.js `after()` work. No email at deployment/enrollment; validate delivery in a synthetic staging inbox before real use. If SMTP is absent/fails, the public flow deliberately gives the same non-enumerating response; verified operator recovery still works. A 15-minute single-use reset token is sent in a fragment, not a session or query string. Opening it does not consume it; after URL scrubbing, reload requires reopening the original link. Successful rotation requires a fresh login.
 
-The identity pool verifies TLS and refuses an admin URL. A hosted deployment uses the provider's trusted CA; a workstation uses the certificate that `scripts/dev/local-env.sh` installs in the local PostgreSQL data volume.
+The identity pool verifies TLS and refuses an admin URL. `CRM_DATABASE_CA_PEM` points to the CA the provider publishes (Supabase Root 2021) in the cloud, and to the self-signed certificate the CI installs in its ephemeral PostgreSQL.
 
-## Local development
+## Operator access
 
-`bash scripts/dev/local-env.sh` leaves the local stack ready for the private identity: it installs a self-signed certificate in the PostgreSQL data volume, enables TLS, creates the two dedicated logins (`crm_auth_runtime` for the API, `crm_auth_operator` for the operator), and writes `apps/api/.env` and `apps/web/.env`.
-
-The operator DSN is written **outside the repository** (`~/supabase-dev/onano-support-dev/private-operator.env`, mode 600). The API never needs it.
+There is no local CRM environment: the cloud project is the only database. The operator DSN is written **outside the repository** (`~/.supabase-dev/whatsapp-crm/private-operator.cloud.env`, mode 600) and the API never needs it.
 
 ```sh
-set -a; . ~/supabase-dev/onano-support-dev/private-operator.env; set +a
+set -a; . ~/.supabase-dev/whatsapp-crm/private-operator.cloud.env; set +a
 pnpm --filter @crm/api exec tsx scripts/private-identity.ts enroll <uuid-del-perfil>
 ```
 

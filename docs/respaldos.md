@@ -41,7 +41,9 @@ queda, porque es el artefacto que permite recrear la cuenta en el destino.
 La restauración se demuestra desde ese directorio, **sin conectarse al
 origen**: se detienen los contenedores del origen, se reconstruye el destino
 con las migraciones del repo y se vuelcan la muestra y los adjuntos desde
-los archivos locales.
+los archivos locales. El origen es siempre una **instancia desechable** (la
+efímera del CI): la base del CRM en la nube nunca se detiene ni se destruye,
+y sus respaldos son los de la plataforma.
 
 ## Por qué el manifiesto lleva lo que lleva
 
@@ -64,6 +66,12 @@ base limpia y **comprobar que contiene los datos**.
 
 
 ## Cómo se crea
+
+El respaldo se crea **sobre una instancia desechable**: el creador saca el
+volcado del contenedor de Postgres del origen, así que necesita un origen con
+contenedor (la instancia efímera del CI). Por eso `ORIGIN_PROJECT`,
+`ORIGIN_STACK_DIR` y `ORIGIN_DB_CONTAINER` son obligatorios: sin ellos el
+script no sabe qué respaldar y falla en vez de adivinar.
 
 ```bash
 cd apps/api && pnpm exec tsx scripts/create-backup.ts
@@ -89,17 +97,21 @@ El script:
 |---|---|
 | `BACKUPS_DIR` | Directorio donde se crean los respaldos (por omisión `~/supabase-dev/backups`). |
 | `BACKUP_DIR` | Directorio **exacto** de este respaldo. Si ya existe, el creador se niega a escribir. |
-| `ORIGIN_PROJECT` | Id del proyecto del stack de origen (por omisión `onano-support-dev`). |
-| `ORIGIN_DB_CONTAINER` | Contenedor de Postgres del origen. |
-| `ORIGIN_STACK_DIR` | Directorio del stack de origen. |
+| `ORIGIN_PROJECT` | Id del proyecto del stack de origen (obligatorio; el CI usa `onano-support-ci`). |
+| `ORIGIN_DB_CONTAINER` | Contenedor de Postgres del origen (obligatorio). |
+| `ORIGIN_STACK_DIR` | Directorio del stack de origen (obligatorio). |
 
 ## Cómo se verifica
 
-```bash
-bash scripts/dev/backup-and-verify-restore.sh
-```
+El ensayo vive en **CI** (`.github/workflows/backup-restore.yml`): el job
+levanta su instancia efímera, crea el respaldo, **detiene los contenedores
+del origen**, restaura en una segunda instancia con puertos remapeados y
+comprueba que el origen está **inalcanzable** (ni `docker ps` lo muestra
+corriendo ni un `curl` a su URL responde). Si el `curl` respondiera, el
+ensayo fallaría: la demostración sería falsa. El origen se vuelve a
+levantar aunque la restauración falle, y se **comprueba que volvió**.
 
-El orquestador:
+El job:
 
 1. Resuelve la URL del origen (`SUPABASE_URL` del entorno y, si no está,
    `apps/api/.env`). **Si no la puede resolver, falla**: sin esa URL no se
@@ -170,7 +182,8 @@ El orquestador:
 instancia efímera de Supabase. El origen es el stack efímero de CI; el
 destino es una segunda instancia con puertos remapeados. Si el segundo stack
 no arranca por conflictos de puertos o recursos, el job falla y se reporta el
-problema; no se simula un destino.
+problema; no se simula un destino. La base del CRM (el proyecto de la nube)
+no participa: no hay un origen que detener en ella.
 
 ## Identidad privada del CRM
 

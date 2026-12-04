@@ -48,7 +48,7 @@ Lo que la evidencia **sí** permite decir, y lo que no:
 
 - Copia privada separada: contenedor `crm_legacy_copy`, volumen `crm_legacy_copy_data`. Contiene lo inventariado arriba.
 - El **esquema que protege la base vive fuera de la base**: `supabase/migrations/*.sql` en el repo. `public.schema_migrations` es solo contabilidad de lo ya aplicado; si el ledger y el repo discrepan, **el repo manda**.
-- Respaldo del entorno de desarrollo: `scripts/dev/backup-and-verify-restore.sh` (volcado fuera de la base) y `apps/api/scripts/restore-rehearsal.ts` (ensayo estricto de restauración en **otra** instancia de Supabase, con cuenta, chat y archivo sintéticos: si la restauración falla o falta una muestra, el ensayo **falla**; registra destino, actor, fecha, commit y migraciones **fuera de la base**).
+- Respaldo del entorno: el job de CI `backup-restore.yml` (volcado fuera de la base, con el origen desconectado) y `apps/api/scripts/restore-rehearsal.ts` (ensayo estricto de restauración en **otra** instancia de Supabase, con cuenta, chat y archivo sintéticos: si la restauración falla o falta una muestra, el ensayo **falla**; registra destino, actor, fecha, commit y migraciones **fuera de la base**).
 
 ## Qué falta para cerrar el diagnóstico
 

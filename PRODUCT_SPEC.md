@@ -45,10 +45,10 @@ Un usuario elegible conserva su UUID, perfil, rol y permisos; un operador verifi
 | RC1 | Quien olvidó la contraseña pide un enlace desde el login y la cambia sin salir de la aplicación | ✅ | `apps/web/src/pages/PasswordResetPage.tsx` (ruta `/recuperar-clave`) → `POST /api/identity/forgot` + `POST /api/identity/reset` |
 | RC2 | La respuesta es la misma exista o no la cuenta, y también si el envío falla: la pantalla no enumera cuentas | ✅ | la API responde `202 request_received` siempre; el error real queda en la consola |
 | RC3 | El enlace llega con el token de un solo uso en el fragmento y cambia la página al formulario de la contraseña nueva | ✅ | `#reset=…`, se borra de la URL al leerlo y solo se envía al guardar |
-| RC4 | La contraseña cumple 10–50 caracteres con mayúscula, minúscula, número y símbolo | ✅ | `passwordProblem()` en `apps/api/src/services/private-auth/crypto.ts` (API, SPA y CLI del operador) |
+| RC4 | La contraseña cumple 10–50 caracteres con mayúscula, minúscula, número y símbolo | ✅ | `passwordPolicyProblem()` en `apps/api/src/services/private-auth/password-policy.ts` (API, SPA y CLI del operador) |
 | RC5 | El enlace vence, se usa una vez y su rotación invalida las sesiones anteriores | ✅ | `crm_identity.consume_reset` + `crm_identity.rotate_version` |
 
-**El correo lo manda la API, no Supabase.** El enlace sale por el SMTP del CRM (`CRM_SMTP_*`, TLS implícito en 465). En el stack local el catcher de correo es Mailpit (http://127.0.0.1:54324); sin SMTP configurado la respuesta sigue siendo la misma y el enlace se entrega por el terminal del operador.
+**El correo lo manda la API, no Supabase.** El enlace sale por el SMTP del CRM (`CRM_SMTP_*`, TLS implícito en 465). En la instancia efímera del CI el catcher de correo es Mailpit (http://127.0.0.1:54324); sin SMTP configurado la respuesta sigue siendo la misma y el enlace se entrega por el terminal del operador.
 
 [Contrato y aceptación local con cuentas sintéticas](docs/private-identity-acceptance.md) · [Enrolamiento, respaldo y condiciones de corte](docs/private-identity.md).
 
