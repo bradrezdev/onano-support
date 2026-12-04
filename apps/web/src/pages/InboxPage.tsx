@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Inbox, MessageSquare } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { api, ApiError } from '@/lib/api'
+import { useLiveRefresh } from '@/lib/useLiveRefresh'
 import { previewSnippet, type Conversation } from '@/lib/conversations'
 
 /**
@@ -16,18 +17,36 @@ export default function InboxPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  async function fetchItems(): Promise<Conversation[]> {
+    const res = await api.get<{ data: Conversation[] }>('/api/conversations')
+    return res.data
+  }
+
   async function load() {
     setLoading(true)
     setError(null)
     try {
-      const res = await api.get<{ data: Conversation[] }>('/api/conversations')
-      setItems(res.data)
+      setItems(await fetchItems())
     } catch (err) {
       setError((err as ApiError).message)
     } finally {
       setLoading(false)
     }
   }
+
+  /**
+   * The live refresh of the inbox: a new conversation and the unread counters
+   * appear without reloading.
+   *
+   * It goes through the API — the browser holds no data credential — so every
+   * pass re-checks the session and the permissions. The refresh never blanks
+   * the list: a chat that is already on screen stays on screen.
+   */
+  async function refresh() {
+    setItems(await fetchItems())
+  }
+
+  useLiveRefresh(refresh, { intervalMs: 10000 })
 
   useEffect(() => {
     void load()

@@ -18,12 +18,12 @@ S6 · (derivada) El refresco no castiga al servidor: pide solo lo nuevo. Aceptac
 
 ## Tasks
 
-T1 · S1, S2 · inline · hacer honesto el fallo de Twilio: registrar el error real, distinguir credencial / remitente / límites / ventana, y documentar el diagnóstico en `docs/twilio-setup.md`.
-T2 · S1 · paso humano (o API autorizada) · dejar una API Key de Twilio que autentique en `apps/api/.env` y en las variables de Vercel: la clave actual (`SKe5faa3…`) **existe** en la cuenta pero su secreto no autentica (401/8001 en todas las rutas).
-T3 · S4, S6 · inline · `GET /api/conversations/:id?since=` que devuelve solo lo nuevo, con su prueba.
-T4 · S3, S4 · inline · hook de refresco en vivo + `ConversationDetailPage` en vivo, con su prueba.
-T5 · S5 · inline · `InboxPage` en vivo, con su prueba.
-T6 · S1, S2, S3, S4, S5, S6 · inline · verificar: typecheck, tests, lint, build; y actualizar `PRODUCT_SPEC.md` y `AGENTS.md` con lo que cambió.
+T1 · S1, S2 · inline · hacer honesto el fallo de Twilio: registrar el error real, distinguir credencial / remitente / límites / ventana, y documentar el diagnóstico en `docs/twilio-setup.md`. → `05ad14a`
+T2 · S1 · paso humano (o API autorizada) · dejar una API Key de Twilio que autentique en `apps/api/.env` y en las variables de Vercel: la clave actual (`SKe5faa3…`) **existe** en la cuenta pero su secreto no autentica (401/8001 en todas las rutas). → PENDIENTE
+T3 · S4, S6 · inline · `GET /api/conversations/:id?since=` que devuelve solo lo nuevo, con su prueba. → este commit
+T4 · S3, S4 · inline · hook de refresco en vivo + `ConversationDetailPage` en vivo, con su prueba. → este commit
+T5 · S5 · inline · `InboxPage` en vivo, con su prueba. → este commit
+T6 · S1, S2, S3, S4, S5, S6 · inline · verificar: typecheck, tests, lint, build; y actualizar `PRODUCT_SPEC.md` y `AGENTS.md` con lo que cambió. → este commit
 
 ## Log
 
@@ -32,3 +32,12 @@ L1 · 2026-12-03 · "Ya pude recibir el mensaje pero ahora no pude enviar mensaj
 L2 · 2026-12-03 · Diagnóstico del envío: la API Key de `apps/api/.env` (`<SID tapado>`, "ONANO Support CRM", creada 2026-12-03 23:30 UTC) **existe** en la cuenta, pero su par clave/secreto recibe `401` con código Twilio `8001` ("actor doesn't have any assertions") en todas las rutas, incluso en `GET /Accounts/{AC}.json`. El Auth Token de la misma cuenta responde `200`. Conclusión: el secreto no corresponde a la clave (copia/rotación), no es un problema del remitente ni de los límites. Por eso no hay **ningún** registro saliente en la cuenta de Twilio y las filas de `public.messages` quedan `direction='out'`, `twilio_status='failed'`, `twilio_sid=NULL`. El mensaje que ve el agente ("Revisa el estado del remitente y los límites de la cuenta") mandaba a investigar la causa equivocada: la app se tragaba el error de Twilio sin registrarlo ni distinguirlo.
 
 L3 · 2026-12-03 · Diagnóstico del tiempo real: el SPA no tiene **ninguna** suscripción ni polling (cero `setInterval`, cero `EventSource`, cero `supabase.channel()`). `PRODUCT_SPEC.md` (requisito 11) y T14 de `odd/tasks/whatsapp-crm.md` lo dejaron diferido con la idea de `supabase.channel().on('postgres_changes')`. Ese plan ya no es ejecutable: el navegador no tiene credencial de datos y `anon`/`authenticated` no tienen privilegios sobre `public.messages`/`conversations`/`notes` (verificado con `information_schema.role_table_grants`: sin filas). La publicación `supabase_realtime` sí incluye `messages`, pero sin privilegios de lectura la suscripción no entregaría nada. Por eso la decisión es **polling por la API** (S4).
+
+L4 · 2026-12-03 · Decisiones de la implementación:
+- **El cursor va con 60 s de solape** en vez de añadir `updated_at` a `public.messages`. El status callback de Twilio cambia `twilio_status` sin mover `created_at`, así que un cursor exacto se tragaría el cambio de estado de entrega. Una columna y un trigger serían una migración en la base de producción para algo que un minuto de solape resuelve.
+- **El cursor es el último mensaje que el navegador tiene**, no el `last_message_at` de la conversación: si el navegador se quedó atrás, el cursor tiene que ir atrás también, o los mensajes perdidos no volverían nunca.
+- **`?since=` es un parámetro de una ruta que ya existía**, no una ruta nueva: `GET /api/conversations/:id` ya devolvía el detalle y ya comprobaba el acceso.
+- **El refresco vuelve a comprobar permisos** en cada pasada, porque pasa por la API y no por una atajo del navegador.
+
+L5 · 2026-12-03 · Verificación: `pnpm typecheck` (limpio), `pnpm test` (565 pruebas de la API + 125 del SPA, todas en verde), `pnpm lint` (0 errores; los avisos son los preexistentes) y `pnpm build` (las rutas de `/api/*` siguen todas dinámicas). La puerta de forma de despliegue `scripts/assert-no-edge-output.ts` sigue en verde.
+

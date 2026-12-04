@@ -17,6 +17,7 @@ class QueryMock {
   }
   select(...args: unknown[]) { return this.record('select', args) }
   eq(col: string, val: unknown) { return this.record('eq', [col, val]) }
+  gte(col: string, val: unknown) { return this.record('gte', [col, val]) }
   order(col: string, opts?: unknown) { return this.record('order', [col, opts]) }
   limit(n: number) { return this.record('limit', [n]) }
   insert(rows: unknown) { return this.record('insert', [rows]) }
@@ -275,5 +276,52 @@ describe('updateMessageStatusBySid', () => {
       const out = await conv.updateMessageStatusBySid('SMabc', status)
       expect(out.updated).toBe(true)
     }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// getConversationDetail — el cursor del refresco en vivo.
+//
+// El refresco en vivo no puede reenviar el hilo entero en cada tick: el
+// chat más largo se vuelve el más caro. Con `since` el servidor devuelve
+// solo lo posterior al cursor, y la conversación sigue viniendo entera
+// (estado, no leídos, titular) porque eso cambia sin que haya mensaje.
+// ---------------------------------------------------------------------------
+
+describe('getConversationDetail', () => {
+  /** Las consultas del servicio, resueltas por tabla (el orden interna no
+   *  importa: el constructor del hilo se arma antes que el de la fila). */
+  function setDetail(messages: unknown[]) {
+    const queries: Record<string, QueryMock> = {}
+    mockAdmin.from.mockImplementation((table: string) => {
+      const q = new QueryMock()
+      queries[table] = q
+      if (table === 'messages') q.payload = { data: messages, error: null }
+      else q.payload = { data: { id: 'conv-1', contact: null }, error: null }
+      return q
+    })
+    return queries
+  }
+
+  it('sin cursor devuelve el hilo entero', async () => {
+    const queries = setDetail([{ id: 'm-1' }])
+    const out = await conv.getConversationDetail('conv-1')
+    expect(out?.messages).toHaveLength(1)
+    expect(queries['messages']!.ops.find((o) => o.op === 'gte')).toBeFalsy()
+  })
+
+  it('con cursor filtra los mensajes por created_at', async () => {
+    const queries = setDetail([{ id: 'm-2' }])
+    await conv.getConversationDetail('conv-1', '2026-12-04T01:47:31.984Z')
+    const gte = queries['messages']!.ops.find((o) => o.op === 'gte')
+    expect(gte!.args).toEqual(['created_at', '2026-12-04T01:47:31.984Z'])
+  })
+
+  it('la conversación viene entera aunque haya cursor', async () => {
+    const queries = setDetail([])
+    const out = await conv.getConversationDetail('conv-1', '2026-12-04T01:47:31.984Z')
+    expect(out?.conversation.id).toBe('conv-1')
+    // El filtro es del hilo, no de la conversación.
+    expect(queries['conversations']!.ops.find((o) => o.op === 'gte')).toBeFalsy()
   })
 })

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requirePermission } from '@/lib/auth'
-import { parseJson } from '@/lib/validate'
+import { getQuery, parseJson } from '@/lib/validate'
 import {
   getConversationDetail,
   findConversationOrThrow,
@@ -11,6 +11,18 @@ import {
 } from '@/services/conversations'
 
 type Params = { params: Promise<{ id: string }> }
+
+/**
+ * El cursor del refresco en vivo.
+ *
+ * Acepta los dos formatos de ISO 8601 que aparecen aquí: con `Z` (el que
+ * arma el navegador) y con `+00:00` (el que devuelve la base). Un cursor
+ * que no se puede leer es un `400`: una fecha reinterpretada traería el
+ * historial equivocado y el agente leería mensajes que no son del chat.
+ */
+const DetailQuery = z.object({
+  since: z.string().datetime({ offset: true }).optional(),
+})
 
 /**
  * GET /api/conversations/:id — thread detail.
@@ -23,6 +35,19 @@ export async function GET(request: Request, ctx: Params) {
   const auth = await requirePermission(['conversation.read'], request)
   if ('error' in auth) return auth.error
   const { id } = await ctx.params
+
+  const parsed = DetailQuery.safeParse(getQuery(request))
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        code: 'validation_failed',
+        error: 'validation_failed',
+        message: 'Invalid query params',
+        details: parsed.error.issues,
+      },
+      { status: 400 },
+    )
+  }
 
   try {
     const existing = await findConversationOrThrow(id)
@@ -37,7 +62,7 @@ export async function GET(request: Request, ctx: Params) {
       )
     }
 
-    const data = await getConversationDetail(id)
+    const data = await getConversationDetail(id, parsed.data.since ?? null)
     if (!data) {
       return NextResponse.json(
         { code: 'not_found', error: 'not_found', message: 'Conversación no encontrada' },

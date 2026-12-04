@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import { api, ApiError } from '@/lib/api'
 import ConversationDetailPage from './ConversationDetailPage'
 
@@ -425,5 +425,105 @@ describe('ConversationDetailPage — 403 (ya no tienes acceso)', () => {
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'María' })).toBeTruthy())
     expect(screen.queryByText(/ya no tienes acceso a esta conversación/i)).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// La conversación se actualiza sola.
+//
+// El navegador del CRM no tiene credencial de datos: no puede suscribirse a
+// los cambios de la base. La conversación se actualiza preguntando a la API,
+// que además vuelve a comprobar sesión y permisos en cada pasada.
+// ---------------------------------------------------------------------------
+
+describe('ConversationDetailPage — el chat se actualiza solo', () => {
+  const entrante = {
+    id: 'msg-3',
+    conversation_id: 'conv-1',
+    direction: 'in' as const,
+    body: 'Lalala',
+    twilio_sid: null,
+    twilio_status: null,
+    sent_by_id: null,
+    created_at: new Date().toISOString(),
+  }
+
+  /** El detalle entra por `?since=`; lo demás es el panel. */
+  function setupGets(alRefrescar: () => Promise<unknown>) {
+    mockedApi.get.mockImplementation((path: string) => {
+      if (path === '/api/conversations/conv-1') return Promise.resolve(baseDetail)
+      if (path.startsWith('/api/conversations/conv-1?')) return alRefrescar()
+      return Promise.resolve({ data: [] })
+    })
+  }
+
+  /** La pestaña vuelve a la vista: el refresco ocurre de inmediato. */
+  async function vuelveLaVista() {
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+
+  it('un mensaje entrante aparece sin recargar', async () => {
+    setupGets(() => Promise.resolve({ data: { ...baseDetail.data, messages: [entrante] } }))
+
+    render(<ConversationDetailPage />)
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Juan' })).toBeTruthy())
+    expect(screen.queryByText('Lalala')).toBeNull()
+
+    await vuelveLaVista()
+
+    await waitFor(() => expect(screen.getByText('Lalala')).toBeTruthy())
+  })
+
+  it('el refresco pide solo lo que hay después del cursor', async () => {
+    setupGets(() => Promise.resolve({ data: { ...baseDetail.data, messages: [] } }))
+
+    render(<ConversationDetailPage />)
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Juan' })).toBeTruthy())
+
+    await vuelveLaVista()
+
+    await waitFor(() => {
+      const pedidos = mockedApi.get.mock.calls.filter((c) => String(c[0]).includes('?since='))
+      expect(pedidos.length).toBeGreaterThan(0)
+    })
+
+    // El cursor es el último mensaje que tiene el navegador, con un minuto de
+    // solape: el estado de entrega lo cambia Twilio sin mover `created_at`.
+    const ultima = baseDetail.data.messages[0]!.created_at
+    const esperado = new Date(new Date(ultima).getTime() - 60_000).toISOString()
+    const pedido = mockedApi.get.mock.calls.find((c) => String(c[0]).includes('?since='))![0]
+    expect(pedido).toBe(`/api/conversations/conv-1?since=${encodeURIComponent(esperado)}`)
+  })
+
+  it('un 403 en el refresco retira el historial de la pantalla', async () => {
+    setupGets(() => Promise.reject(new ApiError(403, 'forbidden', 'No tienes acceso')))
+
+    render(<ConversationDetailPage />)
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Juan' })).toBeTruthy())
+
+    await vuelveLaVista()
+
+    await waitFor(() =>
+      expect(screen.getByText(/ya no tienes acceso a esta conversación/i)).toBeTruthy(),
+    )
+    expect(screen.queryByText('Hola')).toBeNull()
+  })
+
+  it('un mensaje que vuelve con su estado de entrega actualizado lo trae', async () => {
+    const entregado = {
+      ...baseDetail.data.messages[0]!,
+      twilio_sid: 'SM-1',
+      twilio_status: 'delivered' as const,
+    }
+    setupGets(() => Promise.resolve({ data: { ...baseDetail.data, messages: [entregado] } }))
+
+    render(<ConversationDetailPage />)
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Juan' })).toBeTruthy())
+
+    await vuelveLaVista()
+
+    await waitFor(() => expect(screen.getAllByText('Hola').length).toBe(1))
   })
 })

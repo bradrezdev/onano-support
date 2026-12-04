@@ -362,22 +362,41 @@ export async function updateMessageStatusBySid(
   return { updated: ((data ?? []) as { id: string }[]).length > 0 }
 }
 
-export async function getConversationDetail(id: string): Promise<{
+/**
+ * El detalle de una conversación: la fila y su hilo.
+ *
+ * `since` es el cursor del refresco en vivo: cuando viene, solo se devuelven
+ * los mensajes posteriores a ese instante. La CONVERSACIÓN siempre viene
+ * entera (estado, no leídos, titular), porque eso es lo que cambia sin que
+ * haya un mensaje nuevo — una asignación, un cierre.
+ *
+ * El cursor se compara con `gte` y no con `gt`: dos mensajes pueden compartir
+ * el mismo `created_at`, y con `gt` el segundo se perdería. El que se repite
+ * lo descarta el cliente por id.
+ */
+export async function getConversationDetail(
+  id: string,
+  since?: string | null,
+): Promise<{
   conversation: ConversationDetailRow
   messages: MessageRow[]
 } | null> {
   const admin = createSupabaseAdminClient()
+
+  let messagesQuery = admin
+    .from('messages')
+    .select('id, conversation_id, direction, body, media_urls, twilio_sid, twilio_status, sent_by_id, created_at')
+    .eq('conversation_id', id)
+    .order('created_at', { ascending: true })
+  if (since) messagesQuery = messagesQuery.gte('created_at', since)
+
   const [{ data: conv, error: cErr }, { data: msgs, error: mErr }] = await Promise.all([
     admin
       .from('conversations')
       .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name, country)')
       .eq('id', id)
       .maybeSingle<ConversationDetailRow>(),
-    admin
-      .from('messages')
-      .select('id, conversation_id, direction, body, media_urls, twilio_sid, twilio_status, sent_by_id, created_at')
-      .eq('conversation_id', id)
-      .order('created_at', { ascending: true }),
+    messagesQuery,
   ])
   if (cErr) throw cErr
   if (mErr) throw mErr

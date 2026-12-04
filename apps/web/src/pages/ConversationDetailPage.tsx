@@ -7,16 +7,34 @@ import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
 import { clearDraft, draftKey, readDraft, writeDraft } from '@/lib/drafts'
+import { useLiveRefresh } from '@/lib/useLiveRefresh'
 import { ConversationDetailPanel } from '@/components/conversation/ConversationDetailPanel'
-import type {
-  ConversationDetail,
-  ConversationMessage,
+import {
+  liveCursor,
+  mergeConversationMessages,
+  type ConversationDetail,
+  type ConversationMessage,
 } from '@/lib/conversations'
 
 interface AssignableAgent {
   id: string
   display_name: string | null
   role: 'admin' | 'supervisor' | 'soporte'
+}
+
+/**
+ * Mezcla el detalle que llega con el que ya está en pantalla.
+ *
+ * La fila de la conversación se toma tal cual: el estado, los no leídos y el
+ * titular cambian sin que haya un mensaje nuevo. El hilo se une por id, para
+ * que el refresco no repita lo que ya se ve y para que un mensaje que vuelve
+ * con su estado de entrega actualizado lo traiga.
+ */
+function merge(incoming: ConversationDetail, prev: ConversationDetail): ConversationDetail {
+  return {
+    conversation: incoming.conversation,
+    messages: mergeConversationMessages(prev.messages, incoming.messages),
+  }
 }
 
 /**
@@ -158,7 +176,7 @@ export default function ConversationDetailPage() {
     setError(null)
     try {
       const d = await api.get<{ data: ConversationDetail }>(`/api/conversations/${id}`)
-      setDetail(d.data)
+      setDetail((prev) => (prev ? merge(d.data, prev) : d.data))
       // The chat is readable: the withdrawal notice of a previous chat (or a
       // previous attempt) does not follow the operator to this one.
       setAccessLost(false)
@@ -173,6 +191,34 @@ export default function ConversationDetailPage() {
       setLoading(false)
     }
   }
+
+  /**
+   * El refresco en vivo: pregunta solo lo nuevo y lo mezcla con lo que ya
+   * está en pantalla.
+   *
+   * Pasa por la API y no por una suscripción porque el navegador no tiene
+   * credencial de datos: cada pasada vuelve a comprobar la sesión y los
+   * permisos, que es justo lo que hace segura una pantalla compartida.
+   */
+  async function refresh() {
+    if (!id) return
+    try {
+      const cursor = detail ? liveCursor(detail.messages) : null
+      const query = cursor ? `?since=${encodeURIComponent(cursor)}` : ''
+      const d = await api.get<{ data: ConversationDetail }>(`/api/conversations/${id}${query}`)
+      setDetail((prev) => (prev ? merge(d.data, prev) : d.data))
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        // El chat dejó de ser legible: el historial sale de la pantalla, igual
+        // que en la carga inicial.
+        withdrawAccess()
+        return
+      }
+      throw err
+    }
+  }
+
+  useLiveRefresh(refresh, { intervalMs: 3000, enabled: Boolean(id) && !accessLost })
 
   useEffect(() => {
     if (id) void load()
@@ -266,9 +312,7 @@ export default function ConversationDetailPage() {
         prev
           ? {
               ...prev,
-              messages: prev.messages.some((m) => m.id === res.data.id)
-                ? prev.messages
-                : [...prev.messages, res.data],
+              messages: mergeConversationMessages(prev.messages, [res.data]),
             }
           : prev,
       )

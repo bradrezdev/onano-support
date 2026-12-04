@@ -255,7 +255,7 @@ Todos los requisitos en ✅, los criterios técnicos cumplidos y la sección "Po
     → Estado: ✅. `tickets.priority` enum (low/normal/high/urgent) + `tickets.due_at` + índice parcial `tickets_due_open_idx` (D1). UI en `TicketDetailPage`: panel "Triaje" con selector de prioridad, fecha de vencimiento y botón "Marcar como mayor". Guard `ticket.markMajor` separado de `ticket.update` para que dar permisos de marcar mayor no le abra la puerta a editar cualquier campo.
 
 11. **Avisos cuando te asignan algo, te piden apoyo o llega un mensaje.** Nadie mira la pantalla todo el día; es el timbre de la casa.
-    → Estado: ❌. Requiere Realtime en `ConversationDetailPage` + notificaciones in-app para asignación/apoyo.
+    → Estado: ✅ parcial. **La conversación se actualiza sola**: con un chat abierto, el mensaje entrante aparece sin recargar, y la bandeja muestra los chats nuevos y los contadores de no leídos sin recargar. No es Realtime de Supabase: el navegador no tiene credencial de datos (`anon`/`authenticated` no tienen privilegios sobre `public.messages`), así que el refresco pasa por la API (`GET /api/conversations/:id?since=`), que además vuelve a comprobar sesión y permisos en cada pasada. **Falta** el aviso en pantalla cuando te asignan un chat o te piden apoyo: no hay notificación in-app.
 
 12. **Desactivar usuarios en vez de borrarlos.** Si alguien deja la empresa, pierde el acceso pero su historial se queda. Quitas el gafete, no borras su nombre del libro.
     → Estado: ✅ parcial — `suspended_at` + `deleted_at` en `profiles` (ver `apps/api/src/services/users.ts` y `users.test.ts`).
@@ -264,7 +264,7 @@ Todos los requisitos en ✅, los criterios técnicos cumplidos y la sección "Po
     → Estado: ❌. 2FA no implementado. Backup policy pendiente. Retención/exportación por definir.
 
 14. **Las reglas de WhatsApp a la vista.** WhatsApp solo deja escribir libremente durante las 24 horas posteriores al último mensaje del cliente; después, solo con plantillas aprobadas. Muestra si esa ventana sigue abierta y si cada mensaje fue enviado, entregado, leído o falló. Si no, tu equipo creerá que respondió y el cliente nunca lo recibió.
-    → Estado: ❌. No hay tracking de ventana 24h ni estados `delivered/read/failed` por mensaje (más allá de `twilio_status` recibido vía webhook).
+    → Estado: ❌. El estado de entrega por mensaje ya se ve en el chat (`twilio_status`, que llega por webhook) y **ahora se actualiza solo** con el refresco en vivo, pero no hay seguimiento de la ventana de 24 h: la API la respeta al enviar (`window_closed`, 409) y no la muestra.
 
 15. **Evitar clientes duplicados, usando el teléfono como identificador y ofreciendo "crear cliente" cuando escriba un número desconocido.** Dos carpetas para el mismo cliente parten su historial.
     → Estado: ✅ parcial. `contacts.whatsapp_number` es UNIQUE y se normaliza a E.164 antes de guardar (`normalizePhone`), así que "+34 612 345 678" y "612345678" son la misma persona. La búsqueda (C3) usa la misma normalización, y T3 ofrece "crear contacto" inline con el botón deshabilitado si el teléfono ya existe. Falta el diálogo proactivo en el inbox cuando llega un número desconocido por webhook (hoy el webhook salta silenciosamente si no encuentra el contacto).
