@@ -45,6 +45,7 @@ jobs:
       # 1 · Origen efímero (mismo patrón que ci.yml).
       # ------------------------------------------------------------------
       - name: Start ephemeral origin
+        id: start_origin
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sb-origin/supabase"
@@ -159,33 +160,24 @@ jobs:
       # ------------------------------------------------------------------
       # 5 · Reanudar el origen (incluso si la restauración falló).
       # ------------------------------------------------------------------
+      - name: Release ephemeral restore stack
+        if: always() && steps.restore.outcome != 'skipped'
+        env:
+          RESTORE_STACK_DIR: ${{ runner.temp }}/sb-restore
+        run: |
+          if [ -f "$RESTORE_STACK_DIR/supabase/config.toml" ]; then
+            if ! supabase stop --workdir "$RESTORE_STACK_DIR" --project-id onano-support-restore; then
+              echo "::warning::No se pudo detener la instancia efímera de restauración"
+            fi
+          fi
+
       - name: Restart origin containers
-        if: always()
+        id: restart_origin
+        if: always() && steps.start_origin.outcome == 'success'
         env:
           ORIGIN_PROJECT: onano-support-ci
           ORIGIN_DB_CONTAINER: supabase_db_onano-support-ci
-        run: |
-          set -euo pipefail
-          ORIGIN_CONTAINERS=(
-            "${ORIGIN_DB_CONTAINER}"
-            "supabase_rest_${ORIGIN_PROJECT}"
-            "supabase_auth_${ORIGIN_PROJECT}"
-            "supabase_kong_${ORIGIN_PROJECT}"
-            "supabase_storage_${ORIGIN_PROJECT}"
-          )
-          docker start "${ORIGIN_CONTAINERS[@]}" > /dev/null 2>&1 || true
-          sleep 2
-          PENDIENTES=""
-          for c in "${ORIGIN_CONTAINERS[@]}"; do
-            if ! docker ps --format '{{.Names}}' | grep -qx "${c}"; then
-              PENDIENTES="${PENDIENTES}${c} "
-            fi
-          done
-          if [ -n "${PENDIENTES}" ]; then
-            echo "::error::El origen no volvió a levantar: ${PENDIENTES}"
-            exit 1
-          fi
-          echo "Origen reanudado."
+        run: bash scripts/ci/restart-supabase-origin.sh
 
       - name: Print registry record
         if: always()
@@ -205,4 +197,5 @@ jobs:
             echo ""
             echo "backup_dir: \`${{ steps.create_backup.outputs.backup_dir || 'n/d' }}\`"
             echo "restore_exit: \`${{ steps.restore.outcome }}\`"
+            echo "origin_restart: \`${{ steps.restart_origin.outcome }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

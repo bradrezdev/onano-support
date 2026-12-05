@@ -56,10 +56,11 @@ test.describe('lote de fixes', () => {
   // Fix 6 + 7: renames.
   test('sidebar reads Proyectos and Clientes', async ({ page }) => {
     await page.goto('/')
-    await expect(page.getByRole('link', { name: /clientes/i })).toBeVisible()
-    await expect(page.getByRole('link', { name: /proyectos/i })).toBeVisible()
-    await expect(page.getByRole('link', { name: /^contactos$/i })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: /^temas$/i })).toHaveCount(0)
+    const sidebar = page.getByRole('navigation', { name: 'Navegación principal' })
+    await expect(sidebar.getByRole('link', { name: 'Clientes', exact: true })).toBeVisible()
+    await expect(sidebar.getByRole('link', { name: 'Proyectos', exact: true })).toBeVisible()
+    await expect(sidebar.getByRole('link', { name: 'Contactos', exact: true })).toHaveCount(0)
+    await expect(sidebar.getByRole('link', { name: 'Temas', exact: true })).toHaveCount(0)
   })
 
   test('clientes and proyectos pages carry the new headings', async ({ page }) => {
