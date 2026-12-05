@@ -14,6 +14,8 @@ import {
   LayoutDashboard,
   MoreHorizontal,
   UserRound,
+  ClipboardList,
+  Settings,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
@@ -27,6 +29,14 @@ const items = [
   { to: '/contacts', label: 'Clientes', icon: Users, permission: 'contact.read' },
   { to: '/tickets', label: 'Incidencias', icon: Ticket, permission: 'ticket.read' },
   { to: '/pipeline', label: 'Flujos de trabajo', icon: Layers, permission: 'ticket.read' },
+] as const
+
+const administrationPermissions = [
+  'admin.viewAccounts',
+  'admin.manageRoles',
+  'admin.viewAudit',
+  'category.create',
+  'theme.create',
 ] as const
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -48,10 +58,14 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const showThemes = canWith(profile, 'theme.create')
   const showAudit = canWith(profile, 'admin.viewAudit')
   const showTrash = canWith(profile, 'ticket.delete')
+  const showSupervision = canWith(profile, 'conversation.reassign')
+  const showAdmin = administrationPermissions.some((permission) => canWith(profile, permission))
 
   const visible = items.filter((item) => !('permission' in item) || canWith(profile, item.permission))
   const secondaryLinks = (
     <>
+      {showSupervision && <NavLink to="/supervision" className={navLinkClass}><ClipboardList size={16} /> Supervisión</NavLink>}
+      {showAdmin && <NavLink to="/administracion" className={navLinkClass}><Settings size={16} /> Administración</NavLink>}
 
         {showUsers && (
           <NavLink to="/users" className={navLinkClass}>

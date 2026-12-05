@@ -23,6 +23,8 @@ import TrashPage from '@/pages/TrashPage'
 import RolesPage from '@/pages/RolesPage'
 import RoleColorsPage from '@/pages/RoleColorsPage'
 import ProfilePage from '@/pages/ProfilePage'
+import SupervisionPage from '@/pages/SupervisionPage'
+import AdminHomePage from '@/pages/AdminHomePage'
 
 export const router = createBrowserRouter(
   [
@@ -37,6 +39,8 @@ export const router = createBrowserRouter(
           children: [
             { path: '/', element: <DashboardPage /> },
             { path: '/profile', element: <ProfilePage /> },
+            { element: <RoleGuard allow={['conversation.reassign']} />, children: [{ path: '/supervision', element: <SupervisionPage /> }] },
+            { element: <RoleGuard allow={['admin.viewAccounts', 'admin.manageRoles', 'admin.viewAudit', 'category.create', 'theme.create']} />, children: [{ path: '/administracion', element: <AdminHomePage /> }] },
             { path: '/inbox/:id?', element: <ConversationDetailPage /> },
             { path: '/contacts', element: <ContactsPage /> },
             { path: '/contacts/:id', element: <ContactDetailPage /> },
