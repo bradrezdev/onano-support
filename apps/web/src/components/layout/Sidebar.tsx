@@ -27,7 +27,7 @@ const items = [
   // "Clientes", not "Contactos": the records here are the people the company
   // serves, not a directory of contacts to call. They have no login.
   { to: '/contacts', label: 'Clientes', icon: Users, permission: 'contact.read' },
-  { to: '/tickets', label: 'Incidencias', icon: Ticket, permission: 'ticket.read' },
+  { to: '/incidencias', label: 'Incidencias', icon: Ticket, permission: 'ticket.read' },
   { to: '/pipeline', label: 'Flujos de trabajo', icon: Layers, permission: 'ticket.read' },
 ] as const
 
@@ -109,7 +109,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           </NavLink>
         )}
         {showTrash && (
-          <NavLink to="/tickets/trash" end className={navLinkClass}>
+          <NavLink to="/incidencias/papelera" end className={navLinkClass}>
             <Trash2 size={16} />
             Papelera
           </NavLink>
@@ -156,7 +156,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
       <div className="flex h-14 items-center px-4 text-base font-semibold text-[#062A63]">ONANO Soporte</div>
       <nav aria-label="Navegación principal" className="flex-1 space-y-1 overflow-y-auto px-2 py-3">
         {visible.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} end={to === '/' || to === '/tickets' && pathname === '/tickets/trash'} className={navLinkClass}>
+          <NavLink key={to} to={to} end={to === '/' || to === '/incidencias' && pathname === '/incidencias/papelera'} className={navLinkClass}>
             <Icon size={16} />
             {label}
           </NavLink>

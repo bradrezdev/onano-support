@@ -125,7 +125,7 @@ export default function ContactDetailPage() {
           </p>
         </div>
         <Link
-          to={`/tickets/new?contact_id=${contact.id}`}
+          to={`/incidencias/nueva?contact_id=${contact.id}`}
           className="btn-primary shrink-0 text-sm"
         >
           <TicketIcon size={14} />
@@ -279,7 +279,7 @@ function TicketListRow({ ticket }: { ticket: TicketRow }) {
   return (
     <li>
       <Link
-        to={`/tickets/${ticket.id}`}
+        to={`/incidencias/${ticket.id}`}
         className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
       >
         <div className="min-w-0 flex-1">

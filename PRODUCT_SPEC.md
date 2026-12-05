@@ -101,8 +101,10 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 - **T1.** CRUD de tickets; cada ticket está ligado a un cliente.
   - ✅ Hecho — `apps/api/src/app/api/tickets/route.ts` (GET/POST con `contact_id` requerido), `apps/api/src/app/api/tickets/[id]/route.ts`. `apps/web/src/pages/TicketsPage.tsx` + `TicketDetailPage.tsx` + `TicketNewPage.tsx`.
 
-- **T2.** Hilo de comentarios tipo X/Twitter para dar seguimiento al caso (Admin/Supervisor/Soporte pueden responder).
+- **T2.** Notas internas para dar seguimiento a la incidencia; no se envían al cliente. La evidencia y las conversaciones de WhatsApp se muestran por separado y solo si están vinculadas.
   - ✅ Hecho — `apps/api/src/app/api/tickets/[id]/messages/route.ts` + `apps/api/src/services/ticket-messages.ts`. Sanitización con `apps/api/src/lib/sanitize.ts` (TipTap → allowed marks).
+
+- **T7.** ✅ El detalle en `/incidencias/:id` concentra descripción, estado, datos del caso y notas internas. Sin permisos de edición, los datos se muestran como texto. Los enlaces anteriores a `/tickets/:id` siguen funcionando por redirección.
 
 - **T3.** Crear ticket desde un modal: buscar cliente o crearlo ahí mismo si no existe.
   - ✅ Hecho — `TicketNewPage.tsx`: búsqueda por nombre/teléfono/email y, cuando no hay resultados, botón "No es ninguno — crear contacto" que abre el formulario inline. Al crear, el contacto queda seleccionado automáticamente: el usuario vino a escribir un ticket, no a administrar el padrón.
@@ -182,7 +184,7 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
     4. **Mensajes sin abrir**: conversaciones con `unread_count > 0`.
   - UI: `apps/web/src/pages/DashboardPage.tsx` montado en `/`. Cuatro tiles que colapsan al llegar a cero y secciones expandidas solo cuando hay contenido. Sin gráficas (recomendación 8: "tablero debe decir 'qué hago ahora'", no "30 relojes").
   - Migración nueva: `priority` enum + `due_at timestamptz` + índice parcial `tickets_due_open_idx` para que la query de vencidos no escanee tickets sin deadline. Recomendación 10 aterrizada.
-  - `/tickets?assigned_to=me|none&overdue=1` filtra con un atajo: el cliente lo pasa y el admin lo reemplaza por `eq('assigned_to', auth.user.id)` / `is('assigned_to', null)`.
+  - `/incidencias?assigned_to=me|none&overdue=1` filtra con un atajo: el cliente lo pasa y el admin lo reemplaza por `eq('assigned_to', auth.user.id)` / `is('assigned_to', null)`.
 
 - **D2.** ✅ Supervisión incluye «Incidencias vencidas» para quienes tienen permiso de lectura de incidencias. Abre la lista compartida con el filtro de vencidas, sin limitarla a un responsable.
 

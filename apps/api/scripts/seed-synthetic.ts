@@ -26,6 +26,7 @@ const PASSWORD = 'E2E-sintetico-9931'
 const ADMIN_EMAIL = 'e2e.admin@example.test'
 const AGENT_EMAIL = 'e2e.agent@example.test'
 const AGENT2_EMAIL = 'e2e.agent2@example.test'
+const OUTSIDER_EMAIL = 'e2e.outsider@example.test'
 
 /**
  * TLS: el Postgres local NO lo soporta y rechaza la conexión si se le pide.
@@ -100,6 +101,7 @@ async function main() {
   // Un segundo agente: hace falta para probar la toma simultánea del mismo
   // chat y el aislamiento entre agentes.
   const agent2Id = await ensureUser(AGENT2_EMAIL, 'E2E Agente Dos', 'soporte')
+  await ensureUser(OUTSIDER_EMAIL, 'E2E Agente Ajeno', 'soporte')
 
   // Un rol PERSONALIZADO (no del sistema). La página de colores de rol dice
   // explícitamente que un rol propio solo alcanza `roles.color`, y esa

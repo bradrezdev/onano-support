@@ -270,7 +270,7 @@ export default function UserDetailPage() {
             {tickets.map((t) => (
               <li key={t.id} className="px-4 py-3">
                 <Link
-                  to={`/tickets/${t.id}`}
+                  to={`/incidencias/${t.id}`}
                   className="flex items-center justify-between gap-3 hover:text-indigo-700"
                 >
                   <span className="truncate font-medium text-slate-900">

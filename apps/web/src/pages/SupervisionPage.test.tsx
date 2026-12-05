@@ -27,7 +27,7 @@ function renderSupervision(permissions: Permission[]) {
     <MemoryRouter initialEntries={['/supervision']}>
       <Routes>
         <Route path="/supervision" element={<SupervisionPage />} />
-        <Route path="/tickets" element={<TicketDestination />} />
+        <Route path="/incidencias" element={<TicketDestination />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -39,7 +39,7 @@ describe('SupervisionPage — incidencias vencidas', () => {
   it('opens the shared incidents list with only the overdue filter', async () => {
     renderSupervision(['conversation.reassign', 'ticket.read'])
     fireEvent.click(await screen.findByRole('link', { name: 'Incidencias vencidas' }))
-    expect(screen.getByText('/tickets?overdue=1')).toBeTruthy()
+    expect(screen.getByText('/incidencias?overdue=1')).toBeTruthy()
   })
 
   it('omits the shortcut if the role cannot read incidents', async () => {

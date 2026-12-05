@@ -297,7 +297,7 @@ function TicketCard({
 
   return (
     <Link
-      to={`/tickets/${ticket.id}`}
+      to={`/incidencias/${ticket.id}`}
       ref={setNodeRef}
       style={style}
       className={clsx(
