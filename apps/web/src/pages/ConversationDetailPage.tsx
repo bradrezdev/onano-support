@@ -22,6 +22,7 @@ import { useLiveRefresh } from '@/lib/useLiveRefresh'
 import { ConversationDetailPanel } from '@/components/conversation/ConversationDetailPanel'
 import {
   liveCursor,
+  CONVERSATION_READ_EVENT,
   mergeConversationMessages,
   previewSnippet,
   type Conversation,
@@ -91,12 +92,14 @@ export default function ConversationDetailPage() {
 
   const [detail, setDetail] = useState<ConversationDetail | null>(null)
   const [inboxItems, setInboxItems] = useState<Conversation[]>([])
+  const inboxRequest = useRef(0)
   const [inboxLoading, setInboxLoading] = useState(true)
   const [inboxError, setInboxError] = useState(false)
   const [inboxSearch, setInboxSearch] = useState('')
   const [showAllConversations, setShowAllConversations] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(true)
+  const readInFlight = useRef(new Set<string>())
   const [error, setError] = useState<string | null>(null)
   const [selection, setSelection] = useState<{ chat: string; agent: string; file: File } | null>(null)
   const file = selection?.chat === id && selection.agent === profile?.id ? selection.file : null
@@ -264,15 +267,17 @@ export default function ConversationDetailPage() {
   }, [id])
 
   async function loadInbox() {
+    const sequence = ++inboxRequest.current
     try {
       const response = await api.get<{ data: Conversation[] }>('/api/conversations')
+      if (sequence !== inboxRequest.current) return
       setInboxItems(response.data)
       setInboxError(false)
     } catch (error) {
-      setInboxError(true)
+      if (sequence === inboxRequest.current) setInboxError(true)
       throw error
     } finally {
-      setInboxLoading(false)
+      if (sequence === inboxRequest.current) setInboxLoading(false)
     }
   }
 
@@ -280,6 +285,44 @@ export default function ConversationDetailPage() {
     void loadInbox().catch(() => {})
   }, [])
   useLiveRefresh(loadInbox, { intervalMs: 10000 })
+
+  useEffect(() => {
+    const snapshot = detail?.conversation
+    if (loading || accessLost || !detail || !snapshot || snapshot.id !== id ||
+        !snapshot.last_message_at || snapshot.unread_count <= 0 ||
+        !detail.messages.some((message) => message.created_at === snapshot.last_message_at)) return
+
+    const key = [id, snapshot.last_message_at, snapshot.unread_count, snapshot.assignment_version].join(':')
+    const markRead = async () => {
+      if (document.hidden || readInFlight.current.has(key)) return
+      readInFlight.current.add(key)
+      try {
+        const response = await api.post<{ data: { updated: boolean } }>(`/api/conversations/${id}/read`, {
+          last_message_at: snapshot.last_message_at,
+          unread_count: snapshot.unread_count,
+          assignment_version: snapshot.assignment_version,
+        })
+        if (!response.data.updated) return
+        const isSameSnapshot = (item: Conversation) => item.id === snapshot.id &&
+          item.last_message_at === snapshot.last_message_at && item.unread_count === snapshot.unread_count &&
+          item.assignment_version === snapshot.assignment_version
+        setDetail((previous) => previous && isSameSnapshot(previous.conversation)
+          ? { ...previous, conversation: { ...previous.conversation, unread_count: 0 } }
+          : previous)
+        setInboxItems((previous) => previous.map((item) => isSameSnapshot(item) ? { ...item, unread_count: 0 } : item))
+        window.dispatchEvent(new Event(CONVERSATION_READ_EVENT))
+        if (currentId.current) void loadInbox().catch(() => {})
+      } catch {
+        // Reading still works. The next visible refresh can retry the acknowledgement.
+      } finally {
+        readInFlight.current.delete(key)
+      }
+    }
+
+    void markRead()
+    document.addEventListener('visibilitychange', markRead)
+    return () => document.removeEventListener('visibilitychange', markRead)
+  }, [detail, id, accessLost, loading])
 
   // Only fetch the agent list when a control that needs it is visible.
   useEffect(() => {
@@ -916,8 +959,8 @@ function ConversationRail({
                     {item.assigned_agent?.display_name ??
                       (item.assigned_agent_id ? 'Asignada' : 'Sin asignar')}
                     {item.unread_count > 0 && (
-                      <span className="ml-auto rounded-full bg-[#2f7f85] px-1.5 text-white">
-                        {item.unread_count}
+                      <span className="ml-auto rounded-full bg-[#2f7f85] px-1.5 text-white" title="Mensajes sin leer">
+                        <span className="sr-only">Mensajes sin leer: </span>{item.unread_count}
                       </span>
                     )}
                   </span>

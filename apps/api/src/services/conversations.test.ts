@@ -17,6 +17,8 @@ class QueryMock {
   }
   select(...args: unknown[]) { return this.record('select', args) }
   eq(col: string, val: unknown) { return this.record('eq', [col, val]) }
+  gt(col: string, val: unknown) { return this.record('gt', [col, val]) }
+  or(filter: string) { return this.record('or', [filter]) }
   gte(col: string, val: unknown) { return this.record('gte', [col, val]) }
   order(col: string, opts?: unknown) { return this.record('order', [col, opts]) }
   limit(n: number) { return this.record('limit', [n]) }
@@ -323,5 +325,43 @@ describe('getConversationDetail', () => {
     expect(out?.conversation.id).toBe('conv-1')
     // El filtro es del hilo, no de la conversación.
     expect(queries['conversations']!.ops.find((o) => o.op === 'gte')).toBeFalsy()
+  })
+})
+
+describe('conversation unread state', () => {
+  const support = { id: 'agent-1', role_key: 'soporte' }
+  const snapshot = { last_message_at: '2026-12-05T10:30:00.312491+00:00', unread_count: 3, assignment_version: 8 }
+
+  it('checks for at least one unread conversation in the same scope as the inbox', async () => {
+    const q = setNextFrom({ data: [{ id: 'chat-1' }] })
+    expect(await conv.hasUnreadConversations(support)).toBe(true)
+    expect(q.ops).toMatchObject([
+      { op: 'select', args: ['id'] }, { op: 'gt', args: ['unread_count', 0] }, { op: 'limit', args: [1] },
+      { op: 'or', args: ['assigned_agent_id.eq.agent-1,assigned_agent_id.is.null'] },
+    ])
+  })
+
+  it('does not imply unread messages when a supervisor has none', async () => {
+    const q = setNextFrom({ data: [] })
+    expect(await conv.hasUnreadConversations({ id: 'supervisor', role_key: 'supervisor' })).toBe(false)
+    expect(q.ops.find((op) => op.op === 'or')).toBeUndefined()
+  })
+
+  it('clears only the count, timestamp and assignment version actually seen', async () => {
+    const q = setNextFrom({ data: { id: 'chat-1' } })
+    expect(await conv.markConversationRead('chat-1', support, snapshot)).toBe(true)
+    expect(q.ops).toMatchObject([
+      { op: 'update', args: [{ unread_count: 0 }] }, { op: 'eq', args: ['id', 'chat-1'] },
+      { op: 'eq', args: ['last_message_at', snapshot.last_message_at] },
+      { op: 'eq', args: ['unread_count', snapshot.unread_count] },
+      { op: 'eq', args: ['assignment_version', snapshot.assignment_version] },
+      { op: 'or', args: ['assigned_agent_id.eq.agent-1,assigned_agent_id.is.null'] },
+      { op: 'select', args: ['id'] },
+    ])
+  })
+
+  it('reports no update when a new message or assignment superseded the snapshot', async () => {
+    setNextFrom({ data: null })
+    expect(await conv.markConversationRead('chat-1', support, snapshot)).toBe(false)
   })
 })

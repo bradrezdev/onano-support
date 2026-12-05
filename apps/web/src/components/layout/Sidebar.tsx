@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
   Inbox,
@@ -47,7 +48,15 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
   )
 
-export function Sidebar({ mobile = false }: { mobile?: boolean }) {
+export function Sidebar({ mobile = false, hasUnread = false }: { mobile?: boolean; hasUnread?: boolean }) {
+  const unreadDescription = useId()
+  const unreadDot = (to: string, isMobile = false) => to === '/inbox' && hasUnread && (
+    <>
+      <span aria-hidden="true" className={clsx('h-2 w-2 rounded-full bg-[#087f74] ring-2 ring-white',
+        isMobile ? 'absolute -right-1 -top-0.5' : 'ml-auto shrink-0')} />
+      <span id={unreadDescription} className="sr-only" aria-hidden="true">Hay mensajes sin leer</span>
+    </>
+  )
   const { pathname } = useLocation()
   const { profile } = useAuthStore()
 
@@ -123,11 +132,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
     return (
       <nav aria-label="Navegación móvil" className="relative z-30 flex shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
         {primary.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} className={({ isActive }) => clsx(
+          <NavLink key={to} to={to} aria-describedby={to === '/inbox' && hasUnread ? unreadDescription : undefined} className={({ isActive }) => clsx(
             'flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-xs',
             isActive ? 'bg-[#f0f7f7] font-semibold text-[#246c72]' : 'text-slate-600',
           )}>
-            <Icon size={18} />
+            <span className="relative"><Icon size={18} />{unreadDot(to, true)}</span>
             <span className="truncate">{label}</span>
           </NavLink>
         ))}
@@ -156,9 +165,10 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
       <div className="flex h-14 items-center px-4 text-base font-semibold text-[#062A63]">ONANO Soporte</div>
       <nav aria-label="Navegación principal" className="flex-1 space-y-1 overflow-y-auto px-2 py-3">
         {visible.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} end={to === '/' || to === '/incidencias' && pathname === '/incidencias/papelera'} className={navLinkClass}>
+          <NavLink key={to} to={to} end={to === '/' || to === '/incidencias' && pathname === '/incidencias/papelera'} aria-describedby={to === '/inbox' && hasUnread ? unreadDescription : undefined} className={navLinkClass}>
             <Icon size={16} />
             {label}
+            {unreadDot(to)}
           </NavLink>
         ))}
         {secondaryLinks}

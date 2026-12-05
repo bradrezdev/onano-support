@@ -485,7 +485,7 @@ describe('ConversationDetailPage — el chat se actualiza solo', () => {
   it('el refresco pide solo lo que hay después del cursor', async () => {
     setupGets(() => Promise.resolve({ data: { ...baseDetail.data, messages: [] } }))
 
-    render(<ConversationDetailPage />)
+    await act(async () => { render(<ConversationDetailPage />) })
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Juan' })).toBeTruthy())
 
     await vuelveLaVista()
@@ -552,5 +552,38 @@ describe('ConversationDetailPage — pedir apoyo como Soporte', () => {
 
     fireEvent.change(picker, { target: { value: 'agent-2' } })
     expect(mockedApi.post).toHaveBeenCalledWith('/api/conversations/conv-1/escalate', { to_user_id: 'agent-2' })
+  })
+})
+
+describe('unread messages', () => {
+  it('marks an opened chat read only after the last message is loaded and removes its badge', async () => {
+    const last_message_at = baseDetail.data.messages[0]!.created_at
+    const conversation = { ...baseDetail.data.conversation, last_message_at, unread_count: 3 }
+    const loaded = { data: { ...baseDetail.data, conversation } }
+    const body = { last_message_at, unread_count: 3, assignment_version: 1 }
+    let wasRead = false
+    setupGets()
+    const fallback = mockedApi.get.getMockImplementation()!
+    mockedApi.get.mockImplementation((path: string) => {
+      if (path === '/api/conversations/conv-1') return Promise.resolve(loaded)
+      if (path === '/api/conversations') return Promise.resolve({ data: [{ ...conversation, unread_count: wasRead ? 0 : 3 }] })
+      return fallback(path)
+    })
+    mockedApi.post.mockImplementation(async () => {
+      wasRead = true
+      return { data: { updated: true } }
+    })
+    render(<ConversationDetailPage />)
+    await waitFor(() => expect(mockedApi.post).toHaveBeenCalledWith('/api/conversations/conv-1/read', body))
+    await waitFor(() => expect(screen.queryByTitle('Mensajes sin leer')).toBeNull())
+  })
+
+  it('does not clear a newer message missing from the returned thread', async () => {
+    const conversation = { ...baseDetail.data.conversation, last_message_at: '2026-12-05T10:30:00Z', unread_count: 4 }
+    setupGets()
+    mockedApi.get.mockResolvedValueOnce({ data: { ...baseDetail.data, conversation } })
+    render(<ConversationDetailPage />)
+    await screen.findByRole('heading', { level: 1, name: 'Juan' })
+    expect(mockedApi.post).not.toHaveBeenCalled()
   })
 })

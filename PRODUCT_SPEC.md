@@ -206,7 +206,7 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 | Adjuntos (Storage propio, no solo `media_urls` Twilio) | Should | ✅ 2026-10-21 (W1: adjuntar mensajes al ticket; bucket `whatsapp-media`, los sirve la API) |
 | Menciones `@` y notificaciones | Later | ❌ |
 | Respuestas rápidas | Later | — |
-| Estado de conversación + indicador de no leídos | Should — `unread_count` ya existe en `conversations` | ✅ 2026-10-21 (D1: tile «Sin abrir») |
+| Estado de conversación + indicador de no leídos | Should — `unread_count` ya existe en `conversations` | ✅ Bandeja y punto en «Conversaciones». El contador compartido baja cuando se carga el último mensaje en el chat visible; una actualización atrasada no borra mensajes nuevos. |
 | Filtros y vistas guardadas | Should |
 | Búsqueda global | Should |
 | Exportar CSV | Later |
