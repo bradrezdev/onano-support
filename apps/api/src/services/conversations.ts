@@ -194,7 +194,6 @@ export async function listConversations(filter: {
       q = q.eq('assigned_agent_id', filter.assigned_agent_id)
     }
   }
-
   const { data, error } = await q
   if (error) throw error
   return (data ?? []) as unknown as ConversationWithContact[]

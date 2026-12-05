@@ -72,6 +72,7 @@ export default function ConversationDetailPage() {
   const profile = useAuthStore((s) => s.profile)
   const canReply = canWith(profile, 'conversation.assign')
   const canReassign = canWith(profile, 'conversation.reassign')
+  const canEscalate = canWith(profile, 'conversation.escalate')
 
   /**
    * The permissions of the panel are the permissions of EACH SECTION, not of
@@ -278,7 +279,7 @@ export default function ConversationDetailPage() {
 
   // Only fetch the agent list when a control that needs it is visible.
   useEffect(() => {
-    if (!canReassign) return
+    if (!canReassign && !canEscalate) return
     void (async () => {
       try {
         const res = await api.get<{ data: AssignableAgent[] }>('/api/users/assignable')
@@ -287,7 +288,7 @@ export default function ConversationDetailPage() {
         // Non-fatal: the pickers just stay empty.
       }
     })()
-  }, [canReassign])
+  }, [canReassign, canEscalate])
 
   async function take() {
     setBusy(true)
@@ -536,23 +537,22 @@ export default function ConversationDetailPage() {
                   Transferir
                 </button>
 
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) void askForHelp(e.target.value)
-                  }}
-                  disabled={busy}
-                  className="input text-sm"
-                  aria-label="Pedir apoyo"
-                >
-                  <option value="">Pedir apoyo a…</option>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.display_name ?? a.id.slice(0, 8)} ({a.role})
-                    </option>
-                  ))}
-                </select>
               </>
+            )}
+
+            {canEscalate && !isUnassigned && agents.length > 0 && (
+              <select
+                value=""
+                onChange={(e) => { if (e.target.value) void askForHelp(e.target.value) }}
+                disabled={busy}
+                className="input min-h-11 text-sm"
+                aria-label="Solicitar apoyo de supervisión"
+              >
+                <option value="">Solicitar apoyo…</option>
+                {agents.filter((agent) => agent.role === 'supervisor' || agent.role === 'admin').map((agent) => (
+                  <option key={agent.id} value={agent.id}>{agent.display_name ?? 'Supervisor'} ({agent.role})</option>
+                ))}
+              </select>
             )}
 
             {!canReassign && !isUnassigned && (

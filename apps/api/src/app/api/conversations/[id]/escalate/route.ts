@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requirePermission } from '@/lib/auth'
 import { parseJson } from '@/lib/validate'
-import { escalateConversation, ConversationError } from '@/services/conversations'
+import { escalateConversation, ConversationError, findConversationOrThrow, canWriteConversation } from '@/services/conversations'
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -20,6 +20,15 @@ export async function POST(request: Request, ctx: Params) {
   const auth = await requirePermission(['conversation.escalate'], request)
   if ('error' in auth) return auth.error
   const { id } = await ctx.params
+  try {
+    const conversation = await findConversationOrThrow(id)
+    if (!canWriteConversation(auth.user, conversation)) {
+      return NextResponse.json({ code: 'forbidden', message: 'Solo el titular puede solicitar apoyo para esta conversación.' }, { status: 403 })
+    }
+  } catch (err) {
+    if (err instanceof ConversationError) return NextResponse.json({ code: err.code, message: err.message }, { status: err.status })
+    return NextResponse.json({ code: 'db_error', message: (err as Error).message }, { status: 500 })
+  }
 
   const parsed = await parseJson(request, EscalateBody)
   if ('error' in parsed) return parsed.error
