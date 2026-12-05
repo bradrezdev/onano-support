@@ -29,6 +29,7 @@ export async function GET(request: Request) {
     trashed?: boolean
     /** Only tickets past their due date. NULL due_at is never overdue. */
     overdue?: boolean
+    active?: boolean
     priority?: string
     page?: number
     limit?: number
@@ -36,6 +37,7 @@ export async function GET(request: Request) {
     page: (v) => Math.max(1, parseInt(v, 10) || 1),
     limit: (v) => Math.min(100, Math.max(1, parseInt(v, 10) || 50)),
     trashed: (v) => v === '1' || v === 'true',
+    active: (v) => v === '1',
     overdue: (v) => v === '1' || v === 'true',
   })
 
@@ -61,6 +63,7 @@ export async function GET(request: Request) {
   else if (q.assigned_to) query = query.eq('assigned_to', q.assigned_to)
 
   if (q.status) query = query.eq('status', q.status)
+  else if (q.active || q.overdue) query = query.neq('status', 'closed')
   if (q.category_id) query = query.eq('category_id', q.category_id)
   if (q.theme_id) query = query.eq('theme_id', q.theme_id)
   if (q.flow_id) query = query.eq('flow_id', q.flow_id)

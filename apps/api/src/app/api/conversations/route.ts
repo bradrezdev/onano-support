@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth'
 import { parseJson, getQuery } from '@/lib/validate'
 import {
   listConversations,
+  isPrivileged,
   findOrCreateConversationForContact,
   ConversationError,
 } from '@/services/conversations'
@@ -42,13 +43,11 @@ export async function GET(request: Request) {
 
   const filter = parsed.data
   try {
-    // W2: Soporte only sees the conversations they own, plus the unassigned
+    // W2: Non-privileged staff only see the conversations they own, plus the unassigned
     // queue so they can claim one. `mine=true` narrows to their own only.
     const scope =
-      auth.user.role === 'soporte'
-        ? filter.mine
-          ? { assigned_agent_id: auth.user.id }
-          : { assigned_agent_id: auth.user.id, include_unassigned: true }
+      !isPrivileged(auth.user)
+        ? { ...filter, assigned_agent_id: auth.user.id, include_unassigned: !filter.mine }
         : filter
 
     const data = await listConversations(scope)

@@ -97,9 +97,9 @@ describe('GET /api/conversations/[id]/notes — auth', () => {
     expect(mockListNotes).not.toHaveBeenCalled()
   })
 
-  it('returns 403 when the caller does not own the conversation', async () => {
+  it.each(['u-1', null])('returns 403 to another agent when the holder is %s', async (holder) => {
     okAuth('soporte', 'u-9')
-    mockFindConversation.mockResolvedValue({ ...CONVERSATION, assigned_agent_id: 'u-1' })
+    mockFindConversation.mockResolvedValue({ ...CONVERSATION, assigned_agent_id: holder })
 
     const res = await GET(getReq(), ctx('c-1'))
 

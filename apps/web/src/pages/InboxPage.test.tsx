@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, cleanup, waitFor, act } from '@testing-library/react'
 import { api } from '@/lib/api'
-import InboxPage from './InboxPage'
+import ConversationDetailPage from './ConversationDetailPage'
 
 /**
  * La bandeja también es viva: una conversación nueva y los contadores de no
@@ -9,13 +9,18 @@ import InboxPage from './InboxPage'
  * tiene credencial de datos— y nunca deja la lista en blanco: el chat que ya
  * se ve sigue viéndose.
  */
+vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (state: { profile: null }) => unknown) => selector({ profile: null }) }))
+
 vi.mock('react-router-dom', () => ({
+  useParams: () => ({}),
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
   Link: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a {...props}>{children}</a>
   ),
 }))
 
 vi.mock('@/lib/api', () => ({
+  apiFetch: vi.fn(),
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() },
   ApiError: class ApiError extends Error {
     status: number
@@ -57,11 +62,11 @@ async function vuelveLaVista() {
   })
 }
 
-describe('InboxPage — la bandeja se actualiza sola', () => {
+describe('Conversaciones — la bandeja se actualiza sola', () => {
   it('una conversación nueva aparece sin recargar', async () => {
     mockedApi.get.mockResolvedValueOnce({ data: [conversacion('c-1', 'Juan', 0)] })
 
-    render(<InboxPage />)
+    render(<ConversationDetailPage />)
     await waitFor(() => expect(screen.getByText('Juan')).toBeTruthy())
     expect(screen.queryByText('María')).toBeNull()
 
@@ -78,7 +83,7 @@ describe('InboxPage — la bandeja se actualiza sola', () => {
   it('el refresco no deja la lista en blanco', async () => {
     mockedApi.get.mockResolvedValueOnce({ data: [conversacion('c-1', 'Juan', 0)] })
 
-    render(<InboxPage />)
+    render(<ConversationDetailPage />)
     await waitFor(() => expect(screen.getByText('Juan')).toBeTruthy())
 
     mockedApi.get.mockResolvedValue({ data: [conversacion('c-1', 'Juan', 0)] })
@@ -86,19 +91,19 @@ describe('InboxPage — la bandeja se actualiza sola', () => {
 
     // Nunca vuelve el "Cargando…" de la carga inicial.
     await waitFor(() => expect(screen.getByText('Juan')).toBeTruthy())
-    expect(screen.queryByText('Cargando…')).toBeNull()
+    expect(screen.queryByText('Cargando conversaciones…')).toBeNull()
   })
 
   it('un fallo en el refresco deja la lista como estaba', async () => {
     mockedApi.get.mockResolvedValueOnce({ data: [conversacion('c-1', 'Juan', 0)] })
 
-    render(<InboxPage />)
+    render(<ConversationDetailPage />)
     await waitFor(() => expect(screen.getByText('Juan')).toBeTruthy())
 
     mockedApi.get.mockRejectedValue(new Error('offline'))
     await vuelveLaVista()
 
     expect(screen.getByText('Juan')).toBeTruthy()
-    expect(screen.queryByText('Cargando…')).toBeNull()
+    expect(screen.queryByText('Cargando conversaciones…')).toBeNull()
   })
 })

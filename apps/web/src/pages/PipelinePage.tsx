@@ -14,6 +14,7 @@ import {
 } from '@dnd-kit/core'
 import { GripVertical, Inbox } from 'lucide-react'
 import clsx from 'clsx'
+import { canWith } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth'
 import { api, ApiError } from '@/lib/api'
 import type { ThemeWithFlows } from '@/lib/themes'
@@ -31,7 +32,8 @@ interface Ticket {
 
 export default function PipelinePage() {
   const profile = useAuthStore((s) => s.profile)
-  const canMove = profile?.role === 'admin' || profile?.role === 'supervisor' || profile?.role === 'soporte'
+  const canEdit = canWith(profile, 'theme.create')
+  const canMove = canWith(profile, 'ticket.moveFlow')
 
   const [themes, setThemes] = useState<ThemeWithFlows[]>([])
   const [tickets, setTickets] = useState<Ticket[]>([])
@@ -45,7 +47,7 @@ export default function PipelinePage() {
     try {
       const [themesRes, ticketsRes] = await Promise.all([
         api.get<{ data: ThemeWithFlows[] }>('/api/themes'),
-        api.get<{ data: Ticket[] }>('/api/tickets?status=open&limit=200'),
+        api.get<{ data: Ticket[] }>('/api/tickets?active=1&limit=100'),
       ])
       setThemes(themesRes.data)
       setTickets(ticketsRes.data.filter((t) => t.theme_id !== null))
@@ -102,10 +104,10 @@ export default function PipelinePage() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold text-slate-900">Pipeline</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">Flujos de trabajo</h1>
         <p className="mt-1 text-sm text-slate-500">
           {canMove
-            ? 'Arrastra una tarjeta entre flujos para mover el ticket.'
+            ? 'Arrastra una incidencia a otra etapa para actualizar su avance.'
             : 'Vista de solo lectura.'}
         </p>
       </header>
@@ -129,7 +131,7 @@ export default function PipelinePage() {
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >
-          <div className="space-y-6 overflow-x-auto pb-4">
+          <div className="space-y-4">
             {themes.map((theme) => (
               <ThemeRow
                 key={theme.id}
@@ -137,6 +139,7 @@ export default function PipelinePage() {
                 tickets={tickets.filter(
                   (t) => t.theme_id === theme.id || (!t.flow_id && t.theme_id === null),
                 )}
+                canEdit={canEdit}
                 canMove={canMove}
               />
             ))}
@@ -160,16 +163,18 @@ function ThemeRow({
   theme,
   tickets,
   canMove,
+  canEdit,
 }: {
   theme: ThemeWithFlows
+  canEdit: boolean
   tickets: Ticket[]
   canMove: boolean
 }) {
   const themeTickets = tickets.filter((t) => t.theme_id === theme.id)
 
   return (
-    <section>
-      <div className="mb-2 flex items-center gap-2">
+    <section className="min-w-0 rounded-2xl bg-white p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <span
           className="inline-block h-3 w-3 rounded-full border border-slate-200"
           style={{ backgroundColor: theme.color }}
@@ -177,17 +182,17 @@ function ThemeRow({
         />
         <h2 className="text-lg font-medium text-slate-900">{theme.name}</h2>
         <span className="text-xs text-slate-400">
-          {themeTickets.length} ticket{themeTickets.length === 1 ? '' : 's'}
+          {themeTickets.length} incidencia{themeTickets.length === 1 ? '' : 's'}
         </span>
-        <Link
+        {canEdit && <Link
           to={`/themes/${theme.id}`}
           className="text-xs text-indigo-600 hover:text-indigo-700"
         >
-          Editar flujos
-        </Link>
+          Editar etapas
+        </Link>}
       </div>
 
-      <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${theme.flows.length}, minmax(220px, 1fr))` }}>
+      <div className="grid gap-3 overflow-x-auto pb-2" style={{ gridTemplateColumns: `repeat(${theme.flows.length}, minmax(220px, 1fr))` }}>
         {theme.flows.map((flow) => {
           const flowTickets = themeTickets.filter((t) => t.flow_id === flow.id)
           return (
@@ -257,7 +262,7 @@ function FlowColumn({
           <TicketCard key={ticket.id} ticket={ticket} canDrag={canMove} />
         ))}
         {tickets.length === 0 && (
-          <div className="flex flex-1 items-center justify-center rounded border border-dashed border-slate-200 p-3 text-xs text-slate-400">
+          <div className="flex flex-1 items-center justify-center rounded-xl bg-slate-50 p-3 text-xs text-slate-400">
             Vacío
           </div>
         )}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
+import { es } from 'date-fns/locale'
 import { api, ApiError } from '@/lib/api'
 import type { ConversationNote } from '@/lib/conversations'
 import { useConversationSection } from './useConversationSection'
@@ -67,7 +68,7 @@ export function NoteSection({ conversationId, canRead, canCreate }: NoteSectionP
   }
 
   return (
-    <section aria-labelledby="notas" className="space-y-2">
+    <section aria-labelledby="notas" className="space-y-2 rounded-xl bg-[#f0f7f7] p-3">
       <header className="flex items-center justify-between gap-2">
         <h3 id="notas" className="flex items-center gap-2 font-semibold">
           <svg
@@ -100,6 +101,8 @@ export function NoteSection({ conversationId, canRead, canCreate }: NoteSectionP
         )}
       </header>
 
+      <p className="text-xs font-medium text-slate-600">Solo equipo</p>
+
       {section.loading ? (
         <p className="text-sm text-slate-500">Cargando notas…</p>
       ) : section.error ? (
@@ -111,11 +114,11 @@ export function NoteSection({ conversationId, canRead, canCreate }: NoteSectionP
       ) : (
         <ol className="mt-2 space-y-4">
           {section.items.map((note) => (
-            <li key={note.id}>
-              <p className="text-sm leading-6">{note.body}</p>
+            <li key={note.id} className="rounded-lg bg-white px-3 py-2">
+              <p className="whitespace-pre-wrap break-words text-sm leading-6">{note.body}</p>
               <p className="mt-1 text-xs text-slate-600">
                 {note.author?.display_name?.trim() || 'Equipo'} ·{' '}
-                {formatDistanceToNow(new Date(note.created_at), { addSuffix: true })}
+                {formatDistanceToNow(new Date(note.created_at), { addSuffix: true, locale: es })}
               </p>
             </li>
           ))}

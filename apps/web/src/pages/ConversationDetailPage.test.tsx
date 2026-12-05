@@ -18,6 +18,7 @@ import ConversationDetailPage from './ConversationDetailPage'
 let currentConversationId = 'conv-1'
 
 vi.mock('react-router-dom', () => ({
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
   useParams: vi.fn(() => ({ id: currentConversationId })),
   Link: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a {...props}>{children}</a>
@@ -354,10 +355,10 @@ describe('ConversationDetailPage — borrador aislado por (agente, chat)', () =>
 })
 
 describe('ConversationDetailPage — el panel de detalle', () => {
-  it('se abre desde «Detalle del contacto» y vuelve al chat con el foco', async () => {
+  it('se abre desde «Detalles» y vuelve al chat con el foco', async () => {
     await renderLoaded()
 
-    const trigger = screen.getByRole('button', { name: /detalle del contacto/i })
+    const trigger = screen.getByRole('button', { name: /^detalles$/i })
     fireEvent.click(trigger)
 
     // The panel is open: it offers the way back and takes the focus.
@@ -378,7 +379,7 @@ describe('ConversationDetailPage — el panel de detalle', () => {
 
     fireEvent.change(draftBox(), { target: { value: 'Respuesta a medias' } })
 
-    fireEvent.click(screen.getByRole('button', { name: /detalle del contacto/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^detalles$/i }))
     await screen.findByRole('button', { name: /volver al chat/i })
 
     // The chat is not unmounted: the half-written answer is still there.

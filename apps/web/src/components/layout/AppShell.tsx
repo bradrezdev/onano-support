@@ -1,16 +1,20 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 
 export function AppShell() {
+  const { pathname } = useLocation()
+  const chatOpen = /^\/inbox\/.+/.test(pathname)
+
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden">
       <Sidebar />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <Topbar />
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-slate-50 p-4 md:p-6">
+        <div className={chatOpen ? 'hidden shrink-0 lg:block' : 'shrink-0'}><Topbar /></div>
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#f4f6f7] p-2 sm:p-4">
           <Outlet />
         </main>
+        <Sidebar mobile />
       </div>
     </div>
   )

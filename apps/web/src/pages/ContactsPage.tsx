@@ -50,11 +50,11 @@ export default function ContactsPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-center justify-between">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-5">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Clientes</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Personas que contactan por WhatsApp. Se pueden asignar a tickets.
+            Consulta los datos de los clientes que atiendes por WhatsApp.
           </p>
         </div>
         {canCreate && (
@@ -101,28 +101,28 @@ export default function ContactsPage() {
           {search.trim() ? 'Sin resultados.' : 'Aún no hay clientes.'}
         </div>
       ) : (
-        <div className="card overflow-x-auto">
+        <div className="overflow-hidden rounded-2xl bg-white">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-2 font-medium">Nombre</th>
                 <th className="px-4 py-2 font-medium">WhatsApp</th>
-                <th className="px-4 py-2 font-medium">Correo</th>
-                <th className="px-4 py-2 font-medium">País</th>
-                <th className="px-4 py-2 font-medium">Actualizado</th>
+                <th className="hidden md:table-cell px-4 py-2 font-medium">Correo</th>
+                <th className="hidden md:table-cell px-4 py-2 font-medium">País</th>
+                <th className="hidden md:table-cell px-4 py-2 font-medium">Actualizado</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {contacts.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-50">
                   <td className="px-4 py-2 font-medium text-slate-900">
-                    <Link to={`/contacts/${c.id}`} className="hover:underline">
+                    <Link to={`/contacts/${c.id}`} className="inline-flex min-h-9 items-center break-all hover:underline">
                       {c.name}
                     </Link>
                   </td>
                   <td className="px-4 py-2 text-slate-600">{c.whatsapp_number}</td>
-                  <td className="px-4 py-2 text-slate-600">{c.email ?? '—'}</td>
-                  <td className="px-4 py-2 text-slate-600">
+                  <td className="hidden md:table-cell px-4 py-2 text-slate-600">{c.email ?? '—'}</td>
+                  <td className="hidden md:table-cell px-4 py-2 text-slate-600">
                     {c.country ?? '—'}
                     {c.country_code && (
                       <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs uppercase text-slate-500">
@@ -130,7 +130,7 @@ export default function ContactsPage() {
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-2 text-xs text-slate-500">
+                  <td className="hidden md:table-cell px-4 py-2 text-xs text-slate-500">
                     {new Date(c.updated_at).toLocaleString()}
                   </td>
                 </tr>

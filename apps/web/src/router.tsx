@@ -5,7 +5,6 @@ import { RoleGuard } from '@/components/layout/RoleGuard'
 import LoginPage from '@/pages/LoginPage'
 import PasswordResetPage from '@/pages/PasswordResetPage'
 import DashboardPage from '@/pages/DashboardPage'
-import InboxPage from '@/pages/InboxPage'
 import ConversationDetailPage from '@/pages/ConversationDetailPage'
 import ContactsPage from '@/pages/ContactsPage'
 import ContactDetailPage from '@/pages/ContactDetailPage'
@@ -38,8 +37,7 @@ export const router = createBrowserRouter(
           children: [
             { path: '/', element: <DashboardPage /> },
             { path: '/profile', element: <ProfilePage /> },
-            { path: '/inbox', element: <InboxPage /> },
-            { path: '/inbox/:id', element: <ConversationDetailPage /> },
+            { path: '/inbox/:id?', element: <ConversationDetailPage /> },
             { path: '/contacts', element: <ContactsPage /> },
             { path: '/contacts/:id', element: <ContactDetailPage /> },
             { path: '/tickets', element: <TicketsPage /> },
