@@ -10,4 +10,5 @@ begin
   if not found then raise exception 'Ineligible account'; end if;
 end $$;
 
-grant execute on function crm_identity.admin_set_password(uuid,text) to crm_auth_runtime;
+grant execute on function crm_identity.admin_set_password(uuid,text) to crm_credential_writer;
+
