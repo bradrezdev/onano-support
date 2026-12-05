@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
@@ -68,6 +69,7 @@ export function IncidentSection({
   canCreate,
   canUnlink,
 }: IncidentSectionProps) {
+  const toast = useToast()
   const section = useConversationSection<ConversationIncident>({
     conversationId,
     enabled: canRead,
@@ -139,6 +141,7 @@ export function IncidentSection({
         },
       )
       section.prepend(res.data)
+      toast('Incidencia creada y vinculada.', 'success')
       setName('')
       setDescription('')
       setCategoryId('')
@@ -156,11 +159,12 @@ export function IncidentSection({
   }
 
   async function unlink(ticketId: string) {
-    if (!confirm('¿Quitar este ticket de la conversación?')) return
+    if (!confirm('¿Desvincular esta incidencia de la conversación? La incidencia se conservará.')) return
     setLinkError(null)
     try {
       await api.del(`/api/conversations/${conversationId}/tickets/${ticketId}`)
       section.remove(ticketId)
+      toast('Vínculo eliminado. La incidencia se conserva.', 'success')
     } catch (err) {
       setLinkError((err as ApiError).message)
     }
@@ -175,6 +179,7 @@ export function IncidentSection({
       await api.post(`/api/conversations/${conversationId}/tickets`, { ticket_id: id })
       setLinkTicketId('')
       section.reload()
+      toast('Incidencia vinculada.', 'success')
     } catch (err) {
       setLinkError((err as ApiError).message)
     } finally {

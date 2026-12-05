@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CircleAlert, Clock, Headset, Users } from 'lucide-react'
@@ -26,6 +27,7 @@ interface Snapshot {
 }
 
 export default function SupervisionPage() {
+  const toast = useToast()
   const profile = useAuthStore((s) => s.profile)
   const canReadTickets = canWith(profile, 'ticket.read')
   const [data, setData] = useState<Snapshot | null>(null)
@@ -45,9 +47,18 @@ export default function SupervisionPage() {
     setBusy(id)
     try {
       await api.patch('/api/supervision', { conversation_id: id, action: 'resolve_escalation' })
+      toast('Solicitud resuelta.', 'success')
       await load()
-    } catch (err) { setError((err as ApiError).message) }
-    finally { setBusy(null) }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.code === 'escalation_resolved') {
+        toast('Otra persona ya atendió esta solicitud.', 'info')
+        await load()
+      } else {
+        toast('No se pudo resolver la solicitud. Intenta de nuevo.', 'error')
+      }
+    } finally {
+      setBusy(null)
+    }
   }
 
   if (!data && !error) return <div className="rounded-2xl bg-white p-6 text-sm text-slate-500">Cargando supervisión…</div>

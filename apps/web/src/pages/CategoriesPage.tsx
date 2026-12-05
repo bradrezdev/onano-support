@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useState } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import { api, ApiError } from '@/lib/api'
@@ -14,6 +15,7 @@ interface Category {
 }
 
 export default function CategoriesPage() {
+  const toast = useToast()
   const profile = useAuthStore((s) => s.profile)
   // Permission keys, not the legacy role column: each route already gates on a
   // specific key, so a custom role that holds `category.update` must be able
@@ -58,6 +60,7 @@ export default function CategoriesPage() {
     setRowError(null)
     try {
       await api.patch(`/api/categories/${cat.id}`, { name: trimmed })
+      toast('Nombre de categoría actualizado.', 'success')
       await load()
     } catch (err) {
       setRowError((err as ApiError).message)
@@ -67,15 +70,16 @@ export default function CategoriesPage() {
 
   async function handleDelete(cat: Category) {
     if (cat.children.length > 0) {
-      alert(`"${cat.name}" tiene ${cat.children.length} sub-categoría(s). Elimínalas antes.`)
+      toast(`Elimina primero las subcategorías de «${cat.name}».`, 'info')
       return
     }
     if (!confirm(`¿Eliminar la categoría "${cat.name}"?`)) return
     try {
       await api.del(`/api/categories/${cat.id}`)
+      toast('Categoría eliminada.', 'success')
       await load()
     } catch (err) {
-      alert((err as ApiError).message)
+      toast((err as ApiError).message, 'error')
     }
   }
 
@@ -104,13 +108,13 @@ export default function CategoriesPage() {
       </header>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
         </div>
       )}
 
       {rowError && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {rowError}
         </div>
       )}
@@ -362,6 +366,7 @@ function CategoryFormModal({
   onClose: () => void
   onSaved: () => void | Promise<void>
 }) {
+  const toast = useToast()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -378,6 +383,7 @@ function CategoryFormModal({
         description: description.trim() || null,
         parent_id: parent?.id ?? null,
       })
+      toast(parent ? 'Subcategoría creada.' : 'Categoría creada.', 'success')
       await onSaved()
     } catch (err) {
       setError((err as ApiError).message)
@@ -423,7 +429,7 @@ function CategoryFormModal({
             />
           </div>
           {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {error}
             </div>
           )}

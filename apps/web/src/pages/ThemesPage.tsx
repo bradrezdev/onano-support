@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, Palette, Pencil, Trash2, ArrowRight, GripVertical } from 'lucide-react'
@@ -7,6 +8,7 @@ import { api, ApiError } from '@/lib/api'
 import type { ThemeWithFlows } from '@/lib/themes'
 
 export default function ThemesPage() {
+  const toast = useToast()
   const profile = useAuthStore((s) => s.profile)
   const isAdmin = profile?.role === 'admin'
 
@@ -35,9 +37,7 @@ export default function ThemesPage() {
 
   async function handleDelete(theme: ThemeWithFlows) {
     if (theme.flows.length > 0) {
-      alert(
-        `"${theme.name}" tiene ${theme.flows.length} flujo(s). Elimínalos primero.`,
-      )
+      toast(`Elimina primero las etapas de «${theme.name}».`, 'info')
       return
     }
     if (
@@ -48,9 +48,10 @@ export default function ThemesPage() {
       return
     try {
       await api.del(`/api/themes/${theme.id}`)
+      toast('Proyecto eliminado.', 'success')
       await load()
     } catch (err) {
-      alert((err as ApiError).message)
+      toast((err as ApiError).message, 'error')
     }
   }
 
@@ -79,7 +80,7 @@ export default function ThemesPage() {
       </header>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
         </div>
       )}
@@ -235,6 +236,7 @@ function ThemeFormModal({
   onClose: () => void
   onSaved: () => void | Promise<void>
 }) {
+  const toast = useToast()
   const [name, setName] = useState(editing?.name ?? '')
   const [description, setDescription] = useState(editing?.description ?? '')
   const [color, setColor] = useState(editing?.color ?? '#6366f1')
@@ -260,6 +262,7 @@ function ThemeFormModal({
           color,
         })
       }
+      toast(editing ? 'Proyecto actualizado.' : 'Proyecto creado.', 'success')
       await onSaved()
     } catch (err) {
       setError((err as ApiError).message)
@@ -324,7 +327,7 @@ function ThemeFormModal({
             </div>
           </div>
           {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {error}
             </div>
           )}

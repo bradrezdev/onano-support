@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "ONANO Soporte",
+  "short_name": "ONANO Soporte",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#062A63",
+  "background_color": "#F2F4F9",
+  "icons": [
+    { "src": "/onano-support-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/onano-support-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useToast } from '@/components/ui/Toast'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   DndContext,
@@ -31,6 +32,8 @@ interface Ticket {
 }
 
 export default function PipelinePage() {
+  const toast = useToast()
+  const moving = useRef(false)
   const profile = useAuthStore((s) => s.profile)
   const canEdit = canWith(profile, 'theme.create')
   const canMove = canWith(profile, 'ticket.moveFlow')
@@ -89,15 +92,23 @@ export default function PipelinePage() {
 
   async function moveTicketTo(ticketId: string, flowId: string | null) {
     const before = tickets.find((t) => t.id === ticketId)
-    if (!before || before.flow_id === flowId) return
+    if (!before || before.flow_id === flowId || moving.current) return
+    moving.current = true
     setTickets((prev) =>
       prev.map((t) => (t.id === ticketId ? { ...t, flow_id: flowId } : t)),
     )
     try {
       await api.post(`/api/tickets/${ticketId}/flow`, { flow_id: flowId })
-    } catch (err) {
-      setError((err as ApiError).message)
+      const stage = themes.find((theme) => theme.id === before.theme_id)?.flows.find((flow) => flow.id === flowId)
+      toast(stage ? `Incidencia movida a ${stage.name}.` : 'Etapa de la incidencia actualizada.', 'success')
+    } catch {
+      setTickets((previous) =>
+        previous.map((ticket) => ticket.id === ticketId ? { ...ticket, flow_id: before.flow_id } : ticket),
+      )
+      toast('No se pudo confirmar el movimiento de la incidencia.', 'error')
       await load()
+    } finally {
+      moving.current = false
     }
   }
 
@@ -107,7 +118,7 @@ export default function PipelinePage() {
         <h1 className="text-2xl font-semibold text-slate-900">Flujos de trabajo</h1>
         <p className="mt-1 text-sm text-slate-500">
           {canMove
-            ? 'Arrastra una incidencia a otra etapa para actualizar su avance.'
+            ? 'Usa el control Mover de una incidencia para llevarla a otra etapa.'
             : 'Vista de solo lectura.'}
         </p>
       </header>
@@ -238,6 +249,8 @@ function FlowColumn({
   return (
     <div
       ref={setNodeRef}
+      role="group"
+      aria-label={flowName}
       className={clsx(
         'card flex min-h-[200px] flex-col p-3 transition-colors',
         isOver && 'bg-indigo-50 ring-2 ring-indigo-300',
@@ -282,6 +295,7 @@ function TicketCard({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     isDragging,
     transform,
   } = useDraggable({
@@ -296,8 +310,7 @@ function TicketCard({
     : undefined
 
   return (
-    <Link
-      to={`/incidencias/${ticket.id}`}
+    <div
       ref={setNodeRef}
       style={style}
       className={clsx(
@@ -308,18 +321,19 @@ function TicketCard({
       {canDrag && (
         <button
           type="button"
+          ref={setActivatorNodeRef}
           {...attributes}
           {...listeners}
-          className="cursor-grab text-slate-400 hover:text-slate-700 active:cursor-grabbing"
+          className="grid min-h-9 min-w-9 shrink-0 cursor-grab place-items-center rounded-md text-slate-500 hover:bg-slate-50 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 active:cursor-grabbing"
           aria-label={`Mover ${ticket.name}`}
-          onClick={(e) => e.preventDefault()}
+          title="Arrastra o usa el teclado para mover la incidencia"
         >
           <GripVertical size={14} />
         </button>
       )}
-      <span className="flex-1 truncate font-medium text-slate-900">
+      <Link to={`/incidencias/${ticket.id}`} className="flex-1 truncate rounded-md py-2 font-medium text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">
         {ticket.name}
-      </span>
-    </Link>
+      </Link>
+    </div>
   )
 }

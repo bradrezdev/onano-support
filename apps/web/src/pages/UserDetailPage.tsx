@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Pause, Play } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Pause, Play } from 'lucide-react'
 import clsx from 'clsx'
 import { api, ApiError } from '@/lib/api'
 import { canWith } from '@/lib/permissions'
 import { passwordPolicyMessage } from '@/lib/password-policy'
 import { useAuthStore } from '@/stores/auth'
 import type { UserWithCounts } from '@/lib/users'
+import type { Role } from '@/lib/roles'
+import { useToast } from '@/components/ui/Toast'
+
+type RoleOption = Pick<Role, 'key' | 'name'>
 
 interface Ticket {
   id: string
@@ -21,12 +25,15 @@ interface Ticket {
 export default function UserDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
   const profile = useAuthStore((s) => s.profile)
-  const isAdmin = canWith(profile, 'admin.assignRole') || canWith(profile, 'admin.suspendUser') || canWith(profile, 'admin.changePassword')
+  const canAssignRole = canWith(profile, 'admin.assignRole')
+  const canSuspend = canWith(profile, 'admin.suspendUser')
+  const canChangePassword = canWith(profile, 'admin.changePassword')
+  const toast = useToast()
   const isSelf = profile?.id === id
 
   const [user, setUser] = useState<UserWithCounts | null>(null)
   const [tickets, setTickets] = useState<Ticket[]>([])
-  const [roles, setRoles] = useState<{ key: string; label: string }[]>([])
+  const [roles, setRoles] = useState<RoleOption[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -54,7 +61,7 @@ export default function UserDetailPage() {
       const [u, t, r] = await Promise.all([
         api.get<{ data: UserWithCounts }>(`/api/users/${id}`),
         api.get<{ data: Ticket[] }>(`/api/tickets?assigned_to=${id}&limit=50`),
-        api.get<{ data: { key: string; label: string }[] }>('/api/roles'),
+        api.get<{ data: RoleOption[] }>('/api/roles'),
       ])
       setUser(u.data)
       setTickets(t.data)
@@ -84,6 +91,8 @@ export default function UserDetailPage() {
     try {
       const res = await api.patch<{ data: UserWithCounts }>(`/api/users/${id}`, body)
       setUser(res.data)
+      if (body.role !== undefined) toast(`Rol actualizado: ${roles.find((role) => role.key === res.data.role_key)?.name ?? res.data.role_key}.`, 'success')
+      else if (body.suspend !== undefined) toast(res.data.suspended_at ? 'Cuenta suspendida.' : 'Cuenta reactivada.', 'success')
     } catch (err) {
       setActionError((err as ApiError).message)
     } finally {
@@ -92,11 +101,11 @@ export default function UserDetailPage() {
   }
 
   function changeRole(next: string) {
-    if (!user || next === user.role_key) return
-    const label = roles.find((r) => r.key === next)?.label ?? next
+    if (!canAssignRole || !user || next === user.role_key) return
+    const label = roles.find((r) => r.key === next)?.name ?? next
     if (
       !confirm(
-        `Cambiar rol de ${user.display_name ?? user.email} a "${label}"?`,
+        `¿Cambiar el rol de ${user.display_name ?? user.email} a «${label}»?`,
       )
     ) {
       return
@@ -105,7 +114,7 @@ export default function UserDetailPage() {
   }
 
   function toggleSuspend() {
-    if (!user) return
+    if (!canSuspend || !user) return
     const willSuspend = user.suspended_at === null
     if (
       !confirm(
@@ -122,7 +131,7 @@ export default function UserDetailPage() {
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault()
     setCpError(null)
-    if (!user) return
+    if (!canChangePassword || !user) return
     const problem = passwordPolicyMessage(cpPassword)
     if (problem) {
       setCpError(problem)
@@ -133,6 +142,7 @@ export default function UserDetailPage() {
       await api.patch(`/api/users/${id}`, { password: cpPassword })
       setCpOpen(false)
       setCpPassword('')
+      toast('Contraseña actualizada.', 'success')
     } catch (err) {
       setCpError((err as ApiError).message)
     } finally {
@@ -156,7 +166,8 @@ export default function UserDetailPage() {
 
   const initial = (user.display_name ?? user.email ?? '?').charAt(0).toUpperCase()
   const suspended = user.suspended_at !== null
-  const showAdminPanel = isAdmin && !isSelf
+  const showAdminPanel = !isSelf && (canAssignRole || canSuspend || canChangePassword)
+  const roleName = roles.find((role) => role.key === user.role_key)?.name ?? user.role_key
 
   return (
     <div className="space-y-4">
@@ -174,20 +185,20 @@ export default function UserDetailPage() {
         )}
       </div>
 
-      <div className="card flex items-center gap-4 p-4">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-base font-medium text-slate-700">
+      <div className="card flex flex-wrap items-center gap-4 p-4">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-slate-200 text-base font-medium text-slate-700">
           {initial}
         </div>
-        <div className="flex-1">
-          <div className="text-sm font-medium text-slate-900">
+        <div className="min-w-0 flex-1">
+          <div className="break-words text-sm font-medium text-slate-900">
             {user.display_name ?? 'Sin nombre'}
           </div>
-          <div className="text-xs text-slate-500">{user.email}</div>
+          <div className="break-all text-xs text-slate-500">{user.email}</div>
           <div className="mt-1 text-xs text-slate-400">
-            Rol: <span className="font-medium">{user.role_key}</span>
+            Rol: <span className="break-words font-medium">{roleName}</span>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-4 text-center text-xs">
+        <div className="grid w-full grid-cols-3 gap-4 text-center text-xs sm:w-auto">
           <div>
             <div className="text-base font-semibold text-slate-900">
               {user.open_count}
@@ -215,37 +226,32 @@ export default function UserDetailPage() {
             Administración
           </h2>
           {actionError && (
-            <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {actionError}
             </p>
           )}
+          {canAssignRole && (
+            <RolePicker
+              roles={roles}
+              currentKey={user.role_key}
+              currentName={roleName}
+              disabled={busy || cpBusy}
+              onSelect={changeRole}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-3">
-            <label className="text-xs font-medium text-slate-600" htmlFor="role-select">
-              Rol
-            </label>
-            <select
-              id="role-select"
-              value={user.role_key}
-              disabled={busy}
-              onChange={(e) => changeRole(e.target.value)}
-              className="input w-auto"
-            >
-              {roles.map((r) => (
-                <option key={r.key} value={r.key}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={toggleSuspend}
-              disabled={busy}
-              className="btn-ghost text-sm"
-            >
-              {suspended ? <Play size={14} /> : <Pause size={14} />}
-              {suspended ? 'Reactivar' : 'Suspender'}
-            </button>
-            {canWith(profile, 'admin.changePassword') && <button
+            {canSuspend && (
+              <button
+                type="button"
+                onClick={toggleSuspend}
+                disabled={busy}
+                className="btn-ghost text-sm"
+              >
+                {suspended ? <Play size={14} /> : <Pause size={14} />}
+                {suspended ? 'Reactivar' : 'Suspender'}
+              </button>
+            )}
+            {canChangePassword && <button
               type="button"
               onClick={() => { setCpPassword(''); setCpError(null); setCpOpen(true) }}
               disabled={busy || cpBusy}
@@ -297,7 +303,7 @@ export default function UserDetailPage() {
             La nueva contraseña se aplica de inmediato. El usuario deberá usarla en su próximo inicio de sesión.
           </p>
           {cpError && (
-            <p className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {cpError}
             </p>
           )}
@@ -333,6 +339,86 @@ export default function UserDetailPage() {
           </form>
         </div>
       </dialog>
+    </div>
+  )
+}
+
+/**
+ * Use controls rendered in the page rather than the mobile OS select menu.
+ * The disclosure supports ordinary button keyboard behavior and does not
+ * move focus while opening; Escape and selecting return focus to the trigger.
+ */
+function RolePicker({ roles, currentKey, currentName, disabled, onSelect }: {
+  roles: RoleOption[]
+  currentKey: string
+  currentName: string
+  disabled: boolean
+  onSelect: (key: string) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const panelId = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
+
+  function close() {
+    setExpanded(false)
+    trigger.current?.focus()
+  }
+
+  return (
+    <div
+      className="w-full max-w-sm"
+      onKeyDown={(event) => {
+        if (expanded && event.key === 'Escape') {
+          event.preventDefault()
+          close()
+        }
+      }}
+    >
+      <button
+        type="button"
+        ref={trigger}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        disabled={disabled || roles.length === 0}
+        onClick={() => setExpanded((open) => !open)}
+        className="btn-ghost w-full min-w-0 justify-between border border-slate-200 bg-white px-3 py-2 text-left text-slate-900"
+      >
+        <span className="min-w-0">
+          <span className="block text-xs text-slate-600">Cambiar rol</span>
+          <span className="block break-words text-sm font-semibold">{currentName}</span>
+        </span>
+        <ChevronDown size={16} aria-hidden="true" className={clsx('shrink-0', expanded && 'rotate-180')} />
+      </button>
+      <ul
+        id={panelId}
+        aria-label="Roles disponibles"
+        hidden={!expanded}
+        className="mt-1 space-y-1 rounded-xl border border-slate-200 bg-white p-1"
+      >
+        {roles.map((role) => {
+          const selected = role.key === currentKey
+          return (
+            <li key={role.key}>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-current={selected ? true : undefined}
+                onClick={() => {
+                  close()
+                  if (!selected) onSelect(role.key)
+                }}
+                className={clsx(
+                  'flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-900 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600',
+                  selected && 'bg-slate-100 font-semibold',
+                )}
+              >
+                <span className="min-w-0 break-words">{role.name}</span>
+                {selected && <Check size={16} aria-hidden="true" className="shrink-0" />}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
 }

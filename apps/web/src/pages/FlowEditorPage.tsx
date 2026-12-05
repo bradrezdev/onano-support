@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, Link as RouterLink } from 'react-router-dom'
 import {
@@ -26,6 +27,7 @@ import type { Flow, Theme, ThemeWithFlows } from '@/lib/themes'
 export default function FlowEditorPage() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const toast = useToast()
   const profile = useAuthStore((s) => s.profile)
   const isAdmin = profile?.role === 'admin'
   const canReorder = profile?.role === 'admin' || profile?.role === 'supervisor'
@@ -88,8 +90,9 @@ export default function FlowEditorPage() {
         theme_id: id,
         ordered_ids: next.map((f) => f.id),
       })
+      toast('Orden de etapas actualizado.', 'success')
     } catch (err) {
-      setError((err as ApiError).message)
+      toast((err as ApiError).message, 'error')
       await load()
     } finally {
       setSavingReorder(false)
@@ -100,9 +103,10 @@ export default function FlowEditorPage() {
     if (!confirm(`¿Eliminar el flujo "${flow.name}"?`)) return
     try {
       await api.del(`/api/flows/${flow.id}`)
+      toast('Etapa eliminada.', 'success')
       await load()
     } catch (err) {
-      alert((err as ApiError).message)
+      toast((err as ApiError).message, 'error')
     }
   }
 
@@ -144,7 +148,7 @@ export default function FlowEditorPage() {
       </div>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
         </div>
       )}
@@ -319,6 +323,7 @@ function FlowFormModal({
   onClose: () => void
   onSaved: () => void | Promise<void>
 }) {
+  const toast = useToast()
   const [name, setName] = useState(editing?.name ?? '')
   const [description, setDescription] = useState(editing?.description ?? '')
   const [isTerminal, setIsTerminal] = useState(editing?.is_terminal ?? false)
@@ -344,6 +349,7 @@ function FlowFormModal({
           is_terminal: isTerminal,
         })
       }
+      toast(editing ? 'Etapa actualizada.' : 'Etapa creada.', 'success')
       await onSaved()
     } catch (err) {
       setError((err as ApiError).message)
@@ -403,7 +409,7 @@ function FlowFormModal({
             </span>
           </label>
           {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {error}
             </div>
           )}

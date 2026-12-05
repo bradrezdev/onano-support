@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -62,6 +63,7 @@ function merge(incoming: ConversationDetail, prev: ConversationDetail): Conversa
  * "Reasignar" (W4, admin/supervisor only).
  */
 export default function ConversationDetailPage() {
+  const toast = useToast()
   const { id = '' } = useParams<{ id: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const unreadOnly = searchParams.get('unread') === '1'
@@ -194,6 +196,7 @@ export default function ConversationDetailPage() {
       await api.post(`/api/tickets/${attachTicket}/attachments`, {
         message_ids: [...selectedMessages],
       })
+      toast('Mensajes adjuntados a la incidencia.', 'success')
       setSelectedMessages(new Set())
       setAttachMode(false)
     } catch (err) {
@@ -296,6 +299,7 @@ export default function ConversationDetailPage() {
     setError(null)
     try {
       await api.post(`/api/conversations/${id}/take`)
+      toast('Conversación asignada a ti.', 'success')
       await load()
     } catch (err) {
       setError((err as ApiError).message)
@@ -319,6 +323,7 @@ export default function ConversationDetailPage() {
         reason: reason.trim(),
         expected_version: detail.conversation.assignment_version,
       })
+      toast(agentId ? 'Conversación transferida.' : 'Conversación devuelta a la cola.', 'success')
       setOwnerChoice('')
       setReason('')
       await load()
@@ -343,6 +348,8 @@ export default function ConversationDetailPage() {
     setError(null)
     try {
       await api.post(`/api/conversations/${id}/escalate`, { to_user_id: agentId })
+      const recipient = agents.find((agent) => agent.id === agentId)?.display_name
+      toast(recipient ? `Solicitud de apoyo enviada a ${recipient}.` : 'Solicitud de apoyo enviada.', 'success')
       await load()
     } catch (err) {
       setError((err as ApiError).message)
@@ -514,6 +521,7 @@ export default function ConversationDetailPage() {
                   disabled={busy}
                   className="input text-sm"
                   aria-label="Reasignar conversación"
+                  title="Asigna el chat a otra persona o devuélvelo a la cola"
                 >
                   <option value="">Reasignar a…</option>
                   <option value="__unassign__">— Devolver a la cola —</option>
@@ -552,6 +560,7 @@ export default function ConversationDetailPage() {
                 disabled={busy}
                 className="input min-h-11 text-sm"
                 aria-label="Solicitar apoyo de supervisión"
+                title="Solicita ayuda sin transferir el chat"
               >
                 <option value="">Solicitar apoyo…</option>
                 {helpRecipients.map((agent) => (
@@ -602,7 +611,7 @@ export default function ConversationDetailPage() {
                 </button>
               </div>
             )}
-            {attachError && <p className="shrink-0 px-4 pt-3 text-xs text-red-700">{attachError}</p>}
+            {attachError && <p className="shrink-0 px-4 pt-3 text-xs text-red-700" role="alert">{attachError}</p>}
 
             <ol className="flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto overscroll-contain px-5 py-4">
               {messages.length === 0 ? (
@@ -643,9 +652,12 @@ export default function ConversationDetailPage() {
                     disabled={busy}
                     className="btn-ghost text-xs text-slate-600"
                     aria-label="Adjuntar imagen, video o audio"
+                    title="Adjuntar imagen, video o audio (máximo 4 MB)"
+                    aria-describedby="conversation-attachment-limit"
                   >
                     <Paperclip size={15} /> Adjuntar
                   </button>
+                  <span id="conversation-attachment-limit" className="shrink-0 text-xs text-slate-500">Máx. 4 MB</span>
                   <input
                     ref={fileInputRef}
                     className="hidden"

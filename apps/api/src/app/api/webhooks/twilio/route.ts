@@ -30,10 +30,14 @@
  * construye sin fragmento.
  */
 
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import twilio from 'twilio'
 import { z } from 'zod'
+import { getPushConfig } from '@/lib/web-push'
+import { dispatchPushAfterResponse } from '@/services/push-dispatch'
 import { acceptInboundWhatsApp, WhatsappInboundError } from '@/services/whatsapp-inbound'
+
+export const maxDuration = 30
 
 /** Acuse a Twilio: TwiML vacío. */
 export const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
@@ -142,13 +146,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    await acceptInboundWhatsApp({
+    const accepted = await acceptInboundWhatsApp({
       from: parsed.data.From,
       body: parsed.data.Body ?? null,
       twilio_sid: parsed.data.MessageSid,
       profile_name: parsed.data.ProfileName ?? null,
       media_urls: extractMediaUrls(params),
     })
+    if (accepted.inserted && getPushConfig()) after(dispatchPushAfterResponse)
     // El acuse se emite solo cuando la recepción quedó guardada (o ya lo
     // estaba): Twilio no debe reintentar un evento ya procesado.
     return new NextResponse(EMPTY_TWIML, {

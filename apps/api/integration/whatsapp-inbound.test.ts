@@ -44,7 +44,7 @@ const PASSWORD = process.env.E2E_PASSWORD
 const AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN
 /** El origen PÚBLICO del webhook: es lo que firmó Twilio. */
 const WEBHOOK_BASE_URL = process.env.WEBHOOK_BASE_URL
-/** Superusuario: solo para inyectar la caída de base del control D. */
+/** Superusuario de CI: verifica la cola privada e inyecta la caída del control D. */
 const DATABASE_URL = process.env.DATABASE_URL
 
 const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
@@ -146,6 +146,27 @@ suite('E3 · recepción de WhatsApp', () => {
   let adminToken = ''
   let agentToken = ''
   let service: ReturnType<typeof createClient>
+  // No existe un perfil para esta fila y el dominio no está en la allowlist:
+  // habilita la cola sin posibilidad de enviar una notificación real.
+  const pushFixtureEndpoint = `https://example.invalid/e3-push-fixture-${process.pid}`
+
+  async function updatePushFixture(create: boolean) {
+    const pg = new PgClient({ connectionString: DATABASE_URL! })
+    await pg.connect()
+    try {
+      if (create) {
+        await pg.query(
+          `insert into crm_push.subscriptions (profile_id, endpoint, p256dh, auth)
+          values (gen_random_uuid(), $1, 'synthetic', 'synthetic') on conflict (endpoint) do nothing`,
+          [pushFixtureEndpoint],
+        )
+      } else {
+        await pg.query('delete from crm_push.subscriptions where endpoint = $1', [pushFixtureEndpoint])
+      }
+    } finally {
+      await pg.end()
+    }
+  }
 
   /** Números creados por esta corrida: se limpian al terminar. */
   const phones: string[] = []
@@ -161,10 +182,12 @@ suite('E3 · recepción de WhatsApp', () => {
     service = createClient(SB_URL!, SERVICE!, { auth: { persistSession: false } })
     adminToken = await signIn(ADMIN_EMAIL!, PASSWORD!)
     agentToken = await signIn(AGENT_EMAIL!, PASSWORD!)
+    await updatePushFixture(true)
   })
 
   afterAll(async () => {
     if (!enabled || !service) return
+    await updatePushFixture(false)
     // Los clientes creados por la suite se borran (la cascada se lleva sus
     // hilos y sus mensajes): la base sintética no acumula basura.
     for (const phone of phones) {
@@ -218,6 +241,22 @@ suite('E3 · recepción de WhatsApp', () => {
     return count ?? 0
   }
 
+  async function queuedPushIds(sids: string[]) {
+    const pg = new PgClient({ connectionString: DATABASE_URL! })
+    await pg.connect()
+    try {
+      const result = await pg.query<{ twilio_sid: string }>(`
+        select m.twilio_sid from crm_push.outbox o
+        join public.messages m on m.id = o.message_id and m.conversation_id = o.conversation_id
+        where m.twilio_sid = any($1::text[])
+        order by m.twilio_sid
+      `, [sids])
+      return result.rows.map(({ twilio_sid }) => twilio_sid)
+    } finally {
+      await pg.end()
+    }
+  }
+
   // ------------------------------------------------------------------ A
 
   it('A · dos entregas simultáneas del mismo mensaje dejan un mensaje, un hilo y un incremento', async () => {
@@ -237,6 +276,9 @@ suite('E3 · recepción de WhatsApp', () => {
 
     // Un mensaje.
     expect((await messagesBySid(sid)).length).toBe(1)
+
+    // Una sola notificación, incluso ante entregas concurrentes.
+    expect(await queuedPushIds([sid])).toEqual([sid])
 
     // Un hilo.
     const contact = await contactByPhone(phone)
@@ -281,6 +323,9 @@ suite('E3 · recepción de WhatsApp', () => {
     expect((await messagesBySid(sid1)).length).toBe(1)
     expect((await messagesBySid(sid2)).length).toBe(1)
     expect(await countMessagesOf(conversations[0]!.id)).toBe(2)
+
+    // Tanto el que creó el hilo como el que llegó a un hilo existente se encolan.
+    expect(await queuedPushIds([sid1, sid2])).toEqual([sid1, sid2].sort())
 
     // Y los no leídos son dos.
     expect(conversations[0]!.unread_count).toBe(2)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Save, User } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
+import PushSettings from '@/components/profile/PushSettings'
 
 /**
  * Profile — the account holder's own name and phone.
@@ -153,6 +154,7 @@ export default function ProfilePage() {
           </button>
         </div>
       </form>
+      {profile?.id && <PushSettings key={profile.id} userId={profile.id} />}
     </div>
   )
 }

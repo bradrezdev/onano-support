@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
@@ -47,6 +48,7 @@ const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] }
  * split their history.
  */
 export default function TicketNewPage() {
+  const toast = useToast()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [name, setName] = useState('')
@@ -195,6 +197,7 @@ export default function TicketNewPage() {
         theme_id: projectId || null,
         flow_id: flowId || null,
       })
+      toast('Incidencia creada.', 'success')
       navigate(`/incidencias/${res.data.id}`)
     } catch (err) {
       setError((err as ApiError).message)

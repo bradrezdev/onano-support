@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Trash2, Undo2 } from 'lucide-react'
@@ -18,6 +19,7 @@ interface TrashedTicket {
  * here and an Admin can bring it back.
  */
 export default function TrashPage() {
+  const toast = useToast()
   const [items, setItems] = useState<TrashedTicket[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -45,6 +47,7 @@ export default function TrashPage() {
     setError(null)
     try {
       await api.post(`/api/tickets/${id}/restore`)
+      toast('Incidencia restaurada.', 'success')
       await load()
     } catch (err) {
       setError((err as ApiError).message)
