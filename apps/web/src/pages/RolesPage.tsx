@@ -283,7 +283,7 @@ export default function RolesPage() {
             )}
 
             {groups.map(({ group, items }) => (
-              <div key={group}>
+              <div key={group === 'Tickets' ? 'Incidencias' : group}>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   {group}
                 </h3>
@@ -312,7 +312,7 @@ export default function RolesPage() {
                           >
                             {held && <Check size={11} />}
                           </span>
-                          {p.label}
+                          {p.key.startsWith('ticket.') ? p.label.replace(/\btickets\b/gi, 'incidencias').replace(/\bticket\b/gi, 'incidencia') : p.label}
                         </button>
                       </li>
                     )

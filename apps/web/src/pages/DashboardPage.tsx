@@ -5,11 +5,11 @@ import {
   AlertTriangle,
   UserPlus,
   MessageSquare,
-  Clock,
   ChevronRight,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { formatDistanceToNow } from 'date-fns'
+import { es } from 'date-fns/locale'
 import { api, ApiError } from '@/lib/api'
 
 interface TicketSummary {
@@ -76,88 +76,19 @@ export default function DashboardPage() {
   }
   if (!data) return null
 
-  const totalActionable =
-    data.mine.count + data.overdue.count + data.unassigned.count + data.unread.count
+  const hasWork = Object.values(data).some(({ count }) => count > 0)
+  const overdueIds = new Set(data.overdue.rows.map(({ id }) => id))
+  const current = data.mine.rows.filter(({ id }) => !overdueIds.has(id))
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-slate-900">Mi bandeja</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {totalActionable === 0
-            ? 'Nada pendiente. Buen trabajo.'
-            : `${totalActionable} cosa${totalActionable === 1 ? '' : 's'} esperando por vos.`}
-        </p>
+      <header className="rounded-2xl bg-white p-5">
+        <h1 className="text-2xl font-semibold text-slate-900">Pendientes</h1>
+        <p className="mt-1 text-sm text-slate-500">Retoma conversaciones sin leer y revisa las incidencias que requieren atención.</p>
       </header>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile
-          to="/tickets?assigned_to=me&status=open"
-          icon={Inbox}
-          label="Mis tickets"
-          count={data.mine.count}
-          tone="brand"
-        />
-        <Tile
-          to="/tickets?assigned_to=me&overdue=1"
-          icon={Clock}
-          label="Vencidos"
-          count={data.overdue.count}
-          tone="red"
-        />
-        <Tile
-          to="/tickets?assigned_to=none&status=open"
-          icon={UserPlus}
-          label="Sin asignar"
-          count={data.unassigned.count}
-          tone="amber"
-        />
-        <Tile
-          to="/inbox"
-          icon={MessageSquare}
-          label="Mensajes sin abrir"
-          count={data.unread.count}
-          tone="violet"
-        />
-      </div>
-
-      {data.overdue.count > 0 && (
-        <Section
-          title="Vencidos"
-          icon={AlertTriangle}
-          tone="red"
-          to="/tickets?assigned_to=me&overdue=1"
-        >
-          {data.overdue.rows.map((t) => (
-            <TicketRow key={t.id} ticket={t} showDue />
-          ))}
-        </Section>
-      )}
-
-      {data.mine.count > 0 && (
-        <Section title="Mis tickets" icon={Inbox} to="/tickets?assigned_to=me&status=open">
-          {data.mine.rows.map((t) => (
-            <TicketRow key={t.id} ticket={t} />
-          ))}
-        </Section>
-      )}
-
-      {data.unassigned.count > 0 && (
-        <Section
-          title="Sin asignar"
-          icon={UserPlus}
-          tone="amber"
-          to="/tickets?assigned_to=none&status=open"
-          hint="Nadie los ha tomado todavía."
-        >
-          {data.unassigned.rows.map((t) => (
-            <TicketRow key={t.id} ticket={t} />
-          ))}
-        </Section>
-      )}
-
       {data.unread.count > 0 && (
-        <Section title="Mensajes sin abrir" icon={MessageSquare} tone="violet" to="/inbox">
+        <Section title="Conversaciones sin leer" icon={MessageSquare} tone="violet" to="/inbox?unread=1">
           {data.unread.rows.map((c) => (
             <li key={c.id}>
               <Link
@@ -178,10 +109,45 @@ export default function DashboardPage() {
         </Section>
       )}
 
-      {totalActionable === 0 && (
+      {data.overdue.count > 0 && (
+        <Section
+          title="Incidencias vencidas"
+          icon={AlertTriangle}
+          tone="red"
+          to="/tickets?assigned_to=me&overdue=1&status=open"
+        >
+          {data.overdue.rows.map((t) => (
+            <TicketRow key={t.id} ticket={t} showDue />
+          ))}
+        </Section>
+      )}
+
+      {current.length > 0 && (
+        <Section title="Mis incidencias" icon={Inbox} to="/tickets?assigned_to=me&status=open">
+          {current.map((t) => (
+            <TicketRow key={t.id} ticket={t} />
+          ))}
+        </Section>
+      )}
+
+      {data.unassigned.count > 0 && (
+        <Section
+          title="Incidencias sin asignar"
+          icon={UserPlus}
+          tone="amber"
+          to="/tickets?assigned_to=none&status=open"
+          hint="Disponibles para asignar."
+        >
+          {data.unassigned.rows.map((t) => (
+            <TicketRow key={t.id} ticket={t} />
+          ))}
+        </Section>
+      )}
+
+      {!hasWork && (
         <div className="card p-8 text-center">
           <p className="text-sm text-slate-500">
-            No tenés tickets abiertos ni mensajes sin responder.
+            No hay pendientes por ahora.
           </p>
         </div>
       )}
@@ -197,38 +163,6 @@ const TONES = {
 } as const
 
 type Tone = keyof typeof TONES
-
-function Tile({
-  to,
-  icon: Icon,
-  label,
-  count,
-  tone,
-}: {
-  to: string
-  icon: typeof Inbox
-  label: string
-  count: number
-  tone: Tone
-}) {
-  return (
-    <Link
-      to={to}
-      className={clsx(
-        'card flex items-center gap-3 p-4 transition-shadow hover:shadow-sm',
-        count === 0 && 'opacity-60',
-      )}
-    >
-      <span className={clsx('rounded-lg p-2', TONES[tone])}>
-        <Icon size={18} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="text-2xl font-semibold leading-none text-slate-900">{count}</div>
-        <div className="mt-1 truncate text-xs text-slate-500">{label}</div>
-      </div>
-    </Link>
-  )
-}
 
 function Section({
   title,
@@ -263,7 +197,7 @@ function Section({
         </Link>
       </div>
       {hint && <p className="text-xs text-slate-500">{hint}</p>}
-      <ul className="card divide-y divide-slate-100">{children}</ul>
+      <ul className="overflow-hidden rounded-2xl bg-white">{children}</ul>
     </section>
   )
 }
@@ -286,12 +220,12 @@ function TicketRow({ ticket, showDue }: { ticket: TicketSummary; showDue?: boole
         </div>
         {overdue && ticket.due_at && (
           <span className="shrink-0 text-xs font-medium text-red-600">
-            venció {formatDistanceToNow(new Date(ticket.due_at), { addSuffix: true })}
+            Venció {formatDistanceToNow(new Date(ticket.due_at), { addSuffix: true, locale: es })}
           </span>
         )}
         {!overdue && (
           <span className="shrink-0 text-xs text-slate-400">
-            {formatDistanceToNow(new Date(ticket.updated_at), { addSuffix: true })}
+            {formatDistanceToNow(new Date(ticket.updated_at), { addSuffix: true, locale: es })}
           </span>
         )}
       </Link>

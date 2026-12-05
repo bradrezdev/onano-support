@@ -61,7 +61,7 @@ export default function TrashPage() {
           Papelera
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Tickets enviados a la papelera. Nada se borra de forma irreversible:
+          Incidencias enviadas a la papelera. Nada se borra de forma irreversible:
           aquí se pueden restaurar con su historial intacto.
         </p>
       </header>

@@ -15,7 +15,7 @@
  */
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
-import { ConversationError } from './conversations'
+import { ConversationError, isPrivileged } from './conversations'
 
 export interface InboxBucket {
   mine: { count: number; rows: TicketSummary[] }
@@ -42,14 +42,22 @@ export interface ConversationSummary {
 
 const LIST_LIMIT = 8
 
-export async function getMyInbox(userId: string): Promise<InboxBucket> {
+type InboxViewer = Parameters<typeof isPrivileged>[0] & {
+  id: string
+  permissions: readonly string[]
+}
+
+export async function getMyInbox(viewer: InboxViewer): Promise<InboxBucket> {
+  const userId = viewer.id
+  const canReadTickets = viewer.permissions.includes('ticket.read')
+  const emptyTickets = { count: 0, rows: [] }
   const admin = createSupabaseAdminClient()
 
   const [mine, unassigned, overdue, unread] = await Promise.all([
-    listTickets(admin, { assigned_to: userId, status: 'open' }),
-    listTickets(admin, { assigned_to: null, status: 'open' }),
-    listOverdueTickets(admin, userId),
-    listUnreadConversations(admin),
+    canReadTickets ? listTickets(admin, { assigned_to: userId, status: 'open' }) : emptyTickets,
+    canReadTickets ? listTickets(admin, { assigned_to: null, status: 'open' }) : emptyTickets,
+    canReadTickets ? listOverdueTickets(admin, userId) : emptyTickets,
+    listUnreadConversations(admin, viewer),
   ])
 
   return {
@@ -124,8 +132,9 @@ async function listOverdueTickets(
  */
 async function listUnreadConversations(
   admin: Admin,
+  viewer: InboxViewer,
 ): Promise<{ count: number; rows: ConversationSummary[] }> {
-  const { data, error, count } = await admin
+  let query = admin
     .from('conversations')
     .select(
       'id, last_message_at, unread_count, contacts!conversations_contact_id_fkey(name)',
@@ -136,6 +145,11 @@ async function listUnreadConversations(
     .order('last_message_at', { ascending: false, nullsFirst: false })
     .limit(LIST_LIMIT)
 
+  if (!isPrivileged(viewer)) {
+    query = query.or(`assigned_agent_id.eq.${viewer.id},assigned_agent_id.is.null`)
+  }
+
+  const { data, error, count } = await query
   if (error) throw error
   return { count: count ?? 0, rows: ((data ?? []) as unknown as RawConversation[]).map(toConversationSummary) }
 }

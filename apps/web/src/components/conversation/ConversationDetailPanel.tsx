@@ -108,11 +108,11 @@ export function ConversationDetailPanel({
       ref={panelRef}
       aria-labelledby="detalle"
       className={clsx(
-        'w-full space-y-5 bg-white p-5 text-[#062A63]',
-        'lg:h-full lg:min-h-0 lg:w-[310px] lg:shrink-0 lg:overflow-y-auto lg:overscroll-contain',
+        'w-full space-y-5 rounded-2xl bg-white p-5 text-[#062A63]',
+        'xl:h-full xl:min-h-0 xl:w-[280px] xl:shrink-0 xl:overflow-y-auto xl:overscroll-contain',
         open
-          ? 'fixed inset-0 z-40 overflow-y-auto lg:inset-auto lg:z-auto'
-          : 'hidden lg:block',
+          ? 'fixed inset-0 z-40 overflow-y-auto xl:static xl:z-auto'
+          : 'hidden xl:block',
       )}
     >
       {open && (
@@ -120,7 +120,7 @@ export function ConversationDetailPanel({
           type="button"
           ref={backButtonRef}
           onClick={onClose}
-          className="-ml-2 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-cyan-800 hover:bg-cyan-50 focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:ring-offset-2 focus-visible:outline-none lg:hidden"
+          className="-ml-2 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-cyan-800 hover:bg-cyan-50 focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:ring-offset-2 focus-visible:outline-none xl:hidden"
         >
           <ArrowLeft size={16} />
           Volver al chat

@@ -35,6 +35,7 @@ export type Permission =
   | 'theme.delete'
   | 'flow.create'
   | 'flow.delete'
+  | 'contact.read'
   | 'ticket.read'
   | 'ticket.create'
   | 'ticket.update'
@@ -81,6 +82,7 @@ const SHIPPED_KEYRINGS: Record<Role, ReadonlySet<Permission>> = {
     'theme.delete',
     'flow.create',
     'flow.delete',
+    'contact.read',
     'ticket.read',
     'ticket.create',
     'ticket.assign',
@@ -101,6 +103,7 @@ const SHIPPED_KEYRINGS: Record<Role, ReadonlySet<Permission>> = {
     'subcategory.create',
     'theme.create',
     'flow.create',
+    'contact.read',
     'ticket.read',
     'ticket.create',
     'ticket.assign',
@@ -113,6 +116,7 @@ const SHIPPED_KEYRINGS: Record<Role, ReadonlySet<Permission>> = {
     'conversation.reassign',
   ]),
   soporte: new Set<Permission>([
+    'contact.read',
     'ticket.read',
     'ticket.create',
     'ticket.reply',

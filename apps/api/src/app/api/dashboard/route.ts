@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   if ('error' in auth) return auth.error
 
   try {
-    const data = await getMyInbox(auth.user.id)
+    const data = await getMyInbox(auth.user)
     return NextResponse.json({ data })
   } catch (err) {
     return NextResponse.json(

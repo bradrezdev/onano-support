@@ -516,7 +516,7 @@ export default function TicketDetailPage() {
             <h1 className="text-2xl font-semibold text-slate-900">{ticket.name}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[ticket.status]}`}>
-                {ticket.status}
+                {ticket.status === 'open' ? 'Abierta' : ticket.status === 'in_progress' ? 'En curso' : 'Cerrada'}
               </span>
               <span>·</span>
               <span>Creado {formatDistanceToNow(new Date(ticket.created_at), { addSuffix: true })}</span>
@@ -643,7 +643,7 @@ export default function TicketDetailPage() {
         {attachments.length === 0 ? (
           <p className="text-sm text-slate-500">
             Sin mensajes adjuntos. Podés fijarlos desde una conversación con
-            &laquo;Adjuntar al ticket&raquo;.
+            &laquo;Adjuntar a la incidencia&raquo;.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -832,7 +832,7 @@ export default function TicketDetailPage() {
         </div>
         {!ticket.theme_id && (
           <p className="text-xs text-slate-500">
-            Sin proyecto, este ticket no aparece en el tablero.
+            Sin proyecto, la incidencia solo aparece en la lista.
           </p>
         )}
         {!canAssign && !canSetProject && !canMoveFlow && (
@@ -897,7 +897,7 @@ export default function TicketDetailPage() {
           </h2>
           {isClosed ? (
             <p className="text-sm text-slate-500">
-              El ticket está cerrado. Reábrelo para responder.
+              La incidencia está cerrada. Reábrela para responder.
             </p>
           ) : (
             <div className="space-y-2">

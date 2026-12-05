@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import {
   Inbox,
   Users,
@@ -12,30 +12,33 @@ import {
   Trash2,
   KeyRound,
   LayoutDashboard,
+  MoreHorizontal,
+  UserRound,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
 import clsx from 'clsx'
 
 const items = [
-  { to: '/', label: 'Mi bandeja', icon: LayoutDashboard },
-  { to: '/inbox', label: 'Conversaciones', icon: Inbox },
+  { to: '/', label: 'Pendientes', icon: LayoutDashboard },
+  { to: '/inbox', label: 'Conversaciones', icon: Inbox, permission: 'conversation.read' },
   // "Clientes", not "Contactos": the records here are the people the company
   // serves, not a directory of contacts to call. They have no login.
-  { to: '/contacts', label: 'Clientes', icon: Users },
-  { to: '/tickets', label: 'Tickets', icon: Ticket },
-  { to: '/pipeline', label: 'Pipeline', icon: Layers },
-]
+  { to: '/contacts', label: 'Clientes', icon: Users, permission: 'contact.read' },
+  { to: '/tickets', label: 'Incidencias', icon: Ticket, permission: 'ticket.read' },
+  { to: '/pipeline', label: 'Flujos de trabajo', icon: Layers, permission: 'ticket.read' },
+] as const
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   clsx(
-    'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+    'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors',
     isActive
-      ? 'bg-brand-50 text-brand-700'
+      ? 'bg-[#e7f2f2] text-[#246c72]'
       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
   )
 
-export function Sidebar() {
+export function Sidebar({ mobile = false }: { mobile?: boolean }) {
+  const { pathname } = useLocation()
   const { profile } = useAuthStore()
 
   // Permission-driven, not role-driven (R2): a custom role granted
@@ -46,20 +49,9 @@ export function Sidebar() {
   const showAudit = canWith(profile, 'admin.viewAudit')
   const showTrash = canWith(profile, 'ticket.delete')
 
-  return (
-    <aside className="flex w-56 flex-col border-r border-slate-200 bg-white">
-      <div className="flex h-14 items-center gap-2 border-b border-slate-200 px-4">
-        <span className="text-lg font-semibold tracking-tight text-brand-700">
-          WhatsApp CRM
-        </span>
-      </div>
-      <nav className="flex-1 space-y-1 px-2 py-3">
-        {items.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} end={to === '/'} className={navLinkClass}>
-            <Icon size={16} />
-            {label}
-          </NavLink>
-        ))}
+  const visible = items.filter((item) => !('permission' in item) || canWith(profile, item.permission))
+  const secondaryLinks = (
+    <>
 
         {showUsers && (
           <NavLink to="/users" className={navLinkClass}>
@@ -108,6 +100,54 @@ export function Sidebar() {
             Papelera
           </NavLink>
         )}
+    </>
+  )
+
+  if (mobile) {
+    if (/^\/inbox\/.+/.test(pathname)) return null
+    const primary = visible.filter(({ to }) => to !== '/' && to !== '/pipeline')
+    return (
+      <nav aria-label="Navegación móvil" className="relative z-30 flex shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
+        {primary.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} className={({ isActive }) => clsx(
+            'flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-xs',
+            isActive ? 'bg-[#f0f7f7] font-semibold text-[#246c72]' : 'text-slate-600',
+          )}>
+            <Icon size={18} />
+            <span className="truncate">{label}</span>
+          </NavLink>
+        ))}
+        <details key={pathname} className="min-w-0 flex-1">
+          <summary className="flex min-h-14 cursor-pointer list-none flex-col items-center justify-center gap-1 px-1 text-xs text-slate-600 [&::-webkit-details-marker]:hidden">
+            <MoreHorizontal size={18} />
+            Más
+          </summary>
+          <div className="absolute inset-x-2 bottom-full mb-2 max-h-[60dvh] overflow-y-auto rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200">
+            {visible.filter(({ to }) => to === '/' || to === '/pipeline').map(({ to, label, icon: Icon }) => (
+              <NavLink key={to} to={to} end={to === '/'} className={navLinkClass}>
+                <Icon size={16} />
+                {label}
+              </NavLink>
+            ))}
+            {secondaryLinks}
+            <NavLink to="/profile" className={navLinkClass}><UserRound size={16} /> Mi perfil</NavLink>
+          </div>
+        </details>
+      </nav>
+    )
+  }
+
+  return (
+    <aside className="hidden w-52 shrink-0 flex-col bg-white lg:flex">
+      <div className="flex h-14 items-center px-4 text-base font-semibold text-[#062A63]">ONANO Soporte</div>
+      <nav aria-label="Navegación principal" className="flex-1 space-y-1 overflow-y-auto px-2 py-3">
+        {visible.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} end={to === '/' || to === '/tickets' && pathname === '/tickets/trash'} className={navLinkClass}>
+            <Icon size={16} />
+            {label}
+          </NavLink>
+        ))}
+        {secondaryLinks}
       </nav>
     </aside>
   )

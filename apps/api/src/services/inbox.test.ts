@@ -5,6 +5,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // chain (.select -> ... -> await), so each test queues one mock per bucket.
 // ---------------------------------------------------------------------------
 
+const viewer = (id: string) => ({ id, role_key: 'soporte', permissions: ['ticket.read'] })
+
 type Response = { data: unknown; error?: unknown; count?: number | null }
 type Op = { op: string; args: unknown[] }
 
@@ -16,6 +18,7 @@ class QueryMock {
     this.ops.push({ op, args })
     return this
   }
+  or(filter: string) { return this.record('or', [filter]) }
   select(...args: unknown[]) { return this.record('select', args) }
   eq(col: string, val: unknown) { return this.record('eq', [col, val]) }
   is(col: string, val: unknown) { return this.record('is', [col, val]) }
@@ -93,7 +96,7 @@ describe('getMyInbox (D1)', () => {
       { data: [makeConversation()], count: 4 },
     ])
 
-    const out = await inbox.getMyInbox('u-1')
+    const out = await inbox.getMyInbox(viewer('u-1'))
 
     expect(mockAdmin.from).toHaveBeenCalledTimes(4)
     expect(out.mine).toEqual({ count: 7, rows: [expect.objectContaining({ id: 'tk-1' })] })
@@ -111,7 +114,7 @@ describe('getMyInbox (D1)', () => {
     }
     calls.forEach((q) => mockAdmin.from.mockReturnValueOnce(q))
 
-    await inbox.getMyInbox('u-agent-7')
+    await inbox.getMyInbox(viewer('u-agent-7'))
 
     // The order is mine, unassigned, overdue, unread.
     const mine = calls[0]!
@@ -133,7 +136,7 @@ describe('getMyInbox (D1)', () => {
     }
     calls.forEach((q) => mockAdmin.from.mockReturnValueOnce(q))
 
-    await inbox.getMyInbox('u-1')
+    await inbox.getMyInbox(viewer('u-1'))
 
     // The overdue query filters both `not(is null)` AND lt(now): undated rows
     // are excluded by the not(is) leg, not by the < comparison.
@@ -151,9 +154,10 @@ describe('getMyInbox (D1)', () => {
     }
     calls.forEach((q) => mockAdmin.from.mockReturnValueOnce(q))
 
-    await inbox.getMyInbox('u-1')
+    await inbox.getMyInbox(viewer('u-1'))
 
     const unread = calls[3]!
+    expect(unread.ops.find((o) => o.op === 'or')?.args).toEqual(['assigned_agent_id.eq.u-1,assigned_agent_id.is.null'])
     expect(unread.ops.find((o) => o.op === 'gt')?.args).toEqual(['unread_count', 0])
     expect(unread.ops.find((o) => o.op === 'eq')?.args).toEqual(['status', 'open'])
   })
@@ -166,7 +170,7 @@ describe('getMyInbox (D1)', () => {
       { data: [], count: 0 },
     ])
 
-    const out = await inbox.getMyInbox('u-1')
+    const out = await inbox.getMyInbox(viewer('u-1'))
     expect(out.mine.rows[0]?.contact_name).toBe('Luis')
     expect(out.mine.rows[0]?.name).toBe('Reembolso')
   })
@@ -179,7 +183,7 @@ describe('getMyInbox (D1)', () => {
       { data: [], count: 0 },
     ])
 
-    const out = await inbox.getMyInbox('u-1')
+    const out = await inbox.getMyInbox(viewer('u-1'))
     expect(out.mine.rows[0]?.contact_name).toBeNull()
   })
 })

@@ -205,7 +205,7 @@ export default function TicketNewPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="text-2xl font-semibold text-slate-900">Nuevo ticket</h1>
+      <h1 className="text-2xl font-semibold text-slate-900">Nueva incidencia</h1>
 
       <form className="space-y-4" onSubmit={submit}>
         <div>
@@ -224,7 +224,7 @@ export default function TicketNewPage() {
           <label className="text-xs font-medium text-slate-600">Cliente</label>
           {contacts.length === 0 ? (
             <div className="mt-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              Aún no hay clientes. Podés crear el primero acá mismo.
+              Aún no hay clientes. Puedes crear el primero acá mismo.
             </div>
           ) : (
             <div className="card mt-1 max-h-48 overflow-y-auto">
@@ -435,8 +435,8 @@ export default function TicketNewPage() {
 
         {pickersUnavailable && (
           <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            No se pudo cargar la lista de personas y proyectos. Podés crear el
-            ticket igual y asignarlo después desde su detalle.
+            No se pudo cargar la lista de personas y proyectos. Puedes crear la
+            incidencia y asignarla después desde su detalle.
           </p>
         )}
 
@@ -447,7 +447,7 @@ export default function TicketNewPage() {
             </label>
             {selectedProject.flows.length === 0 ? (
               <p className="mt-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                «{selectedProject.name}» todavía no tiene fases. Podés crearlas en
+                «{selectedProject.name}» todavía no tiene fases. Puedes crearlas en
                 Proyectos.
               </p>
             ) : (
@@ -466,7 +466,7 @@ export default function TicketNewPage() {
               </select>
             )}
             <p className="mt-1 text-xs text-slate-500">
-              Sin proyecto, el ticket no aparece en el tablero.
+              Sin proyecto, la incidencia solo aparece en la lista.
             </p>
           </div>
         )}
@@ -498,7 +498,7 @@ export default function TicketNewPage() {
             ) : (
               <>
                 <Plus size={16} />
-                Crear ticket
+                Crear incidencia
               </>
             )}
           </button>

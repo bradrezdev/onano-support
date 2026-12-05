@@ -23,9 +23,8 @@ const NoteBody = z.object({
  * GET /api/conversations/:id/notes — the internal notes of a conversation.
  *
  * Reading a conversation is not enough: the notes belong to THAT chat, so the
- * caller must be entitled to the chat itself (`canAccessConversation`). Admin
- * and Supervisor read any chat; an agent reads the ones they own plus the
- * unassigned queue.
+ * caller must be the holder or have privileged access. Admin
+ * and Supervisor read any chat; an agent reads only the ones they own.
  */
 export async function GET(request: Request, ctx: Params) {
   const auth = await requirePermission(['conversation.read'], request)
@@ -34,7 +33,7 @@ export async function GET(request: Request, ctx: Params) {
 
   try {
     const conversation = await findConversationOrThrow(id)
-    if (!canAccessConversation(auth.user, conversation)) {
+    if (!canWriteConversation(auth.user, conversation)) {
       return NextResponse.json(
         {
           code: 'forbidden',

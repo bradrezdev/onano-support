@@ -13,9 +13,9 @@ export function Topbar() {
 
   if (!profile) {
     return (
-      <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-6">
+      <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-3 sm:px-6">
         <div className="flex items-center gap-2 text-sm text-slate-500">
-          <span>CRM</span>
+          <span>ONANO Soporte</span>
         </div>
       </header>
     )
@@ -25,10 +25,10 @@ export function Topbar() {
   const initial = name.trim().charAt(0).toUpperCase() || '?'
 
   return (
-    <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-6">
+    <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-3 sm:px-6">
       <div className="flex items-center gap-2 text-sm text-slate-500">
         {/* breadcrumb slot — keep generic for now */}
-        <span>CRM</span>
+        <span>ONANO Soporte</span>
       </div>
       <div className="flex items-center gap-3">
         {/* The identity block is the way into your own profile. A plain div
@@ -44,8 +44,8 @@ export function Topbar() {
             {initial}
           </span>
           <span className="leading-tight">
-            <span className="block text-sm font-medium text-slate-900">{name}</span>
-            <span className="block text-xs uppercase tracking-wide text-slate-500">
+            <span className="hidden text-sm font-medium text-slate-900 sm:block">{name}</span>
+            <span className="hidden text-xs uppercase tracking-wide text-slate-500 sm:block">
               {profile.role_key}
             </span>
           </span>

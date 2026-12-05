@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Hand,
@@ -11,6 +11,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
+import { es } from 'date-fns/locale'
 import clsx from 'clsx'
 import { apiFetch, api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
@@ -61,6 +62,13 @@ function merge(incoming: ConversationDetail, prev: ConversationDetail): Conversa
  */
 export default function ConversationDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const unreadOnly = searchParams.get('unread') === '1'
+  const currentId = useRef(id)
+  useEffect(() => {
+    currentId.current = id
+    return () => { currentId.current = '' }
+  }, [id])
   const profile = useAuthStore((s) => s.profile)
   const canReply = canWith(profile, 'conversation.assign')
   const canReassign = canWith(profile, 'conversation.reassign')
@@ -103,6 +111,7 @@ export default function ConversationDetailPage() {
   const [draftScopeLoaded, setDraftScopeLoaded] = useState<string | null>(null)
   /** The actor lost every right over this chat: the case is withdrawn. */
   const [accessLost, setAccessLost] = useState(false)
+  const sendInFlight = useRef(false)
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const [agents, setAgents] = useState<AssignableAgent[]>([])
@@ -127,6 +136,8 @@ export default function ConversationDetailPage() {
     setDetail(null)
     setError(null)
     setAccessLost(false)
+    setPanelOpen(false)
+    setSendError(null)
     setAttachMode(false)
     setSelectedMessages(new Set())
     setAttachTicket('')
@@ -195,11 +206,13 @@ export default function ConversationDetailPage() {
     setError(null)
     try {
       const d = await api.get<{ data: ConversationDetail }>(`/api/conversations/${id}`)
+      if (currentId.current !== id) return
       setDetail((prev) => (prev ? merge(d.data, prev) : d.data))
       // The chat is readable: the withdrawal notice of a previous chat (or a
       // previous attempt) does not follow the operator to this one.
       setAccessLost(false)
     } catch (err) {
+      if (currentId.current !== id) return
       if (err instanceof ApiError && err.status === 403) {
         // The chat is not readable any more: the history leaves the screen.
         withdrawAccess()
@@ -207,7 +220,7 @@ export default function ConversationDetailPage() {
       }
       setError((err as ApiError).message)
     } finally {
-      setLoading(false)
+      if (currentId.current === id) setLoading(false)
     }
   }
 
@@ -225,8 +238,10 @@ export default function ConversationDetailPage() {
       const cursor = detail ? liveCursor(detail.messages) : null
       const query = cursor ? `?since=${encodeURIComponent(cursor)}` : ''
       const d = await api.get<{ data: ConversationDetail }>(`/api/conversations/${id}${query}`)
+      if (currentId.current !== id) return
       setDetail((prev) => (prev ? merge(d.data, prev) : d.data))
     } catch (err) {
+      if (currentId.current !== id) return
       if (err instanceof ApiError && err.status === 403) {
         // El chat dejó de ser legible: el historial sale de la pantalla, igual
         // que en la carga inicial.
@@ -243,28 +258,23 @@ export default function ConversationDetailPage() {
     if (id) void load()
   }, [id])
 
+  async function loadInbox() {
+    try {
+      const response = await api.get<{ data: Conversation[] }>('/api/conversations')
+      setInboxItems(response.data)
+      setInboxError(false)
+    } catch (error) {
+      setInboxError(true)
+      throw error
+    } finally {
+      setInboxLoading(false)
+    }
+  }
+
   useEffect(() => {
-    let active = true
-    async function loadInbox() {
-      try {
-        const response = await api.get<{ data: Conversation[] }>('/api/conversations')
-        if (active) {
-          setInboxItems(response.data)
-          setInboxError(false)
-        }
-      } catch {
-        if (active) setInboxError(true)
-      } finally {
-        if (active) setInboxLoading(false)
-      }
-    }
-    void loadInbox()
-    const timer = window.setInterval(() => void loadInbox(), 10000)
-    return () => {
-      active = false
-      window.clearInterval(timer)
-    }
+    void loadInbox().catch(() => {})
   }, [])
+  useLiveRefresh(loadInbox, { intervalMs: 10000 })
 
   // Only fetch the agent list when a control that needs it is visible.
   useEffect(() => {
@@ -340,7 +350,8 @@ export default function ConversationDetailPage() {
   }
 
   async function send() {
-    if (!draft.trim() && !file) return
+    if (sendInFlight.current || (!draft.trim() && !file)) return
+    sendInFlight.current = true
     setBusy(true)
     setSendError(null)
     try {
@@ -350,11 +361,12 @@ export default function ConversationDetailPage() {
         `/api/conversations/${id}/messages`,
         { body: draft.trim() },
       )
+      if (agentId) clearDraft(agentId, id)
+      if (currentId.current !== id) return
       setSelection(null)
       setDraft('')
-      if (agentId) clearDraft(agentId, id)
       setDetail((prev) =>
-        prev
+        prev?.conversation.id === id
           ? {
               ...prev,
               messages: mergeConversationMessages(prev.messages, [res.data]),
@@ -362,6 +374,7 @@ export default function ConversationDetailPage() {
           : prev,
       )
     } catch (err) {
+      if (currentId.current !== id) return
       if (err instanceof ApiError && err.status === 403) {
         // The chat was taken away while the answer was being written: the
         // history and the draft leave the screen.
@@ -377,38 +390,25 @@ export default function ConversationDetailPage() {
           'Este chat cambió de titular mientras redactabas: tu mensaje no se guardó.',
         )
         await load()
+      } else if (err instanceof ApiError && err.code === 'send_unrecorded') {
+        if (agentId) clearDraft(agentId, id)
+        setDraft('')
+        setSelection(null)
+        setSendError(err.message)
       } else {
         setSendError((err as ApiError).message)
       }
     } finally {
+      sendInFlight.current = false
       setBusy(false)
     }
   }
 
-  if (accessLost) {
-    return (
-      <div
-        className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
-        aria-live="polite"
-      >
-        Ya no tienes acceso a esta conversación: se retiró el historial de esta
-        pantalla.
-      </div>
-    )
-  }
-  if (error) {
-    return (
-      <div
-        className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-        aria-live="polite"
-      >
-        {error}
-      </div>
-    )
-  }
-
   const conversation = detail?.conversation ?? null
   const messages = detail?.messages ?? []
+  const role = profile?.role_key ?? profile?.role
+  const elevated = role === 'admin' || role === 'supervisor'
+  const canSeeNotes = canReadNotes && (elevated || Boolean(profile && conversation?.assigned_agent_id === profile.id))
   const isUnassigned = conversation?.assigned_agent_id === null
 
   return (
@@ -422,15 +422,28 @@ export default function ConversationDetailPage() {
         onSearch={setInboxSearch}
         showAll={showAllConversations}
         onShowAll={setShowAllConversations}
+        unreadOnly={unreadOnly}
+        onClearUnread={() => setSearchParams({})}
       />
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
-        {loading || !conversation ? (
+      <div className={clsx("min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden", id ? "flex" : "hidden xl:flex")}>
+        {!id ? (
+          <div className="hidden flex-1 place-content-center rounded-2xl bg-white p-6 text-center xl:grid">
+            <MessageCircle size={25} className="mx-auto mb-3 text-[#286f76]" />
+            <h1 className="font-semibold text-slate-900">Selecciona una conversación</h1>
+            <p className="mt-1 text-sm text-slate-500">Elige un chat para ver su historial y responder.</p>
+          </div>
+        ) : accessLost || error ? (
+          <section className="rounded-2xl bg-white p-5" role="status">
+            <p className="text-sm text-slate-700">{accessLost ? 'Ya no tienes acceso a esta conversación.' : error}</p>
+            <Link to={unreadOnly ? "/inbox?unread=1" : "/inbox"} className="btn-ghost mt-3">Volver a conversaciones</Link>
+          </section>
+        ) : loading || !conversation ? (
           <div className="flex-1 rounded-2xl bg-white p-6 text-sm text-slate-500">Cargando conversación…</div>
         ) : (
           <>
           <header className="flex shrink-0 items-center gap-3 rounded-2xl bg-white px-4 py-3">
-            <Link to="/inbox" className="btn-ghost p-2 xl:hidden" aria-label="Volver a la bandeja">
+            <Link to={unreadOnly ? "/inbox?unread=1" : "/inbox"} className="btn-ghost min-h-11 min-w-11 justify-center p-2 xl:hidden" aria-label="Volver a conversaciones">
               <ArrowLeft size={16} />
             </Link>
             <span
@@ -452,17 +465,17 @@ export default function ConversationDetailPage() {
               type="button"
               ref={panelButtonRef}
               onClick={() => setPanelOpen(true)}
-              className="btn-ghost text-sm lg:hidden"
+              className="btn-ghost min-h-11 px-2 text-sm xl:hidden"
             >
               <UserRound size={14} />
-              Detalle del contacto
+              Detalles
             </button>
           </header>
 
           <section className="flex shrink-0 flex-wrap items-center gap-2 rounded-2xl bg-white px-3 py-2.5">
             <span className="text-sm text-slate-500">
               {isUnassigned ? (
-                <span className="font-medium text-amber-700">Sin dueño</span>
+                <span className="font-medium text-amber-700">Sin asignar</span>
               ) : (
                 'Responsable'
               )}
@@ -476,7 +489,7 @@ export default function ConversationDetailPage() {
                 className="btn-ghost text-sm"
               >
                 <Paperclip size={14} />
-                {attachMode ? 'Terminar' : 'Adjuntar al ticket'}
+                {attachMode ? 'Terminar' : 'Adjuntar a la incidencia'}
               </button>
             )}
 
@@ -611,6 +624,7 @@ export default function ConversationDetailPage() {
             <section className="shrink-0 rounded-2xl bg-white p-3">
               <textarea
                 value={draft}
+                readOnly={busy}
                 onChange={(e) => updateDraft(e.target.value)}
                 rows={3}
                 placeholder="Escribe tu respuesta…"
@@ -662,9 +676,9 @@ export default function ConversationDetailPage() {
                   type="button"
                   onClick={send}
                   disabled={busy || (!draft.trim() && !file)}
-                  className="btn-primary rounded-xl bg-[#2f7f85] text-sm hover:bg-[#246c72]"
+                  className="btn-primary min-h-11 rounded-xl bg-[#2f7f85] text-sm hover:bg-[#246c72]"
                 >
-                  <Send size={14} /> Enviar
+                  <Send size={14} /> {sendInFlight.current ? 'Enviando…' : 'Enviar'}
                 </button>
               </div>
               {sendError && (
@@ -678,21 +692,28 @@ export default function ConversationDetailPage() {
         )}
       </div>
 
-      <ConversationDetailPanel
+      {!id && (
+        <aside className="hidden w-[280px] shrink-0 rounded-2xl bg-white p-5 xl:block">
+          <h2 className="font-semibold text-slate-900">Detalles del contacto</h2>
+          <p className="mt-1 text-sm text-slate-500">Aquí verás el cliente, sus incidencias y las notas internas.</p>
+        </aside>
+      )}
+      {id && conversation && !accessLost && !error && <ConversationDetailPanel
+        key={id}
         conversation={conversation}
         conversationId={id}
         canReadIncidents={canReadIncidents}
         canCreateIncidents={canCreateIncidents}
         canUnlinkIncidents={canUnlinkIncidents}
-        canReadNotes={canReadNotes}
-        canCreateNotes={canCreateNotes}
+        canReadNotes={canSeeNotes}
+        canCreateNotes={canCreateNotes && canSeeNotes}
         open={panelOpen}
         onClose={() => {
           setPanelOpen(false)
           // The focus goes back to the button that opened the panel.
           panelButtonRef.current?.focus()
         }}
-      />
+      />}
     </div>
   )
 }
@@ -732,7 +753,7 @@ function Bubble({
           {isInbound ? 'Cliente' : 'Nosotros'}
         </span>
         <span>·</span>
-        <span>{formatDistanceToNow(new Date(message.created_at), { addSuffix: true })}</span>
+        <span>{formatDistanceToNow(new Date(message.created_at), { addSuffix: true, locale: es })}</span>
         {message.twilio_status && (
           <>
             <span>·</span>
@@ -765,6 +786,8 @@ function ConversationRail({
   onSearch,
   showAll,
   onShowAll,
+  unreadOnly,
+  onClearUnread,
 }: {
   items: Conversation[]
   activeId: string
@@ -774,6 +797,8 @@ function ConversationRail({
   onSearch: (value: string) => void
   showAll: boolean
   onShowAll: (value: boolean) => void
+  unreadOnly: boolean
+  onClearUnread: () => void
 }) {
   const needle = search.trim().toLocaleLowerCase()
   const visible = items.filter((item) => {
@@ -781,17 +806,22 @@ function ConversationRail({
     const number = item.contact?.whatsapp_number ?? ''
     const matchesSearch = `${name} ${number} ${item.last_message_preview ?? ''}`.toLocaleLowerCase().includes(needle)
     const matchesStatus = showAll || item.status !== 'closed' || item.id === activeId
-    return matchesSearch && matchesStatus
+    return matchesSearch && (unreadOnly ? item.unread_count > 0 || item.id === activeId : matchesStatus)
   })
 
   return (
-    <aside className="hidden min-h-0 w-[260px] shrink-0 flex-col overflow-hidden rounded-2xl bg-white xl:flex">
+    <aside className={clsx('min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white xl:flex xl:w-[260px]', activeId ? 'hidden' : 'flex w-full')}>
       <header className="shrink-0 px-4 pb-3 pt-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">Bandeja</h2>
+          <h2 className="text-sm font-semibold text-slate-900">Conversaciones</h2>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
         </div>
-        <div className="mt-3 flex rounded-xl bg-slate-100 p-1 text-xs">
+        {unreadOnly ? (
+          <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#246c72]">Sin leer</span>
+            <button type="button" onClick={onClearUnread} className="btn-ghost min-h-11">Quitar filtro</button>
+          </div>
+        ) : <div className="mt-3 flex rounded-xl bg-slate-100 p-1 text-xs">
           <button
             type="button"
             onClick={() => onShowAll(false)}
@@ -814,7 +844,7 @@ function ConversationRail({
           >
             Todas
           </button>
-        </div>
+        </div>}
         <label className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-400 focus-within:ring-2 focus-within:ring-[#9ec8cb]">
           <Search size={15} />
           <input
@@ -828,7 +858,7 @@ function ConversationRail({
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
         {loading ? (
-          <p className="px-3 py-4 text-xs text-slate-500">Cargando bandeja…</p>
+          <p className="px-3 py-4 text-xs text-slate-500">Cargando conversaciones…</p>
         ) : error && items.length === 0 ? (
           <p className="px-3 py-4 text-xs text-red-700">No se pudo cargar la bandeja.</p>
         ) : visible.length === 0 ? (
@@ -839,7 +869,7 @@ function ConversationRail({
             return (
               <Link
                 key={item.id}
-                to={`/inbox/${item.id}`}
+                to={`/inbox/${item.id}${unreadOnly ? '?unread=1' : ''}`}
                 aria-current={item.id === activeId ? 'page' : undefined}
                 className={clsx(
                   'mb-1 flex gap-3 rounded-xl px-3 py-3 transition-colors',
@@ -857,7 +887,7 @@ function ConversationRail({
                     <span className="truncate text-xs font-semibold text-slate-800">{name}</span>
                     <span className="shrink-0 text-[10px] text-slate-400">
                       {item.last_message_at
-                        ? formatDistanceToNow(new Date(item.last_message_at), { addSuffix: true })
+                        ? formatDistanceToNow(new Date(item.last_message_at), { addSuffix: true, locale: es })
                         : ''}
                     </span>
                   </span>

@@ -110,7 +110,7 @@ export default function ContactDetailPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-start gap-2">
+      <div className="flex flex-wrap items-start gap-2 rounded-2xl bg-white p-4">
         <Link to="/contacts" className="btn-ghost mt-1 p-2" aria-label="Volver">
           <ArrowLeft size={16} />
         </Link>
@@ -129,13 +129,13 @@ export default function ContactDetailPage() {
           className="btn-primary shrink-0 text-sm"
         >
           <TicketIcon size={14} />
-          Nuevo ticket
+          Nueva incidencia
         </Link>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <Stat label="Tickets abiertos" value={counts.tickets_open} />
-        <Stat label="Tickets totales" value={counts.tickets_total} />
+        <Stat label="Incidencias abiertas" value={counts.tickets_open} />
+        <Stat label="Incidencias totales" value={counts.tickets_total} />
         <Stat
           label="Incidencias mayores"
           value={counts.major_total}
@@ -173,7 +173,7 @@ export default function ContactDetailPage() {
               <li key={t.theme_id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <span className="font-medium text-slate-900">{t.theme_name}</span>
                 <span className="text-xs text-slate-500">
-                  {t.ticket_count} ticket{t.ticket_count === 1 ? '' : 's'}
+                  {t.ticket_count} incidencia{t.ticket_count === 1 ? '' : 's'}
                 </span>
               </li>
             ))}
@@ -239,7 +239,7 @@ export default function ContactDetailPage() {
 
       {tickets.length === 0 && conversations.length === 0 && (
         <div className="card p-6 text-sm text-slate-500">
-          Este cliente todavía no tiene tickets ni conversaciones.
+          Este cliente todavía no tiene incidencias ni conversaciones.
         </div>
       )}
     </div>
