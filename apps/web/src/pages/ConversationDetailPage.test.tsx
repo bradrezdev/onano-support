@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import { api, ApiError } from '@/lib/api'
 import ConversationDetailPage from './ConversationDetailPage'
+import type { Permission, Role } from '@/lib/permissions'
 
 /**
  * These cases cover the conversation authorization contract:
@@ -61,7 +62,7 @@ const adminProfile = {
   ] as const,
 }
 
-const store = {
+const store: { profile: { id: string; role: Role; role_key: string; permissions: readonly Permission[] } } = {
   profile: adminProfile,
 }
 
@@ -121,7 +122,11 @@ const otherDetail = {
 }
 
 const agents = {
-  data: [{ id: 'agent-2', display_name: 'María', role: 'supervisor' as const }],
+  data: [
+    { id: 'agent-2', display_name: 'María', role: 'soporte', role_key: 'supervisor' },
+    { id: 'admin-2', display_name: 'Elena', role: 'admin', role_key: 'admin' },
+    { id: 'coordinator-1', display_name: 'Julia', role: 'supervisor', role_key: 'coordinacion' },
+  ],
 }
 
 /**
@@ -526,5 +531,26 @@ describe('ConversationDetailPage — el chat se actualiza solo', () => {
     await vuelveLaVista()
 
     await waitFor(() => expect(screen.getAllByText('Hola').length).toBe(1))
+  })
+})
+
+
+describe('ConversationDetailPage — pedir apoyo como Soporte', () => {
+  it('offers only supervisors and sends the request to the selected supervisor', async () => {
+    store.profile = {
+      id: 'agent-1',
+      role: 'soporte',
+      role_key: 'soporte',
+      permissions: ['conversation.escalate'],
+    }
+    mockedApi.post.mockResolvedValue({ data: {} })
+    await renderLoaded()
+
+    const picker = await screen.findByRole('combobox', { name: 'Solicitar apoyo de supervisión' })
+    const options = Array.from((picker as HTMLSelectElement).options, (option) => option.value)
+    expect(options).toEqual(['', 'agent-2'])
+
+    fireEvent.change(picker, { target: { value: 'agent-2' } })
+    expect(mockedApi.post).toHaveBeenCalledWith('/api/conversations/conv-1/escalate', { to_user_id: 'agent-2' })
   })
 })

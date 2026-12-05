@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CircleAlert, Headset, Users } from 'lucide-react'
+import { ArrowRight, CircleAlert, Clock, Headset, Users } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
+import { canWith } from '@/lib/permissions'
+import { useAuthStore } from '@/stores/auth'
 
 interface WorkItem {
   id: string
@@ -24,6 +26,8 @@ interface Snapshot {
 }
 
 export default function SupervisionPage() {
+  const profile = useAuthStore((s) => s.profile)
+  const canReadTickets = canWith(profile, 'ticket.read')
   const [data, setData] = useState<Snapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -54,10 +58,17 @@ export default function SupervisionPage() {
     </header>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {data && <>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Summary icon={Headset} label="Conversaciones sin asignar" value={data.queue.length} />
         <Summary icon={CircleAlert} label="Solicitudes de apoyo" value={data.escalations.length} />
         <Summary icon={Users} label="Agentes con trabajo activo" value={data.workload.length} />
+        {canReadTickets && (
+          <Link to="/tickets?overdue=1" className="flex min-h-11 items-center gap-3 rounded-2xl bg-white p-4 hover:bg-slate-50">
+            <span className="rounded-xl bg-amber-50 p-2 text-amber-700"><Clock size={18} /></span>
+            <span className="flex-1 text-sm font-semibold text-slate-900">Incidencias vencidas</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        )}
       </div>
       <div className="grid gap-5 xl:grid-cols-2">
         <section className="rounded-2xl bg-white p-4">
