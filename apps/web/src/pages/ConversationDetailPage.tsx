@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Send, Hand, UserPlus, Paperclip, UserRound } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import clsx from 'clsx'
-import { api, ApiError } from '@/lib/api'
+import { apiFetch, api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
 import { clearDraft, draftKey, readDraft, writeDraft } from '@/lib/drafts'
@@ -69,6 +69,8 @@ export default function ConversationDetailPage() {
   const [detail, setDetail] = useState<ConversationDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [selection, setSelection] = useState<{ chat: string; agent: string; file: File } | null>(null)
+  const file = selection?.chat === id && selection.agent === profile?.id ? selection.file : null
   const [draft, setDraft] = useState('')
   /** The panel is an overlay on narrow screens and a column on desktop. */
   const [panelOpen, setPanelOpen] = useState(false)
@@ -298,14 +300,17 @@ export default function ConversationDetailPage() {
   }
 
   async function send() {
-    if (!draft.trim()) return
+    if (!draft.trim() && !file) return
     setBusy(true)
     setSendError(null)
     try {
-      const res = await api.post<{ data: ConversationMessage }>(
+      const form = new FormData()
+      if (file) { form.append('file', file); form.append('body', draft.trim()) }
+      const res = file ? await apiFetch<{ data: ConversationMessage }>(`/api/conversations/${id}/messages`, { method: 'POST', body: form }) : await api.post<{ data: ConversationMessage }>(
         `/api/conversations/${id}/messages`,
         { body: draft.trim() },
       )
+      setSelection(null)
       setDraft('')
       if (agentId) clearDraft(agentId, id)
       setDetail((prev) =>
@@ -551,6 +556,16 @@ export default function ConversationDetailPage() {
                 placeholder="Escribe tu respuesta…"
                 className="input"
               />
+              <label className="block text-sm">Adjuntar imagen, video o audio (hasta 4 MB)
+                <input type="file" accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr" disabled={busy} onChange={e => {
+                  const selected = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!selected || !agentId) return
+                  if (selected.size > 4000000) { setSendError('El máximo por archivo es 4 MB.'); return }
+                  setSelection({ chat: id, agent: agentId, file: selected }); setSendError(null)
+                }} />
+              </label>
+              {file && <p>{file.name} <button type="button" onClick={() => setSelection(null)}>Quitar</button></p>}
               {sendError && (
                 <p className="mt-2 text-sm text-red-700" aria-live="polite">
                   {sendError}
@@ -560,7 +575,7 @@ export default function ConversationDetailPage() {
                 <button
                   type="button"
                   onClick={send}
-                  disabled={busy || !draft.trim()}
+                  disabled={busy || (!draft.trim() && !file)}
                   className="btn-primary text-sm"
                 >
                   <Send size={14} />
@@ -644,8 +659,28 @@ function Bubble({
           attachMode && selected && 'ring-2 ring-brand-400',
         )}
       >
-        {message.body || '(sin contenido)'}
+        {message.body || (!message.media_urls?.length && '(sin contenido)')}
+        {message.media_urls?.map((_, i) => <ChatMedia key={message.id + ':' + i} messageId={message.id} index={i} />)}
       </div>
     </li>
   )
+}
+
+function ChatMedia({messageId, index}: {messageId: string; index: number}) {
+  const [asset, setAsset] = useState<{url: string; type: string} | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    let url = ''
+    api.getRaw(`/api/messages/${messageId}/media/${index}`).then(({blob}) => {
+      if (!active) return
+      url = URL.createObjectURL(blob)
+      setAsset({url, type: blob.type})
+    }).catch(() => { if (active) setFailed(true) })
+    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+  }, [messageId, index])
+  if (!asset) return <span>{failed ? 'Archivo no disponible' : 'Cargando archivo…'}</span>
+  if (asset.type.startsWith('image/')) return <img className="max-h-72 rounded-lg" src={asset.url} alt="Imagen de la conversación" />
+  if (asset.type.startsWith('video/')) return <video className="max-h-72 max-w-full" src={asset.url} controls />
+  return <audio className="max-w-full" src={asset.url} controls />
 }

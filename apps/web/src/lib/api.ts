@@ -39,7 +39,7 @@ export async function apiFetch<T>(
   const url = apiUrl(path)
   const { json, headers, ...rest } = init
   const finalHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(rest.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(headers as Record<string, string> | undefined),
   }
 

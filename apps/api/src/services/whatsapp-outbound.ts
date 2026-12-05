@@ -18,6 +18,7 @@
  * agente que perdió el chat igual habría mandando el mensaje al cliente.
  */
 
+import { storeChatFile } from './chat-media'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import {
   appendOutboundMessage,
@@ -219,6 +220,7 @@ export async function sendOutboundReply(input: {
   body: string
   sent_by_id: string
   actor_role: string
+  file?: File
 }): Promise<OutboundReplyResult> {
   // 0 · La AUTORIZACIÓN va primero, y es una lectura. Si el actor no es el
   //     titular, el error tiene que ser `assignment_changed`: si se
@@ -267,10 +269,15 @@ export async function sendOutboundReply(input: {
 
   // 2 · El registro valida la asignación del chat en la misma transacción:
   // si el agente ya no es el titular, esto falla y no se envía nada.
+  const attachment = input.file ? await storeChatFile(input.conversation_id, input.file) : null
   const message = await appendOutboundMessage({
     conversation_id: input.conversation_id,
-    body: input.body,
+    body: input.body || 'Archivo multimedia',
     sent_by_id: input.sent_by_id,
+    ...(attachment && { media_paths: [attachment.path] }),
+  }).catch(async error => {
+    if (attachment) await createSupabaseAdminClient().storage.from('whatsapp-media').remove([attachment.path])
+    throw error
   })
 
   // 3 · El envío a Twilio.
@@ -280,7 +287,8 @@ export async function sendOutboundReply(input: {
     created = await client.messages.create({
       from: settings.from,
       to: whatsappAddress(phone),
-      body: input.body,
+      ...(input.body && { body: input.body }),
+      ...(attachment && { mediaUrl: [attachment.url] }),
       ...(statusCallbackUrl() ? { statusCallback: statusCallbackUrl() } : {}),
     })
   } catch (error) {
@@ -337,3 +345,4 @@ export async function sendOutboundReply(input: {
     twilio_status: status,
   }
 }
+
