@@ -455,7 +455,7 @@ export default function ConversationDetailPage() {
               className="btn-ghost text-sm lg:hidden"
             >
               <UserRound size={14} />
-              Detalles
+              Detalle del contacto
             </button>
           </header>
 
