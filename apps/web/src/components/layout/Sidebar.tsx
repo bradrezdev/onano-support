@@ -18,11 +18,11 @@ import {
   Settings,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
+import { homeRole } from '@/lib/homeRole'
 import { canWith } from '@/lib/permissions'
 import clsx from 'clsx'
 
 const items = [
-  { to: '/', label: 'Pendientes', icon: LayoutDashboard },
   { to: '/inbox', label: 'Conversaciones', icon: Inbox, permission: 'conversation.read' },
   // "Clientes", not "Contactos": the records here are the people the company
   // serves, not a directory of contacts to call. They have no login.
@@ -58,14 +58,16 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const showThemes = canWith(profile, 'theme.create')
   const showAudit = canWith(profile, 'admin.viewAudit')
   const showTrash = canWith(profile, 'ticket.delete')
-  const showSupervision = canWith(profile, 'conversation.reassign')
-  const showAdmin = administrationPermissions.some((permission) => canWith(profile, permission))
+  const role = homeRole(profile)
+  const homeLabel = role === 'admin' ? 'Administración' : role === 'supervisor' ? 'Supervisión' : role === 'soporte' ? 'Pendientes' : 'Inicio'
+  const showSupervision = role !== 'supervisor' && canWith(profile, 'conversation.reassign')
+  const showAdmin = role !== 'admin' && administrationPermissions.some((permission) => canWith(profile, permission))
 
-  const visible = items.filter((item) => !('permission' in item) || canWith(profile, item.permission))
+  const visible = [{ to: '/', label: homeLabel, icon: LayoutDashboard }, ...items.filter((item) => canWith(profile, item.permission))]
   const secondaryLinks = (
     <>
       {showSupervision && <NavLink to="/supervision" className={navLinkClass}><ClipboardList size={16} /> Supervisión</NavLink>}
-      {showAdmin && <NavLink to="/administracion" className={navLinkClass}><Settings size={16} /> Administración</NavLink>}
+      {showAdmin && <NavLink to="/administracion" className={navLinkClass}><Settings size={16} /> Configuración</NavLink>}
 
         {showUsers && (
           <NavLink to="/users" className={navLinkClass}>
@@ -119,7 +121,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
   if (mobile) {
     if (/^\/inbox\/.+/.test(pathname)) return null
-    const primary = visible.filter(({ to }) => to !== '/' && to !== '/pipeline')
+    const primary = visible.filter(({ to }) => to !== '/pipeline')
     return (
       <nav aria-label="Navegación móvil" className="relative z-30 flex shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
         {primary.map(({ to, label, icon: Icon }) => (
@@ -128,7 +130,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             isActive ? 'bg-[#f0f7f7] font-semibold text-[#246c72]' : 'text-slate-600',
           )}>
             <Icon size={18} />
-            <span className="truncate">{label}</span>
+            <span className="truncate">{to === '/' ? 'Inicio' : label}</span>
           </NavLink>
         ))}
         <details key={pathname} className="min-w-0 flex-1">
@@ -137,7 +139,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             Más
           </summary>
           <div className="absolute inset-x-2 bottom-full mb-2 max-h-[60dvh] overflow-y-auto rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200">
-            {visible.filter(({ to }) => to === '/' || to === '/pipeline').map(({ to, label, icon: Icon }) => (
+            {visible.filter(({ to }) => to === '/pipeline').map(({ to, label, icon: Icon }) => (
               <NavLink key={to} to={to} end={to === '/'} className={navLinkClass}>
                 <Icon size={16} />
                 {label}

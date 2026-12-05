@@ -4,7 +4,7 @@
  * A dashboard has to answer "what do I do now", not "show me 30 clocks".
  * This returns four numbers plus the rows behind them, scoped to the caller:
  *
- *   mine        — open tickets assigned to me
+ *   mine        — active tickets assigned to me
  *   overdue     — those past their due date (needs tickets.due_at)
  *   unassigned  — nobody's, waiting to be picked up
  *   unread      — conversations nobody has taken
@@ -54,8 +54,8 @@ export async function getMyInbox(viewer: InboxViewer): Promise<InboxBucket> {
   const admin = createSupabaseAdminClient()
 
   const [mine, unassigned, overdue, unread] = await Promise.all([
-    canReadTickets ? listTickets(admin, { assigned_to: userId, status: 'open' }) : emptyTickets,
-    canReadTickets ? listTickets(admin, { assigned_to: null, status: 'open' }) : emptyTickets,
+    canReadTickets ? listTickets(admin, { assigned_to: userId }) : emptyTickets,
+    canReadTickets ? listTickets(admin, { assigned_to: null }) : emptyTickets,
     canReadTickets ? listOverdueTickets(admin, userId) : emptyTickets,
     listUnreadConversations(admin, viewer),
   ])
@@ -72,7 +72,6 @@ type Admin = ReturnType<typeof createSupabaseAdminClient>
 
 interface TicketFilter {
   assigned_to: string | null
-  status: 'open'
 }
 
 async function listTickets(
@@ -84,7 +83,7 @@ async function listTickets(
     .select('id, name, status, updated_at, due_at, contacts!tickets_contact_id_fkey(name)', {
       count: 'exact',
     })
-    .eq('status', filter.status)
+    .neq('status', 'closed')
     .is('deleted_at', null)
     .order('updated_at', { ascending: false })
     .limit(LIST_LIMIT)
@@ -100,7 +99,7 @@ async function listTickets(
 }
 
 /**
- * Overdue = open, assigned to me, and past due. Tickets with no due date are
+ * Overdue = active, assigned to me, and past due. Tickets with no due date are
  * never overdue: absence of a deadline is not a missed one.
  */
 async function listOverdueTickets(
@@ -114,7 +113,7 @@ async function listOverdueTickets(
       count: 'exact',
     })
     .eq('assigned_to', userId)
-    .eq('status', 'open')
+    .neq('status', 'closed')
     .is('deleted_at', null)
     .not('due_at', 'is', null)
     .lt('due_at', now)

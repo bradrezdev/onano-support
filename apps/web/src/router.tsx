@@ -4,7 +4,9 @@ import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
 import { RoleGuard } from '@/components/layout/RoleGuard'
 import LoginPage from '@/pages/LoginPage'
 import PasswordResetPage from '@/pages/PasswordResetPage'
-import DashboardPage from '@/pages/DashboardPage'
+import RoleHomePage from '@/pages/RoleHomePage'
+import { homeRole } from '@/lib/homeRole'
+import { useAuthStore } from '@/stores/auth'
 import ConversationDetailPage from '@/pages/ConversationDetailPage'
 import ContactsPage from '@/pages/ContactsPage'
 import ContactDetailPage from '@/pages/ContactDetailPage'
@@ -41,6 +43,12 @@ function LegacyIncidentRedirect({ destination }: { destination?: string }) {
   return <Navigate to={{ pathname, search, hash }} replace state={state} />
 }
 
+function RoleWorkspaceRoute({ workspace }: { workspace: 'supervisor' | 'admin' }) {
+  const profile = useAuthStore((s) => s.profile)
+  if (homeRole(profile) === workspace) return <Navigate to="/" replace />
+  return workspace === 'supervisor' ? <SupervisionPage /> : <AdminHomePage />
+}
+
 export const router = createBrowserRouter(
   [
     { path: '/login', element: <LoginPage /> },
@@ -52,10 +60,10 @@ export const router = createBrowserRouter(
         {
           element: <AppShell />,
           children: [
-            { path: '/', element: <DashboardPage /> },
+            { path: '/', element: <RoleHomePage /> },
             { path: '/profile', element: <ProfilePage /> },
-            { element: <RoleGuard allow={['conversation.reassign']} />, children: [{ path: '/supervision', element: <SupervisionPage /> }] },
-            { element: <RoleGuard allow={['admin.viewAccounts', 'admin.manageRoles', 'admin.viewAudit', 'category.create', 'theme.create']} />, children: [{ path: '/administracion', element: <AdminHomePage /> }] },
+            { element: <RoleGuard allow={['conversation.reassign']} />, children: [{ path: '/supervision', element: <RoleWorkspaceRoute workspace="supervisor" /> }] },
+            { element: <RoleGuard allow={['admin.viewAccounts', 'admin.manageRoles', 'admin.viewAudit', 'category.create', 'theme.create']} />, children: [{ path: '/administracion', element: <RoleWorkspaceRoute workspace="admin" /> }] },
             { path: '/inbox/:id?', element: <ConversationDetailPage /> },
             { path: '/contacts', element: <ContactsPage /> },
             { path: '/contacts/:id', element: <ContactDetailPage /> },

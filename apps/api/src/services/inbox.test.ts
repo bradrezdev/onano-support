@@ -21,6 +21,7 @@ class QueryMock {
   or(filter: string) { return this.record('or', [filter]) }
   select(...args: unknown[]) { return this.record('select', args) }
   eq(col: string, val: unknown) { return this.record('eq', [col, val]) }
+  neq(col: string, val: unknown) { return this.record('neq', [col, val]) }
   is(col: string, val: unknown) { return this.record('is', [col, val]) }
   not(col: string, op: string, val: unknown) { return this.record('not', [col, op, val]) }
   lt(col: string, val: unknown) { return this.record('lt', [col, val]) }
@@ -121,7 +122,7 @@ describe('getMyInbox (D1)', () => {
     const unassigned = calls[1]!
     const eqs = mine.ops.filter((o) => o.op === 'eq')
     expect(eqs.map((o) => o.args)).toContainEqual(['assigned_to', 'u-agent-7'])
-    expect(eqs.map((o) => o.args)).toContainEqual(['status', 'open'])
+    expect(mine.ops).toContainEqual({ op: 'neq', args: ['status', 'closed'] })
     const isss = unassigned.ops.filter((o) => o.op === 'is').map((o) => o.args)
     expect(isss).toContainEqual(['assigned_to', null])
     expect(isss).toContainEqual(['deleted_at', null])
@@ -141,6 +142,7 @@ describe('getMyInbox (D1)', () => {
     // The overdue query filters both `not(is null)` AND lt(now): undated rows
     // are excluded by the not(is) leg, not by the < comparison.
     const overdue = calls[2]!
+    expect(overdue.ops).toContainEqual({ op: 'neq', args: ['status', 'closed'] })
     expect(overdue.ops.some((o) => o.op === 'not')).toBe(true)
     expect(overdue.ops.some((o) => o.op === 'lt')).toBe(true)
   })

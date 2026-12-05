@@ -14,9 +14,9 @@ export async function GET(request: Request) {
   if ('error' in auth) return auth.error
   const db = createSupabaseAdminClient()
   const [queue, escalations, assigned] = await Promise.all([
-    db.from('conversations').select('id, contact_id, status, unread_count, last_message_at, contact:contacts(id, name, whatsapp_number)').is('assigned_agent_id', null).neq('status', 'closed').order('last_message_at', { ascending: false }).limit(100),
-    db.from('conversations').select('id, contact_id, assigned_agent_id, escalated_by_id, escalated_to_id, escalated_at, status, unread_count, last_message_at, contact:contacts(id, name, whatsapp_number)').not('escalated_to_id', 'is', null).neq('status', 'closed').order('escalated_at', { ascending: true }).limit(100),
-    db.from('conversations').select('assigned_agent_id').not('assigned_agent_id', 'is', null).neq('status', 'closed').limit(1000),
+    db.from('conversations').select('id, contact_id, status, unread_count, last_message_at, contact:contacts(id, name, whatsapp_number)', { count: 'exact' }).is('assigned_agent_id', null).neq('status', 'closed').order('last_message_at', { ascending: false }).limit(100),
+    db.from('conversations').select('id, contact_id, assigned_agent_id, escalated_by_id, escalated_to_id, escalated_at, status, unread_count, last_message_at, contact:contacts(id, name, whatsapp_number)', { count: 'exact' }).not('escalated_to_id', 'is', null).neq('status', 'closed').order('escalated_at', { ascending: true }).limit(100),
+    db.from('conversations').select('assigned_agent_id', { count: 'exact' }).not('assigned_agent_id', 'is', null).neq('status', 'closed').order('last_message_at', { ascending: false, nullsFirst: false }).limit(1000),
   ])
   const failed = [queue, escalations, assigned].find((result) => result.error)
   if (failed?.error) return NextResponse.json({ code: 'db_error', message: failed.error.message }, { status: 500 })
@@ -32,6 +32,7 @@ export async function GET(request: Request) {
   return NextResponse.json({ data: {
     queue: queue.data ?? [],
     escalations: (escalations.data ?? []).map((item) => ({ ...item, assignee: item.assigned_agent_id ? byId.get(item.assigned_agent_id) ?? null : null, requested_by: item.escalated_by_id ? byId.get(item.escalated_by_id) ?? null : null, requested_to: item.escalated_to_id ? byId.get(item.escalated_to_id) ?? null : null })),
+    totals: { queue: queue.count ?? 0, escalations: escalations.count ?? 0, assigned: assigned.count ?? 0 },
     workload: [...workload].map(([id, open_count]) => ({ agent: byId.get(id) ?? { id, display_name: 'Agente', role_key: null }, open_count })).sort((a, b) => b.open_count - a.open_count),
   } })
 }
