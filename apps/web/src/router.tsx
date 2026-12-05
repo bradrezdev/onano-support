@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, Navigate, useLocation, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
 import { RoleGuard } from '@/components/layout/RoleGuard'
@@ -26,6 +26,21 @@ import ProfilePage from '@/pages/ProfilePage'
 import SupervisionPage from '@/pages/SupervisionPage'
 import AdminHomePage from '@/pages/AdminHomePage'
 
+function IncidentDetailRoute() {
+  const { id } = useParams()
+  // Drafts and open attachments belong to one case, even when moving
+  // between two detail URLs without visiting the list.
+  return <TicketDetailPage key={id} />
+}
+
+function LegacyIncidentRedirect({ destination }: { destination?: string }) {
+  const { id } = useParams()
+  const { search, hash, state } = useLocation()
+  const pathname = destination ?? (id ? `/incidencias/${encodeURIComponent(id)}` : '/incidencias')
+
+  return <Navigate to={{ pathname, search, hash }} replace state={state} />
+}
+
 export const router = createBrowserRouter(
   [
     { path: '/login', element: <LoginPage /> },
@@ -44,9 +59,12 @@ export const router = createBrowserRouter(
             { path: '/inbox/:id?', element: <ConversationDetailPage /> },
             { path: '/contacts', element: <ContactsPage /> },
             { path: '/contacts/:id', element: <ContactDetailPage /> },
-            { path: '/tickets', element: <TicketsPage /> },
-            { path: '/tickets/new', element: <TicketNewPage /> },
-            { path: '/tickets/:id', element: <TicketDetailPage /> },
+            { path: '/incidencias', element: <TicketsPage /> },
+            { path: '/incidencias/nueva', element: <TicketNewPage /> },
+            { path: '/incidencias/:id', element: <IncidentDetailRoute /> },
+            { path: '/tickets/new', element: <LegacyIncidentRedirect destination="/incidencias/nueva" /> },
+            { path: '/tickets/trash', element: <LegacyIncidentRedirect destination="/incidencias/papelera" /> },
+            { path: '/tickets/:id?', element: <LegacyIncidentRedirect /> },
             { path: '/pipeline', element: <PipelinePage /> },
             { path: '/users', element: <UsersPage /> },
             { path: '/users/:id', element: <UserDetailPage /> },
@@ -72,7 +90,7 @@ export const router = createBrowserRouter(
                 { path: '/audit', element: <AuditPage /> },
                 { path: '/roles', element: <RolesPage /> },
                 { path: '/roles/colors', element: <RoleColorsPage /> },
-                { path: '/tickets/trash', element: <TrashPage /> },
+                { path: '/incidencias/papelera', element: <TrashPage /> },
               ],
             },
           ],

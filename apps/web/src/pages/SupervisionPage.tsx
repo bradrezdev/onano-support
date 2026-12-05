@@ -63,7 +63,7 @@ export default function SupervisionPage() {
         <Summary icon={CircleAlert} label="Solicitudes de apoyo" value={data.escalations.length} />
         <Summary icon={Users} label="Agentes con trabajo activo" value={data.workload.length} />
         {canReadTickets && (
-          <Link to="/tickets?overdue=1" className="flex min-h-11 items-center gap-3 rounded-2xl bg-white p-4 hover:bg-slate-50">
+          <Link to="/incidencias?overdue=1" className="flex min-h-11 items-center gap-3 rounded-2xl bg-white p-4 hover:bg-slate-50">
             <span className="rounded-xl bg-amber-50 p-2 text-amber-700"><Clock size={18} /></span>
             <span className="flex-1 text-sm font-semibold text-slate-900">Incidencias vencidas</span>
             <ArrowRight size={16} aria-hidden="true" />

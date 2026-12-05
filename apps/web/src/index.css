@@ -37,3 +37,12 @@ body {
     @apply rounded-lg border border-slate-200 bg-white shadow-sm;
   }
 }
+/* Show the prompt only while the compact note editor has an empty paragraph. */
+.tiptap-compact { position: relative; }
+
+.tiptap-compact:has(> p:only-child > br.ProseMirror-trailingBreak)::before {
+  content: attr(data-placeholder);
+  color: #64748b;
+  position: absolute;
+  pointer-events: none;
+}

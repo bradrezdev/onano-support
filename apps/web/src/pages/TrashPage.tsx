@@ -82,7 +82,7 @@ export default function TrashPage() {
             <li key={t.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <Link
-                  to={`/tickets/${t.id}`}
+                  to={`/incidencias/${t.id}`}
                   className="truncate font-medium text-slate-900 hover:text-brand-700"
                 >
                   {t.name}

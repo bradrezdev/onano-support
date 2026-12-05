@@ -8,13 +8,14 @@ interface Props {
   value: unknown
   onChange: (doc: unknown) => void
   placeholder?: string
+  compact?: boolean
 }
 
 /**
  * Minimal TipTap editor with bold/italic/underline + bullet + ordered list.
  * No headings, no code blocks, no images — strictly the spec we promised.
  */
-export function RichTextEditor({ value, onChange, placeholder }: Props) {
+export function RichTextEditor({ value, onChange, placeholder, compact = false }: Props) {
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -36,7 +37,8 @@ export function RichTextEditor({ value, onChange, placeholder }: Props) {
     },
     editorProps: {
       attributes: {
-        class: 'tiptap prose prose-sm max-w-none min-h-[140px] focus:outline-none',
+        class: clsx('tiptap prose prose-sm max-w-none focus:outline-none', compact ? 'tiptap-compact min-h-20' : 'min-h-[140px]'),
+        ...(compact && placeholder ? { 'aria-label': placeholder, 'data-placeholder': placeholder, role: 'textbox', 'aria-multiline': 'true' } : {}),
       },
     },
   })

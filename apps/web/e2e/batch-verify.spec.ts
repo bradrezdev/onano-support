@@ -148,7 +148,7 @@ test.describe('lote de fixes', () => {
 
   // Fix 9: assign at creation.
   test('new ticket form offers assignee and project', async ({ page }) => {
-    await page.goto('/tickets/new')
+    await page.goto('/incidencias/nueva')
     await expect(page.getByLabel(/asignar a/i)).toBeVisible()
     await expect(page.getByLabel(/^proyecto$/i)).toBeVisible()
     // Choosing a project reveals its phases.
@@ -163,22 +163,19 @@ test.describe('lote de fixes', () => {
 
   // Fixes 3, 5, 8, 10: detail page assignment + named details.
   test('ticket detail shows names, never uuids, and offers assignment', async ({ page }) => {
-    await page.goto('/tickets')
-    // `/tickets/new` also matches href^="/tickets/", so anchor on the uuid:
-    // without this, .first() grabs the "Nuevo ticket" button and lands on the
-    // form instead of a ticket.
-    const row = page.locator('a[href^="/tickets/"][href*="-"]').first()
+    await page.goto('/incidencias')
+    // `/incidencias/nueva` also matches href^="/incidencias/", so anchor on the uuid:
+    // without this, .first() grabs the "Nueva incidencia" button and lands on the
+    // form instead of an incident.
+    const row = page.locator('a[href^="/incidencias/"][href*="-"]').first()
     await expect(row).toBeVisible({ timeout: 15_000 })
     await row.click()
-    await page.waitForURL(/\/tickets\/[0-9a-f-]{36}/, { timeout: 15_000 })
+    await page.waitForURL(/\/incidencias\/[0-9a-f-]{36}/, { timeout: 15_000 })
 
-    await expect(page.getByRole('heading', { name: /asignación/i })).toBeVisible()
-    await expect(page.getByLabel('Asignar a')).toBeVisible()
-    await expect(page.getByLabel('Proyecto')).toBeVisible()
-
-    // The details block must read "Cliente", and no value may be a uuid.
-    const details = page.locator('section', { has: page.getByText('Detalles') })
+    const details = page.locator('section', { has: page.getByRole('heading', { name: 'Datos del caso', exact: true }) })
     await expect(details.getByText('Cliente', { exact: true })).toBeVisible()
+    await expect(details.getByLabel('Responsable', { exact: true })).toBeVisible()
+    await expect(details.getByLabel('Proyecto', { exact: true })).toBeVisible()
     const text = await details.innerText()
     expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/)
     expect(text).not.toMatch(/\b[0-9a-f]{8}…/)

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react'
 import TicketDetailPage from './TicketDetailPage'
 
 /**
@@ -20,7 +20,7 @@ vi.mock('react-router-dom', () => ({
   useParams: () => ({ id: currentTicketId }),
   useNavigate: () => vi.fn(),
   Link: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-    <a {...props}>{children}</a>
+    <a {...props} href={String((props as { to?: string }).to ?? '')}>{children}</a>
   ),
 }))
 
@@ -214,6 +214,7 @@ const objectUrl = 'blob:mock-url'
 beforeEach(() => {
   cleanup()
   currentTicketId = 't-1'
+  store.profile = adminProfile
   installFetch()
   globalThis.URL.createObjectURL = vi.fn(() => objectUrl)
   globalThis.URL.revokeObjectURL = vi.fn()
@@ -378,7 +379,7 @@ describe('TicketDetailPage — 403 (ya no puedes ver esto)', () => {
     render(<TicketDetailPage />)
 
     await waitFor(() =>
-      expect(screen.getByText(/ya no tienes acceso a este ticket/i)).toBeTruthy(),
+      expect(screen.getByText(/ya no tienes acceso a esta incidencia/i)).toBeTruthy(),
     )
     expect(screen.queryByText('Comprobante de pago')).toBeNull()
     expect(screen.queryByText('Mensaje interno del ticket')).toBeNull()
@@ -389,13 +390,40 @@ describe('TicketDetailPage — 403 (ya no puedes ver esto)', () => {
 
     const view = render(<TicketDetailPage />)
     await waitFor(() =>
-      expect(screen.getByText(/ya no tienes acceso a este ticket/i)).toBeTruthy(),
+      expect(screen.getByText(/ya no tienes acceso a esta incidencia/i)).toBeTruthy(),
     )
 
     currentTicketId = 't-2'
     view.rerender(<TicketDetailPage />)
 
     await waitFor(() => expect(screen.getByText('Otro ticket')).toBeTruthy())
-    expect(screen.queryByText(/ya no tienes acceso a este ticket/i)).toBeNull()
+    expect(screen.queryByText(/ya no tienes acceso a esta incidencia/i)).toBeNull()
+  })
+})
+
+
+describe('TicketDetailPage — organización del caso', () => {
+  it('mantiene las notas internas separadas de la evidencia de WhatsApp', async () => {
+    await renderLoaded()
+    const notes = screen.getByRole('region', { name: 'Notas internas' })
+    const evidence = screen.getByRole('region', { name: 'Evidencia de WhatsApp' })
+    expect(within(notes).getByText('Mensaje interno del ticket')).toBeTruthy()
+    expect(within(notes).getByText('Solo para el equipo. No se envían al cliente.')).toBeTruthy()
+    expect(within(evidence).getByText('Hola, ¿me mandas el comprobante?')).toBeTruthy()
+    expect(within(notes).queryByText('Hola, ¿me mandas el comprobante?')).toBeNull()
+  })
+
+  it('omite controles sin permiso y no muestra evidencia vacía', async () => {
+    store.profile = { ...adminProfile, permissions: ['ticket.read'] }
+    installFetch({ attachmentRows: [] })
+    render(<TicketDetailPage />)
+    await screen.findByText('Mensaje interno del ticket')
+    const details = screen.getByRole('complementary', { name: 'Datos del caso' })
+    expect(within(details).getByText('Responsable')).toBeTruthy()
+    expect(within(details).queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Añadir nota' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Evidencia de WhatsApp' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Incidencias' }).getAttribute('href')).toBe('/incidencias')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/users/assignable'))).toBe(false)
   })
 })

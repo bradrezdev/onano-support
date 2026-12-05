@@ -195,7 +195,7 @@ export default function TicketNewPage() {
         theme_id: projectId || null,
         flow_id: flowId || null,
       })
-      navigate(`/tickets/${res.data.id}`)
+      navigate(`/incidencias/${res.data.id}`)
     } catch (err) {
       setError((err as ApiError).message)
     } finally {

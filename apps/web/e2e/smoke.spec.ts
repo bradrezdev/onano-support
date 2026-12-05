@@ -13,8 +13,8 @@ import { test, expect } from '@playwright/test'
 const PROTECTED_ROUTES = [
   '/',
   '/inbox',
-  '/tickets',
-  '/tickets/new',
+  '/incidencias',
+  '/incidencias/nueva',
   '/categories',
   '/contacts',
   '/themes',

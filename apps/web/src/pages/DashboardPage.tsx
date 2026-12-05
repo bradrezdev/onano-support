@@ -114,7 +114,7 @@ export default function DashboardPage() {
           title="Incidencias vencidas"
           icon={AlertTriangle}
           tone="red"
-          to="/tickets?assigned_to=me&overdue=1&status=open"
+          to="/incidencias?assigned_to=me&overdue=1&status=open"
         >
           {data.overdue.rows.map((t) => (
             <TicketRow key={t.id} ticket={t} showDue />
@@ -123,7 +123,7 @@ export default function DashboardPage() {
       )}
 
       {current.length > 0 && (
-        <Section title="Mis incidencias" icon={Inbox} to="/tickets?assigned_to=me&status=open">
+        <Section title="Mis incidencias" icon={Inbox} to="/incidencias?assigned_to=me&status=open">
           {current.map((t) => (
             <TicketRow key={t.id} ticket={t} />
           ))}
@@ -135,7 +135,7 @@ export default function DashboardPage() {
           title="Incidencias sin asignar"
           icon={UserPlus}
           tone="amber"
-          to="/tickets?assigned_to=none&status=open"
+          to="/incidencias?assigned_to=none&status=open"
           hint="Disponibles para asignar."
         >
           {data.unassigned.rows.map((t) => (
@@ -209,7 +209,7 @@ function TicketRow({ ticket, showDue }: { ticket: TicketSummary; showDue?: boole
   return (
     <li>
       <Link
-        to={`/tickets/${ticket.id}`}
+        to={`/incidencias/${ticket.id}`}
         className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
       >
         <div className="min-w-0 flex-1">

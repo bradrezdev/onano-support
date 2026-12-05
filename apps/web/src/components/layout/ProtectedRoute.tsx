@@ -14,7 +14,7 @@ export function ProtectedRoute() {
   }
 
   if (!session) {
-    return <Navigate to="/login" replace state={{ redirect: location.pathname }} />
+    return <Navigate to="/login" replace state={{ redirect: location.pathname + location.search + location.hash }} />
   }
 
   return <Outlet />

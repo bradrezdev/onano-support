@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
-import { ArrowLeft, AlertTriangle, Calendar, Check, Download, Eye, Flag, Inbox, Layers, Paperclip, RotateCcw, Send, Tag, UserSquare } from 'lucide-react'
+import { useParams, Link } from 'react-router-dom'
+import { ArrowLeft, ArrowUpRight, Calendar, Check, Download, Eye, Inbox, Paperclip, RotateCcw, Send } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
+import { es } from 'date-fns/locale'
 import clsx from 'clsx'
 import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { RichTextEditor, RichTextRenderer } from '@/components/ui/RichTextEditor'
-import { bubbleStyle } from '@/lib/roleColors'
 import { previewSnippet, type LinkedConversationSummary } from '@/lib/conversations'
 import { canWith, type Role } from '@/lib/permissions'
 
@@ -69,7 +69,6 @@ interface TicketMessage {
   body: unknown
   body_plain: string
   role_at_send: Role
-  fade_step: number
   created_at: string
 }
 
@@ -106,6 +105,17 @@ const STATUS_BADGE: Record<Ticket['status'], string> = {
   closed: 'bg-slate-200 text-slate-700',
 }
 
+const PRIORITY_LABEL: Record<Ticket['priority'], string> = {
+  low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente',
+}
+const CHAT_STATUS: Record<LinkedConversationSummary['status'], string> = {
+  open: 'Abierta', pending: 'Pendiente', closed: 'Cerrada',
+}
+const DATE_LABEL = new Intl.DateTimeFormat('es-MX', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+})
+const relativeTime = (date: string) => formatDistanceToNow(new Date(date), { addSuffix: true, locale: es })
+
 const ROLE_LABEL: Record<Role, string> = {
   admin: 'Admin',
   supervisor: 'Supervisor',
@@ -114,19 +124,22 @@ const ROLE_LABEL: Record<Role, string> = {
 
 export default function TicketDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
   const profile = useAuthStore((s) => s.profile)
   // El permiso es la verdad: `profiles.role` es la columna legacy. El backend
   // exige `ticket.close` y `ticket.reopen` respectivamente.
   const canClose = canWith(profile, 'ticket.close')
   const canReopen = canWith(profile, 'ticket.reopen')
   const canReply = canWith(profile, 'ticket.reply')
+  const canUpdate = canWith(profile, 'ticket.update')
 
   const [ticket, setTicket] = useState<Ticket | null>(null)
   const [context, setContext] = useState<TicketContext | null>(null)
   const [agents, setAgents] = useState<Agent[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [messages, setMessages] = useState<TicketMessage[]>([])
+  const [notesState, setNotesState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [conversationLoadFailed, setConversationLoadFailed] = useState(false)
+  const [pickersFailed, setPickersFailed] = useState(false)
   const [linkedConvs, setLinkedConvs] = useState<LinkedConversationSummary[]>([])
   const [attachments, setAttachments] = useState<AttachedMessage[]>([])
   /**
@@ -141,6 +154,7 @@ export default function TicketDetailPage() {
   // Every object URL this page created. Revoking them is what keeps a
   // permission change from leaving a readable file behind in the browser.
   const objectUrls = useRef<Set<string>>(new Set())
+  const mounted = useRef(false)
   // The object URL of each open row, so a row can release just its own.
   const mediaUrls = useRef<Record<string, string>>({})
   // Pending revocations of downloaded files (the browser reads the blob
@@ -160,20 +174,23 @@ export default function TicketDetailPage() {
   const canMoveFlow = canWith(profile, 'ticket.moveFlow')
 
   async function patchTriage(patch: Record<string, unknown>) {
+    if (!id || busy || triageSaving) return
     setTriageSaving(true)
-    setError(null)
+    setActionError(null)
     try {
-      await api.patch(`/api/tickets/${id}`, patch)
-      await loadTicket()
+      const { data } = await api.patch<{ data: Ticket }>(`/api/tickets/${id}`, patch)
+      setTicket(data)
       await loadContext()
     } catch (err) {
-      setError((err as ApiError).message)
+      setActionError((err as ApiError).message)
     } finally {
       setTriageSaving(false)
     }
   }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [statusError, setStatusError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
 
@@ -198,7 +215,7 @@ export default function TicketDetailPage() {
         releaseAllMedia()
         return
       }
-      setError((err as ApiError).message)
+      setError(err instanceof ApiError && err.status === 404 ? 'No encontramos esta incidencia.' : 'No se pudo cargar la incidencia.')
     } finally {
       setLoading(false)
     }
@@ -209,10 +226,8 @@ export default function TicketDetailPage() {
     try {
       const res = await api.get<{ data: TicketContext }>(`/api/tickets/${id}/context`)
       setContext(res.data)
-    } catch (err) {
-      // Non-fatal: the ticket is still readable, it just shows raw ids.
-      // eslint-disable-next-line no-console
-      console.warn('[ticket] loadContext failed', err)
+    } catch {
+      setContext(null)
     }
   }
 
@@ -233,11 +248,10 @@ export default function TicketDetailPage() {
         // leave the screen (they are the client's words).
         releaseAllMedia()
         setAttachments([])
-        setAttachmentNotice('Ya no puedes ver los adjuntos de este ticket.')
+        setAttachmentNotice('Ya no puedes ver los adjuntos de esta incidencia.')
         return
       }
-      // eslint-disable-next-line no-console
-      console.warn('[ticket] loadAttachments failed', err)
+      setAttachmentNotice('No se pudieron cargar los mensajes adjuntos.')
     }
   }
 
@@ -246,14 +260,10 @@ export default function TicketDetailPage() {
     try {
       const res = await api.get<{ data: TicketMessage[] }>(`/api/tickets/${id}/messages`)
       setMessages(res.data)
+      setNotesState('ready')
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) {
-        setMessages([])
-        return
-      }
-      // Non-fatal: thread silently empty if backend errors.
-      // eslint-disable-next-line no-console
-      console.warn('[ticket] loadMessages failed', err)
+      if (err instanceof ApiError && err.status === 403) setMessages([])
+      setNotesState('error')
     }
   }
 
@@ -262,13 +272,13 @@ export default function TicketDetailPage() {
     try {
       const res = await api.get<{ data: LinkedConversationSummary[] }>(`/api/tickets/${id}/conversations`)
       setLinkedConvs(res.data)
+      setConversationLoadFailed(false)
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
         setLinkedConvs([])
         return
       }
-      // eslint-disable-next-line no-console
-      console.warn('[ticket] loadLinkedConversations failed', err)
+      setConversationLoadFailed(true)
     }
   }
 
@@ -317,6 +327,7 @@ export default function TicketDetailPage() {
     setMedia((prev) => ({ ...prev, [messageId]: { status: 'loading' } }))
     try {
       const file = await api.getRaw(`/api/tickets/${id}/attachments/${messageId}`)
+      if (!mounted.current) return
       releaseMedia(messageId)
       const url = URL.createObjectURL(file.blob)
       objectUrls.current.add(url)
@@ -359,6 +370,7 @@ export default function TicketDetailPage() {
       const file = await api.getRaw(
         `/api/tickets/${id}/attachments/${messageId}?download=1`,
       )
+      if (!mounted.current) return
       const filename = filenameFrom(file.contentDisposition, `adjunto-${messageId}`)
       const url = URL.createObjectURL(file.blob)
       objectUrls.current.add(url)
@@ -390,9 +402,11 @@ export default function TicketDetailPage() {
   // Nothing survives the page: every object URL is revoked when the operator
   // leaves the ticket, so no file stays readable in the browser.
   useEffect(() => {
+    mounted.current = true
     const urls = objectUrls.current
     const timers = pendingTimers.current
     return () => {
+      mounted.current = false
       for (const timer of timers) window.clearTimeout(timer)
       timers.clear()
       for (const url of urls) URL.revokeObjectURL(url)
@@ -404,29 +418,30 @@ export default function TicketDetailPage() {
     if (id) void loadTicket()
   }, [id])
 
-  // The assignment pickers and the labels for the details panel. Loaded once
-  // per ticket, in parallel with the ticket itself.
+  // Load display names in parallel with the ticket.
   useEffect(() => {
     if (!id) return
     void loadContext()
-    void (async () => {
-      try {
-        const [ag, proj] = await Promise.all([
-          api.get<{ data: Agent[] }>('/api/users/assignable'),
-          api.get<{ data: Project[] }>('/api/themes'),
-        ])
-        setAgents(ag.data)
-        setProjects(proj.data)
-      } catch (err) {
-        // eslint-disable-next-line no-console
-        console.warn('[ticket] pickers failed to load', err)
-      }
-    })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
   useEffect(() => {
-    if (id && ticket) {
+    let active = true
+    const tasks = [
+      ...(canAssign ? [api.get<{ data: Agent[] }>('/api/users/assignable').then(({ data }) => {
+        if (active) setAgents(data)
+      })] : []),
+      ...(canSetProject || canMoveFlow ? [api.get<{ data: Project[] }>('/api/themes').then(({ data }) => {
+        if (active) setProjects(data)
+      })] : []),
+    ]
+    void Promise.allSettled(tasks).then((results) => {
+      if (active) setPickersFailed(results.some((result) => result.status === 'rejected'))
+    })
+    return () => { active = false }
+  }, [canAssign, canSetProject, canMoveFlow])
+
+  useEffect(() => {
+    if (id && ticket?.id === id) {
       void loadMessages()
       void loadLinkedConversations()
       void loadAttachments()
@@ -434,34 +449,23 @@ export default function TicketDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, ticket?.id])
 
-  async function close() {
-    if (!ticket) return
+  async function changeStatus(action: 'close' | 'reopen') {
+    if (!ticket || busy || triageSaving) return
     setBusy(true)
+    setStatusError(null)
     try {
-      await api.post(`/api/tickets/${ticket.id}/close`)
-      await loadTicket()
+      const { data } = await api.post<{ data: Ticket }>(`/api/tickets/${ticket.id}/${action}`)
+      setTicket(data)
+      await loadContext()
     } catch (err) {
-      alert((err as ApiError).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function reopen() {
-    if (!ticket) return
-    setBusy(true)
-    try {
-      await api.post(`/api/tickets/${ticket.id}/reopen`)
-      await loadTicket()
-    } catch (err) {
-      alert((err as ApiError).message)
+      setStatusError((err as ApiError).message)
     } finally {
       setBusy(false)
     }
   }
 
   async function sendMessage() {
-    if (!ticket || !id) return
+    if (!ticket || !id || busy || triageSaving || !hasText(draft)) return
     setBusy(true)
     setSendError(null)
     try {
@@ -475,482 +479,323 @@ export default function TicketDetailPage() {
     }
   }
 
-  if (loading) {
-    return <div className="card p-6 text-sm text-slate-500">Cargando…</div>
-  }
-  if (accessLost) {
+  const backLink = (
+    <Link to="/incidencias" className="btn-ghost min-h-11 w-fit self-start text-sm">
+      <ArrowLeft size={16} aria-hidden="true" />
+      Incidencias
+    </Link>
+  )
+  if (loading || accessLost || error || !ticket || ticket.id !== id) {
     return (
-      <div
-        className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
-        aria-live="polite"
-      >
-        Ya no tienes acceso a este ticket: se retiró el historial de esta
-        pantalla.
+      <div className="mx-auto max-w-5xl space-y-3">
+        {backLink}
+        <div className="card space-y-3 p-5 text-sm" role="status">
+          <p className={accessLost || error ? 'text-slate-800' : 'text-slate-500'}>
+            {accessLost ? 'Ya no tienes acceso a esta incidencia.' : error ?? 'Cargando incidencia…'}
+          </p>
+          {error && !accessLost && (
+            <button type="button" className="btn-ghost min-h-11" onClick={() => void loadTicket()}>Reintentar</button>
+          )}
+        </div>
       </div>
     )
   }
-  if (error) {
-    return <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
-  }
-  if (!ticket) return null
 
   const isClosed = ticket.status === 'closed'
-  // The phase options come from the ticket's own project, so the select can
-  // never offer a phase that belongs to a different project.
-  const currentProject = projects.find((p) => p.id === ticket.theme_id) ?? null
+  const isOverdue = !isClosed && ticket.due_at !== null && Date.parse(ticket.due_at) < Date.now()
+  const currentProject = projects.find((p) => p.id === ticket.theme_id)
+  const phaseOptions = currentProject?.flows ?? []
+  const showAttachments = attachments.length > 0 || attachmentNotice
+  const showConversations = linkedConvs.length > 0 || conversationLoadFailed
+  const actionDisabled = busy || triageSaving
+  const canChangeProject = canSetProject && (canMoveFlow || !ticket.flow_id)
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <button
-        type="button"
-        onClick={() => navigate(-1)}
-        className="btn-ghost text-sm"
-      >
-        <ArrowLeft size={14} />
-        Volver
-      </button>
-
-      <header className="card p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex-1">
-            <h1 className="text-2xl font-semibold text-slate-900">{ticket.name}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[ticket.status]}`}>
-                {ticket.status === 'open' ? 'Abierta' : ticket.status === 'in_progress' ? 'En curso' : 'Cerrada'}
-              </span>
-              <span>·</span>
-              <span>Creado {formatDistanceToNow(new Date(ticket.created_at), { addSuffix: true })}</span>
-              {ticket.closed_at && (
-                <>
-                  <span>·</span>
-                  <span>Cerrado {formatDistanceToNow(new Date(ticket.closed_at), { addSuffix: true })}</span>
-                </>
-              )}
-            </div>
+    <div className="mx-auto w-full max-w-6xl space-y-4 pb-3">
+      {backLink}
+      <header className="card flex flex-wrap items-start justify-between gap-4 p-4 sm:p-6">
+        <div className="min-w-0 flex-1 basis-64">
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-xs font-medium">
+            <span className={clsx('rounded-full px-2.5 py-1', STATUS_BADGE[ticket.status])}>
+              {ticket.status === 'open' ? 'Abierta' : ticket.status === 'in_progress' ? 'En curso' : 'Cerrada'}
+            </span>
+            {isOverdue && <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-red-700"><Calendar size={13} aria-hidden="true" /> Vencida</span>}
+            {ticket.is_major && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800">Incidencia mayor</span>}
           </div>
-          {(canClose || canReopen) && (
-            <div className="flex gap-2">
-              {!isClosed ? (
-                canClose && (
-                  <button
-                    type="button"
-                    onClick={close}
-                    disabled={busy}
-                    className="btn-ghost text-sm"
-                  >
-                    <Check size={14} />
-                    Cerrar
-                  </button>
-                )
-              ) : (
-                canReopen && (
-                  <button
-                    type="button"
-                    onClick={reopen}
-                    disabled={busy}
-                    className="btn-ghost text-sm"
-                  >
-                    <RotateCcw size={14} />
-                    Reabrir
-                  </button>
-                )
-              )}
-            </div>
-          )}
+          <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight text-slate-900 sm:text-3xl">{ticket.name}</h1>
         </div>
+        {(!isClosed ? canClose : canReopen) && (
+          <button
+            type="button"
+            onClick={() => void changeStatus(isClosed ? 'reopen' : 'close')}
+            disabled={actionDisabled}
+            className="btn-ghost min-h-11 shrink-0 border border-slate-200 text-sm"
+          >
+            {isClosed ? <RotateCcw size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
+            {isClosed ? 'Reabrir incidencia' : 'Cerrar incidencia'}
+          </button>
+        )}
+        {statusError && <p role="alert" className="w-full rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{statusError}</p>}
       </header>
 
-      <section className="card space-y-3 p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
-          Triaje
-        </h2>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-            <Tag size={12} />
-            Prioridad
-            <select
-              value={ticket.priority}
-              disabled={triageSaving || !canWith(profile, 'ticket.update')}
-              onChange={(e) => void patchTriage({ priority: e.target.value })}
-              className="input text-sm"
-            >
-              <option value="low">Baja</option>
-              <option value="normal">Normal</option>
-              <option value="high">Alta</option>
-              <option value="urgent">Urgente</option>
-            </select>
-          </label>
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,20rem)] lg:grid-rows-[auto_auto_1fr]">
+        <section className="card min-w-0 p-4 sm:p-5 lg:col-start-1 lg:row-start-1" aria-labelledby="incident-description">
+          <h2 id="incident-description" className="mb-2 font-semibold text-slate-900">Descripción</h2>
+          {ticket.description_plain?.trim() ? (
+            <div className="prose prose-sm max-w-none break-words text-slate-800">
+              <RichTextRenderer value={ticket.description} />
+            </div>
+          ) : <p className="text-sm text-slate-500">Sin descripción.</p>}
+        </section>
 
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-            <Calendar size={12} />
-            Vence
-            <input
-              type="date"
-              value={ticket.due_at ? ticket.due_at.slice(0, 10) : ''}
-              disabled={triageSaving || !canWith(profile, 'ticket.update')}
-              onChange={(e) =>
-                void patchTriage({ due_at: e.target.value ? `${e.target.value}T17:00:00.000Z` : null })
-              }
-              className="input text-sm"
-            />
-          </label>
-
-          {canMarkMajor && (
-            <button
-              type="button"
-              disabled={triageSaving}
-              onClick={() => void patchTriage({ is_major: !ticket.is_major })}
-              className={clsx(
-                'btn-ghost text-sm',
-                ticket.is_major && 'border-red-200 bg-red-50 text-red-700',
-              )}
-            >
-              <AlertTriangle size={14} />
-              {ticket.is_major ? 'Es incidencia mayor' : 'Marcar como mayor'}
-            </button>
-          )}
-        </div>
-      </section>
-
-      <section className="card p-5">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          Descripción
-        </h2>
-        <div className="prose prose-sm max-w-none text-slate-800">
-          <RichTextRenderer value={ticket.description} />
-        </div>
-      </section>
-
-      {/* W1: the WhatsApp evidence. Read it here, not three clicks away. */}
-      <section className="card p-5">
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          <Paperclip size={14} />
-          Mensajes adjuntos
-          {attachments.length > 0 && (
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-              {attachments.length}
-            </span>
-          )}
-        </h2>
-        {attachmentNotice && (
-          <p
-            className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
-            role="status"
-          >
-            {attachmentNotice}
-          </p>
-        )}
-        {attachments.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            Sin mensajes adjuntos. Podés fijarlos desde una conversación con
-            &laquo;Adjuntar a la incidencia&raquo;.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {attachments.map((a, index) => {
-              const rowMedia = media[a.message_id]
-              return (
-                <li
-                  key={a.message_id}
-                  className={clsx(
-                    'rounded border px-3 py-2 text-sm',
-                    a.direction === 'in'
-                      ? 'border-slate-200 bg-slate-50'
-                      : 'border-brand-200 bg-brand-50',
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                    <span className="font-medium">
-                      {a.direction === 'in' ? 'Cliente' : 'Nosotros'}
-                    </span>
-                    <span>{formatDistanceToNow(new Date(a.created_at), { addSuffix: true })}</span>
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap text-slate-800">
-                    {a.body || '(sin contenido)'}
-                  </p>
-                  {a.filename && (
-                    <p className="mt-1 truncate text-xs text-slate-500">{a.filename}</p>
-                  )}
-                  {/* The same rule as the listing: the file is opened through
-                      the API, which re-checks the permission on every
-                      request. A 403 withdraws the row. A pinned message
-                      without a file gets no control at all. */}
-                  {a.has_file !== false && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void openAttachment(a.message_id)}
-                        disabled={rowMedia?.status === 'loading'}
-                        className="btn-ghost text-xs"
-                        aria-label={`Ver el archivo adjunto ${index + 1}`}
-                      >
-                        <Eye size={12} />
-                        Ver
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void downloadAttachment(a.message_id)}
-                        className="btn-ghost text-xs"
-                        aria-label={`Descargar el archivo adjunto ${index + 1}`}
-                      >
-                        <Download size={12} />
-                        Descargar
-                      </button>
-                    </div>
-                  )}
-                  {a.has_file === false && (
-                    <p className="mt-1 text-xs text-slate-400">
-                      Este mensaje no tiene archivo.
-                    </p>
-                  )}
-                  {rowMedia?.status === 'loading' && (
-                    <p className="mt-1 text-xs text-slate-500">Abriendo el archivo…</p>
-                  )}
-                  {rowMedia?.status === 'ready' && (
-                    <AttachmentPreview url={rowMedia.url} contentType={rowMedia.contentType} />
-                  )}
-                  {rowMedia?.status === 'no-file' && (
-                    <p className="mt-1 text-xs text-slate-500">
-                      Ese mensaje no tiene un archivo adjunto.
-                    </p>
-                  )}
-                  {rowMedia?.status === 'error' && (
-                    <p className="mt-1 text-xs text-red-700">No se pudo abrir el archivo.</p>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
-
-      <section className="card p-5">
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          <Inbox size={14} />
-          Conversaciones vinculadas
-        </h2>
-        {linkedConvs.length === 0 ? (
-          <p className="text-sm text-slate-500">Sin conversaciones vinculadas.</p>
-        ) : (
-          <ul className="space-y-2">
-            {linkedConvs.map((c) => (
-              <li key={c.id} className="flex items-center justify-between gap-2 rounded border border-slate-200 px-3 py-2">
-                <Link
-                  to={`/inbox/${c.id}`}
-                  className="flex flex-1 items-center gap-2 hover:text-indigo-700"
-                >
-                  <Inbox size={14} className="text-slate-400" />
-                  <span className="truncate text-sm font-medium text-slate-900">
-                    {previewSnippet(c.last_message_preview, 60) || `Conversación ${c.id.slice(0, 8)}…`}
-                  </span>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                    {c.status}
-                  </span>
+        <aside className="card min-w-0 space-y-4 p-4 sm:p-5 lg:col-start-2 lg:row-start-1 lg:row-span-3" aria-labelledby="incident-info">
+          <h2 id="incident-info" className="font-semibold text-slate-900">Datos del caso</h2>
+          <dl className="grid gap-x-4 gap-y-4 sm:grid-cols-2 lg:grid-cols-1">
+            <Detail label="Cliente">
+              {context?.client ? (
+                <Link to={`/contacts/${context.client.id}`} className="inline-flex max-w-full items-center gap-1 break-words font-medium text-brand-700 hover:underline">
+                  {context.client.name} <ArrowUpRight size={14} className="shrink-0" aria-hidden="true" />
                 </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="card space-y-3 p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
-          Asignación
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-            <span className="flex items-center gap-1">
-              <UserSquare size={12} />
-              Asignar a
-            </span>
-            <select
-              className="input text-sm"
-              aria-label="Asignar a"
-              value={ticket.assigned_to ?? ''}
-              disabled={triageSaving || !canAssign}
-              onChange={(e) =>
-                void patchTriage({ assigned_to: e.target.value || null })
-              }
-            >
-              <option value="">— Sin asignar —</option>
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.display_name?.trim() || a.role_key}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-            <span className="flex items-center gap-1">
-              <Layers size={12} />
-              Proyecto
-            </span>
-            <select
-              className="input text-sm"
-              aria-label="Proyecto"
-              value={ticket.theme_id ?? ''}
-              disabled={triageSaving || !canSetProject}
-              onChange={(e) => {
-                // Clearing the stage along with the project avoids saving a
-                // theme/flow pair that do not belong together.
-                void patchTriage({
-                  theme_id: e.target.value || null,
-                  flow_id: null,
-                })
-              }}
-            >
-              <option value="">— Sin proyecto —</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-            <span className="flex items-center gap-1">
-              <Flag size={12} />
-              Fase
-            </span>
-            <select
-              className="input text-sm"
-              aria-label="Fase"
-              value={ticket.flow_id ?? ''}
-              disabled={triageSaving || !canMoveFlow || !ticket.theme_id}
-              onChange={(e) => void patchTriage({ flow_id: e.target.value || null })}
-            >
-              <option value="">— Sin fase —</option>
-              {(currentProject?.flows ?? []).map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {!ticket.theme_id && (
-          <p className="text-xs text-slate-500">
-            Sin proyecto, la incidencia solo aparece en la lista.
-          </p>
-        )}
-        {!canAssign && !canSetProject && !canMoveFlow && (
-          <p className="text-xs text-slate-500">
-            No tienes permiso de asignación sobre tickets.
-          </p>
-        )}
-      </section>
-
-      <section className="card p-5">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          Detalles
-        </h2>
-        {/* Names, not uuids. `slice(0,8)` was a placeholder that outlived its
-            purpose: a reader cannot act on it, and it hid the fact that the
-            data to render the real name was one request away. */}
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-          <Detail
-            label="Cliente"
-            value={labelFor(context?.client)}
-            to={context?.client ? `/contacts/${ticket.contact_id}` : undefined}
-          />
-          <Detail label="Categoría" value={context?.category?.name ?? '—'} />
-          <Detail label="Asignado a" value={personName(context?.assignee)} />
-          <Detail label="Proyecto" value={context?.project?.name ?? '—'} />
-          <Detail label="Fase" value={context?.stage?.name ?? '—'} />
-          <Detail label="Creado por" value={personName(context?.creator)} />
-        </dl>
-      </section>
-
-      <section className="card p-5">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          Conversación
-        </h2>
-        {messages.length === 0 ? (
-          <p className="text-sm text-slate-500">Aún no hay mensajes.</p>
-        ) : (
-          <ol className="space-y-3">
-            {messages.map((m) => (
-              <li key={m.id} className="flex flex-col gap-1">
-                <div className="flex items-center gap-2 text-xs text-slate-500">
-                  <span className="font-medium text-slate-700">{ROLE_LABEL[m.role_at_send]}</span>
-                  <span>·</span>
-                  <span>{formatDistanceToNow(new Date(m.created_at), { addSuffix: true })}</span>
-                </div>
-                <div
-                  className="rounded-md border px-3 py-2 text-sm text-slate-800 prose prose-sm max-w-none"
-                  style={bubbleStyle(m.role_at_send, m.fade_step)}
+              ) : '—'}
+            </Detail>
+            <Detail label="Categoría">{context?.category?.name ?? '—'}</Detail>
+            <Detail label="Responsable">
+              {canAssign ? (
+                <select className="input min-h-11 w-full text-sm" aria-label="Responsable" value={ticket.assigned_to ?? ''}
+                  disabled={actionDisabled}
+                  onChange={(e) => void patchTriage({ assigned_to: e.target.value || null })}
                 >
-                  <RichTextRenderer value={m.body} />
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+                  <option value="">Sin asignar</option>
+                  {ticket.assigned_to && !agents.some((a) => a.id === ticket.assigned_to) && (
+                    <option value={ticket.assigned_to}>{context?.assignee ? personName(context.assignee) : 'Responsable actual'}</option>
+                  )}
+                  {agents.map((a) => <option key={a.id} value={a.id}>{personName(a)}</option>)}
+                </select>
+              ) : ticket.assigned_to ? personName(context?.assignee) : 'Sin asignar'}
+            </Detail>
+            <Detail label="Prioridad">
+              {canUpdate ? (
+                <select className="input min-h-11 w-full text-sm" aria-label="Prioridad"
+                  value={ticket.priority} disabled={actionDisabled}
+                  onChange={(e) => void patchTriage({ priority: e.target.value })}
+                >
+                  {Object.entries(PRIORITY_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              ) : PRIORITY_LABEL[ticket.priority]}
+            </Detail>
+            <Detail label="Vencimiento">
+              {canUpdate ? (
+                <input className="input min-h-11 w-full min-w-0 text-sm" type="date" aria-label="Vencimiento"
+                  value={ticket.due_at?.slice(0, 10) ?? ''} disabled={actionDisabled}
+                  onChange={(e) => void patchTriage({ due_at: e.target.value ? `${e.target.value}T17:00:00.000Z` : null })}
+                />
+              ) : ticket.due_at ? DATE_LABEL.format(new Date(ticket.due_at)) : 'Sin fecha'}
+            </Detail>
+            <Detail label="Proyecto">
+              {canChangeProject ? (
+                <select className="input min-h-11 w-full text-sm" aria-label="Proyecto" value={ticket.theme_id ?? ''}
+                  disabled={actionDisabled}
+                  onChange={(e) => void patchTriage({
+                    theme_id: e.target.value || null,
+                    ...(ticket.flow_id ? { flow_id: null } : {}),
+                  })}
+                >
+                  <option value="">Sin proyecto</option>
+                  {ticket.theme_id && !currentProject && (
+                    <option value={ticket.theme_id}>{context?.project?.name ?? 'Proyecto actual'}</option>
+                  )}
+                  {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                </select>
+              ) : ticket.theme_id ? context?.project?.name ?? '—' : 'Sin proyecto'}
+            </Detail>
+            {ticket.theme_id && (
+              <Detail label="Fase">
+                {canMoveFlow && currentProject ? (
+                  <select className="input min-h-11 w-full text-sm" aria-label="Fase" value={ticket.flow_id ?? ''}
+                    disabled={actionDisabled}
+                    onChange={(e) => void patchTriage({ flow_id: e.target.value || null })}
+                  >
+                    <option value="">Sin fase</option>
+                    {ticket.flow_id && !phaseOptions.some((f) => f.id === ticket.flow_id) && (
+                      <option value={ticket.flow_id}>{context?.stage?.name ?? 'Fase actual'}</option>
+                    )}
+                    {phaseOptions.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
+                  </select>
+                ) : context?.stage?.name ?? 'Sin fase'}
+              </Detail>
+            )}
+          </dl>
+          {actionError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>}
+          {pickersFailed && <p role="status" className="text-sm text-amber-800">No se pudieron cargar todas las opciones.</p>}
+          {canMarkMajor && (
+            <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={ticket.is_major} disabled={actionDisabled}
+                onChange={(e) => void patchTriage({ is_major: e.target.checked })} />
+              Incidencia mayor
+            </label>
+          )}
+          <p className="border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">
+            Creada <time dateTime={ticket.created_at}>{relativeTime(ticket.created_at)}</time>
+            {context?.creator && <> por {personName(context.creator)}</>}
+            {isClosed && ticket.closed_at && <> · Cerrada <time dateTime={ticket.closed_at}>{relativeTime(ticket.closed_at)}</time></>}
+          </p>
+        </aside>
 
-      {canReply && (
-        <section className="card p-5">
-          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-            Responder
-          </h2>
-          {isClosed ? (
-            <p className="text-sm text-slate-500">
-              La incidencia está cerrada. Reábrela para responder.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              <RichTextEditor
-                value={draft}
-                onChange={setDraft}
-                placeholder="Escribe tu respuesta…"
-              />
-              {sendError && (
-                <p className="text-sm text-red-700">{sendError}</p>
-              )}
+        <section className="card min-w-0 space-y-4 p-4 sm:p-5 lg:col-start-1 lg:row-start-2" aria-labelledby="incident-notes">
+          <div>
+            <h2 id="incident-notes" className="font-semibold text-slate-900">Notas internas</h2>
+            <p className="mt-1 text-sm text-slate-500">Solo para el equipo. No se envían al cliente.</p>
+          </div>
+          {notesState === 'loading' && <p className="text-sm text-slate-500" role="status">Cargando notas…</p>}
+          {notesState === 'error' && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700" role="status">
+              No se pudo actualizar la lista de notas.
+              <button type="button" className="btn-ghost min-h-11" onClick={() => void loadMessages()}>Reintentar</button>
+            </div>
+          )}
+          {notesState === 'ready' && messages.length === 0 && <p className="text-sm text-slate-500">Aún no hay notas.</p>}
+          {messages.length > 0 && (
+            <ol className="space-y-3">
+              {messages.map((m) => (
+                <li key={m.id} className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                    <span className="font-medium text-slate-700">{ROLE_LABEL[m.role_at_send]}</span>
+                    <time dateTime={m.created_at}>{relativeTime(m.created_at)}</time>
+                  </div>
+                  <div className="prose prose-sm max-w-none break-words rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-slate-800">
+                    <RichTextRenderer value={m.body} />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {canReply && !isClosed && (
+            <div className="space-y-2 border-t border-slate-100 pt-4">
+              <RichTextEditor value={draft} onChange={setDraft} placeholder="Escribe una nota interna…" compact />
+              {sendError && <p role="alert" className="text-sm text-red-700">{sendError}</p>}
               <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={sendMessage}
-                  disabled={busy}
-                  className="btn-primary text-sm"
-                >
-                  <Send size={14} />
-                  Enviar
+                <button type="button" onClick={() => void sendMessage()} disabled={actionDisabled || !hasText(draft)}
+                  className="btn-primary min-h-11 text-sm">
+                  <Send size={16} aria-hidden="true" /> Añadir nota
                 </button>
               </div>
             </div>
           )}
         </section>
-      )}
+
+        {(showAttachments || showConversations) && (
+          <section className="card min-w-0 space-y-4 p-4 sm:p-5 lg:col-start-1 lg:row-start-3" aria-labelledby="incident-evidence">
+            <h2 id="incident-evidence" className="font-semibold text-slate-900">Evidencia de WhatsApp</h2>
+            {showConversations && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-medium text-slate-700">Conversaciones vinculadas</h3>
+                {conversationLoadFailed && <p className="text-sm text-amber-800">No se pudieron cargar las conversaciones vinculadas.</p>}
+                <ul className="space-y-2">
+                  {linkedConvs.map((c) => (
+                    <li key={c.id}>
+                      <Link to={`/inbox/${c.id}`} className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm hover:border-brand-300">
+                        <Inbox size={16} className="shrink-0 text-slate-500" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate font-medium text-slate-900">
+                          {c.last_message_preview?.trim() ? previewSnippet(c.last_message_preview, 64) : 'Abrir conversación'}
+                        </span>
+                        <span className="shrink-0 text-xs text-slate-600">{CHAT_STATUS[c.status]}</span>
+                        <ArrowUpRight size={15} className="shrink-0 text-slate-500" aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {showAttachments && (
+              <div className="space-y-2">
+                <h3 className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                  <Paperclip size={14} aria-hidden="true" /> Mensajes adjuntos
+                </h3>
+                {attachmentNotice && <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{attachmentNotice}</p>}
+                {attachments.length > 0 && (
+                  <ul className="space-y-2">
+                    {attachments.map((a, index) => {
+                      const rowMedia = media[a.message_id]
+                      return (
+                        <li
+                          key={a.message_id}
+                          className={clsx(
+                            'rounded-xl border px-3 py-2 text-sm',
+                            a.direction === 'in'
+                              ? 'border-slate-200 bg-slate-50'
+                              : 'border-brand-200 bg-brand-50',
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                            <span className="font-medium">
+                              {a.direction === 'in' ? 'Cliente' : 'Nosotros'}
+                            </span>
+                            <span>{relativeTime(a.created_at)}</span>
+                          </div>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-800">
+                            {a.body || '(sin contenido)'}
+                          </p>
+                          {a.filename && (
+                            <p className="mt-1 truncate text-xs text-slate-500">{a.filename}</p>
+                          )}
+                          {/* The same rule as the listing: the file is opened through
+                              the API, which re-checks the permission on every
+                              request. A 403 withdraws the row. A pinned message
+                              without a file gets no control at all. */}
+                          {a.has_file !== false && (
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void openAttachment(a.message_id)}
+                                disabled={rowMedia?.status === 'loading'}
+                                className="btn-ghost min-h-11 text-xs"
+                                aria-label={`Ver el archivo adjunto ${index + 1}`}
+                              >
+                                <Eye size={12} />
+                                Ver
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void downloadAttachment(a.message_id)}
+                                className="btn-ghost min-h-11 text-xs"
+                                aria-label={`Descargar el archivo adjunto ${index + 1}`}
+                              >
+                                <Download size={12} />
+                                Descargar
+                              </button>
+                            </div>
+                          )}
+                          {rowMedia?.status === 'loading' && (
+                            <p className="mt-1 text-xs text-slate-500">Abriendo el archivo…</p>
+                          )}
+                          {rowMedia?.status === 'ready' && (
+                            <AttachmentPreview url={rowMedia.url} contentType={rowMedia.contentType} />
+                          )}
+                          {rowMedia?.status === 'no-file' && (
+                            <p className="mt-1 text-xs text-slate-500">
+                              Ese mensaje no tiene un archivo adjunto.
+                            </p>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
     </div>
   )
 }
 
-function Detail({
-  label,
-  value,
-  to,
-}: {
-  label: string
-  value: string
-  /** When set, the value links to the record it names. */
-  to?: string
-}) {
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <>
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="text-xs text-slate-700">
-        {to ? (
-          <Link to={to} className="font-medium text-indigo-700 hover:underline">
-            {value}
-          </Link>
-        ) : (
-          value
-        )}
-      </dd>
-    </>
+    <div className="min-w-0">
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
+      <dd className="mt-1 min-h-5 min-w-0 break-words text-sm text-slate-900">{children}</dd>
+    </div>
   )
 }
 
@@ -962,13 +807,12 @@ function personName(
   return p.display_name?.trim() || p.role_key || 'Sin nombre'
 }
 
-/**
- * A referenced record that may not have resolved yet. Distinguishes "still
- * loading" from "gone", because a blank cell during load reads as data loss.
- */
-function labelFor(v: { name: string } | null | undefined): string {
-  if (v) return v.name
-  return 'No encontrado'
+/** TipTap can contain an empty paragraph after clearing the editor. */
+function hasText(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  const node = value as { text?: unknown; content?: unknown }
+  return (typeof node.text === 'string' && Boolean(node.text.trim()))
+    || (Array.isArray(node.content) && node.content.some(hasText))
 }
 
 /**
@@ -993,7 +837,7 @@ function AttachmentPreview({ url, contentType }: { url: string; contentType: str
         src={url}
         controls
         aria-label="Vista previa del archivo adjunto"
-        className="mt-2"
+        className="mt-2 w-full max-w-sm"
       />
     )
   }

@@ -225,7 +225,7 @@ export function IncidentSection({
                 <div>
                   <h4 className="font-semibold">
                     <Link
-                      to={`/tickets/${incident.id}`}
+                      to={`/incidencias/${incident.id}`}
                       className="hover:underline focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:outline-none"
                     >
                       {incident.name}

@@ -125,7 +125,7 @@ export default function TicketsPage() {
               className="input pl-8"
             />
           </div>}
-          {canWith(profile, 'ticket.create') && <Link to="/tickets/new" className="btn-primary">
+          {canWith(profile, 'ticket.create') && <Link to="/incidencias/nueva" className="btn-primary">
             <Plus size={16} />
             Nueva incidencia
           </Link>}
@@ -135,7 +135,7 @@ export default function TicketsPage() {
       {hasContextFilter && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
           <span>{[assignee === 'me' ? 'Mis incidencias' : assignee === 'none' ? 'Sin asignar' : assignee ? 'Asignación filtrada' : null, overdue ? 'Vencidas' : active ? 'Activas' : null].filter(Boolean).join(' · ')}</span>
-          <Link to="/tickets" className="btn-ghost min-h-11">Quitar filtros</Link>
+          <Link to="/incidencias" className="btn-ghost min-h-11">Quitar filtros</Link>
         </div>
       )}
       {!showingHits && <div className="flex flex-wrap items-center gap-2">
@@ -192,7 +192,7 @@ export default function TicketsPage() {
                       {searchHits.map((t) => (
                         <tr key={t.id} className="hover:bg-slate-50">
                           <td className="px-3 py-3 sm:px-4 font-medium text-slate-900">
-                            <Link to={`/tickets/${t.id}`} className="hover:underline">
+                            <Link to={`/incidencias/${t.id}`} className="hover:underline">
                               {t.name}
                             </Link>
                           </td>
@@ -239,7 +239,7 @@ export default function TicketsPage() {
               {tickets.map((t) => (
                 <tr key={t.id} className="hover:bg-slate-50">
                   <td className="px-3 py-3 sm:px-4 font-medium text-slate-900">
-                    <Link to={`/tickets/${t.id}`} className="hover:underline">
+                    <Link to={`/incidencias/${t.id}`} className="hover:underline">
                       {t.name}
                     </Link>
                   </td>
