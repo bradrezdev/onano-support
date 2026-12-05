@@ -174,6 +174,9 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
   - ✅ Hecho — `PATCH /api/conversations/:id { assigned_agent_id }` (admin|supervisor). `null` devuelve la conversación a la cola. Rechaza asignar a cuentas suspendidas/borradas. UI: selector "Reasignar a…" + "Devolver a la cola" en `ConversationDetailPage.tsx`.
   - Complemento (recomendación 7, "Tomar"): `POST /api/conversations/:id/take` — cualquier rol toma una conversación sin dueño. Usa `UPDATE ... WHERE assigned_agent_id IS NULL` y devuelve **409** si otro la tomó primero, para que dos personas no se pisen en silencio. Botón "Tomar" en el detalle.
 
+- **W5.** Web Push por dispositivo para mensajes entrantes de WhatsApp.
+  - ✅ Implementado con una cola persistente y suscripciones privadas. Se avisa al titular vigente o a Supervisión si el chat no está asignado. La pantalla bloqueada no muestra datos de clientes. Activación y recuperación de reintentos por ambiente: [guía de Web Push](docs/web-push.md).
+
 ## Dashboard
 
 - **D1.** "Mi bandeja" — qué hago ahora.

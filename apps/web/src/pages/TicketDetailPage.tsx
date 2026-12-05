@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, ArrowUpRight, Calendar, Check, Download, Eye, Inbox, Paperclip, RotateCcw, Send } from 'lucide-react'
@@ -123,6 +124,7 @@ const ROLE_LABEL: Record<Role, string> = {
 }
 
 export default function TicketDetailPage() {
+  const toast = useToast()
   const { id } = useParams<{ id: string }>()
   const profile = useAuthStore((s) => s.profile)
   // El permiso es la verdad: `profiles.role` es la columna legacy. El backend
@@ -180,6 +182,13 @@ export default function TicketDetailPage() {
     try {
       const { data } = await api.patch<{ data: Ticket }>(`/api/tickets/${id}`, patch)
       setTicket(data)
+      const confirmation = 'assigned_to' in patch ? 'Responsable actualizado.'
+        : 'priority' in patch ? 'Prioridad actualizada.'
+        : 'due_at' in patch ? 'Vencimiento actualizado.'
+        : 'theme_id' in patch ? 'Proyecto actualizado.'
+        : 'flow_id' in patch ? 'Fase actualizada.'
+        : 'Cambios guardados.'
+      toast(confirmation, 'success')
       await loadContext()
     } catch (err) {
       setActionError((err as ApiError).message)
@@ -456,6 +465,7 @@ export default function TicketDetailPage() {
     try {
       const { data } = await api.post<{ data: Ticket }>(`/api/tickets/${ticket.id}/${action}`)
       setTicket(data)
+      toast(action === 'close' ? 'Incidencia cerrada.' : 'Incidencia reabierta.', 'success')
       await loadContext()
     } catch (err) {
       setStatusError((err as ApiError).message)
@@ -628,11 +638,16 @@ export default function TicketDetailPage() {
           {actionError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>}
           {pickersFailed && <p role="status" className="text-sm text-amber-800">No se pudieron cargar todas las opciones.</p>}
           {canMarkMajor && (
-            <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" checked={ticket.is_major} disabled={actionDisabled}
-                onChange={(e) => void patchTriage({ is_major: e.target.checked })} />
-              Incidencia mayor
-            </label>
+            <div>
+              <label title="Destaca esta incidencia para priorizar su seguimiento"
+                className="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={ticket.is_major} disabled={actionDisabled}
+                  aria-describedby="major-incident-help"
+                  onChange={(e) => void patchTriage({ is_major: e.target.checked })} />
+                Incidencia mayor
+              </label>
+              <p id="major-incident-help" className="text-xs text-slate-500">Destaca esta incidencia para priorizar su seguimiento.</p>
+            </div>
           )}
           <p className="border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">
             Creada <time dateTime={ticket.created_at}>{relativeTime(ticket.created_at)}</time>

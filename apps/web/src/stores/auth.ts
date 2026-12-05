@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api } from '@/lib/api'
+import { disablePushOnCurrentBrowser } from '@/lib/webPush'
 import type { Role, Permission } from '@/lib/permissions'
 
 export interface Profile {
@@ -75,6 +76,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   async signOut() {
+    const userId = get().user?.id
+    // Don't leave this account sending alerts to a shared browser after logout.
+    try { await disablePushOnCurrentBrowser(userId) } catch { /* Never block logout. */ }
     await api.post('/api/identity/logout', {})
     clearPrivate()
   },

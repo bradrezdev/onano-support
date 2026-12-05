@@ -696,13 +696,13 @@ async function main() {
   // ---------------------------------------------------------------- 3 · estado limpio
   console.log('== 3 · estado limpio del destino ==')
   // El destino tiene que quedar como una instancia NUEVA: sin el esquema
-  // `public` (lo recrea el volcado) ni el privado (lo crean las
-  // migraciones) ni los roles del repo (son de cluster y sobreviven al
+  // `public` (lo recrea el volcado) ni los esquemas privados (los crean
+  // las migraciones) ni los roles del repo (son de cluster y sobreviven al
   // `drop schema`).
   try {
     await sql(
       restoreEnv.dbUrl,
-      'drop schema if exists public cascade; drop schema if exists crm_identity cascade; create schema public;',
+      'drop schema if exists public cascade; drop schema if exists crm_identity cascade; drop schema if exists crm_push cascade; create schema public;',
     )
   } catch (e) {
     fail('estado limpio', `no se pudo recrear el esquema public: ${(e as Error).message}`)

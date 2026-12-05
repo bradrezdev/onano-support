@@ -35,6 +35,16 @@ vi.mock('@/lib/supabase/admin', () => ({
   }),
 }))
 
+const mockAfter = vi.fn()
+const mockPushConfig = vi.fn()
+vi.mock('next/server', async (load) => ({
+  ...await load<typeof import('next/server')>(),
+  after: (...args: unknown[]) => mockAfter(...args),
+}))
+vi.mock('@/lib/web-push', () => ({
+  getPushConfig: () => mockPushConfig(),
+}))
+
 const { POST } = await import('./route')
 
 const AUTH_TOKEN = 'token-de-prueba'
@@ -77,6 +87,8 @@ function twilioPost(
 }
 
 beforeEach(() => {
+  mockAfter.mockReset()
+  mockPushConfig.mockReset().mockReturnValue(null)
   mockRpc.mockReset()
   mockValidateRequest.mockReset()
   mockValidateRequest.mockReturnValue(true)
@@ -160,6 +172,19 @@ describe('POST /api/webhooks/twilio — recepción', () => {
     expect(res.headers.get('content-type')).toContain('text/xml')
     expect(await res.text()).toBe(EMPTY_TWIML)
     expect(mockRpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('usa after solo para una recepción nueva guardada con push configurado', async () => {
+    mockPushConfig.mockReturnValue({ enabled: true })
+    const first = await POST(twilioPost(BASE_FIELDS))
+    expect(first.status).toBe(200)
+    expect(mockAfter).toHaveBeenCalledTimes(1)
+    expect(mockAfter).toHaveBeenCalledWith(expect.any(Function))
+
+    mockRpc.mockResolvedValue({ data: [ALREADY_STORED], error: null })
+    const repeated = await POST(twilioPost(BASE_FIELDS))
+    expect(repeated.status).toBe(200)
+    expect(mockAfter).toHaveBeenCalledTimes(1)
   })
 
   it('el cliente desconocido NO se descarta: se crea y su chat entra en la cola', async () => {

@@ -1,3 +1,4 @@
+import { useToast } from '@/components/ui/Toast'
 import { useEffect, useMemo, useState } from 'react'
 import { KeyRound, Plus, Trash2, Lock, Check } from 'lucide-react'
 import clsx from 'clsx'
@@ -14,6 +15,7 @@ import { groupPermissions, type Role, type PermissionMeta } from '@/lib/roles'
  * role that mysteriously 403s later.
  */
 export default function RolesPage() {
+  const toast = useToast()
   const profile = useAuthStore((s) => s.profile)
   const canManage = canWith(profile, 'admin.manageRoles')
 
@@ -23,7 +25,6 @@ export default function RolesPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [draft, setDraft] = useState({ key: '', name: '', color: '#0ea5e9', description: '' })
 
@@ -52,12 +53,11 @@ export default function RolesPage() {
   async function savePermissions(roleId: string, permissions: Permission[]) {
     setSaving(true)
     setError(null)
-    setNotice(null)
     try {
       await api.patch(`/api/roles/${roleId}`, { permissions })
       const res = await api.get<{ data: Role[]; catalog: PermissionMeta[] }>('/api/roles')
       setRoles(res.data)
-      setNotice('Permisos guardados')
+      toast('Permisos guardados.', 'success')
     } catch (err) {
       setError((err as ApiError).message)
     } finally {
@@ -81,7 +81,7 @@ export default function RolesPage() {
       setSelectedId(res.data.id)
       setCreating(false)
       setDraft({ key: '', name: '', color: '#0ea5e9', description: '' })
-      setNotice('Rol creado. Ahora dale sus permisos.')
+      toast('Rol creado. Ahora puedes asignarle permisos.', 'success')
     } catch (err) {
       setError((err as ApiError).message)
     } finally {
@@ -98,6 +98,7 @@ export default function RolesPage() {
       const list = await api.get<{ data: Role[] }>('/api/roles')
       setRoles(list.data)
       setSelectedId(list.data[0]?.id ?? null)
+      toast('Rol eliminado.', 'success')
     } catch (err) {
       setError((err as ApiError).message)
     } finally {
@@ -139,13 +140,8 @@ export default function RolesPage() {
       </header>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-          {notice}
         </div>
       )}
 

@@ -1,0 +1,36 @@
+import { expect, test, type Page } from '@playwright/test'
+
+async function mockAccount(page: Page) {
+  await page.route((url) => url.pathname.startsWith('/api/'), (route) => {
+    const path = new URL(route.request().url()).pathname
+    const data = path === '/api/me'
+      ? { id: 'account', display_name: 'Cuenta de prueba', email: 'cuenta@example.test', role: 'soporte', role_key: 'soporte', permissions: ['conversation.read'] }
+      : path === '/api/push/config' ? { publicKey: null } : []
+    return route.fulfill({ json: { data } })
+  })
+}
+
+test('la app entrega el manifiesto y el worker en el mismo origen', async ({ page, request }) => {
+  await mockAccount(page)
+  await page.goto('/profile')
+  await expect(page.getByRole('heading', { name: 'Notificaciones' })).toBeVisible()
+  await expect(page.locator('link[rel=manifest]')).toHaveAttribute('href', '/manifest.webmanifest')
+  const manifest = await request.get('/manifest.webmanifest')
+  expect(manifest.ok()).toBe(true)
+  expect(await manifest.json()).toMatchObject({ display: 'standalone', scope: '/' })
+  const worker = await request.get('/sw-push.js')
+  expect(worker.ok()).toBe(true)
+  expect(worker.headers()['content-type']).toMatch(/javascript/)
+  expect(await worker.text()).toContain("addEventListener('push'")
+})
+
+test('iPhone sin instalar indica cómo agregar la web y no pide permiso', async ({ page }) => {
+  await mockAccount(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X)' })
+    Object.defineProperty(navigator, 'standalone', { value: false })
+  })
+  await page.goto('/profile')
+  await expect(page.getByText('Compartir → Agregar a pantalla de inicio')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Activar notificaciones' })).toHaveCount(0)
+})
