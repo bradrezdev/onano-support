@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { MediaValidationError } from '@/services/chat-media'
 import { z } from 'zod'
 import { requirePermission } from '@/lib/auth'
 import { parseJson } from '@/lib/validate'
@@ -25,18 +26,33 @@ export async function POST(request: Request, ctx: Params) {
   if ('error' in auth) return auth.error
   const { id } = await ctx.params
 
-  const parsed = await parseJson(request, ReplyBody)
-  if ('error' in parsed) return parsed.error
+  let file: File | undefined
+  let body: string
+  if (request.headers.get('content-type')?.startsWith('multipart/form-data')) {
+    const form = await request.formData()
+    const attachment = form.get('file')
+    const caption = form.get('body') ?? ''
+    if (!(attachment instanceof File) || typeof caption !== 'string' || caption.length > 1024)
+      return NextResponse.json({ message: 'Selecciona un archivo y usa hasta 1024 caracteres.' }, { status: 400 })
+    file = attachment
+    body = caption
+  } else {
+    const parsed = await parseJson(request, ReplyBody)
+    if ('error' in parsed) return parsed.error
+    body = parsed.data.body
+  }
 
   try {
     const result = await sendOutboundReply({
       conversation_id: id,
-      body: parsed.data.body,
+      body,
+      ...(file && { file }),
       sent_by_id: auth.user.id,
       actor_role: auth.user.role,
     })
     return NextResponse.json({ data: result.message }, { status: 201 })
   } catch (err) {
+    if (err instanceof MediaValidationError) return NextResponse.json({ message: err.message }, { status: 400 })
     if (err instanceof WhatsappOutboundError) {
       return NextResponse.json(
         { code: err.code, error: err.code, message: err.message },
@@ -59,3 +75,4 @@ export async function POST(request: Request, ctx: Params) {
     )
   }
 }
+

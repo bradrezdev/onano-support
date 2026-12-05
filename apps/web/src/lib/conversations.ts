@@ -28,6 +28,7 @@ export interface Conversation {
 }
 
 export interface ConversationMessage {
+  media_urls?: string[]
   id: string
   conversation_id: string
   direction: 'in' | 'out'

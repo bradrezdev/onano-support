@@ -328,6 +328,7 @@ export async function appendOutboundMessage(input: {
   conversation_id: string
   body: string
   sent_by_id: string
+  media_paths?: string[]
   twilio_sid?: string
 }): Promise<MessageRow> {
   const admin = createSupabaseAdminClient()
@@ -335,7 +336,7 @@ export async function appendOutboundMessage(input: {
     p_conversation_id: input.conversation_id,
     p_actor_id: input.sent_by_id,
     p_body: input.body,
-    p_media_urls: [],
+    p_media_urls: input.media_paths ?? [],
     p_twilio_sid: input.twilio_sid ?? null,
     p_twilio_status: input.twilio_sid ? 'queued' : null,
   })

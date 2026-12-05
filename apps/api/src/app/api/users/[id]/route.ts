@@ -97,7 +97,7 @@ export async function PATCH(request: Request, ctx: Params) {
   } catch (err) {
     if (err instanceof UserValidationError) {
       const status =
-        err.code === 'not_found' ? 404 : err.code === 'self_suspend' || err.code === 'self_demote' ? 409 : 400
+        err.code === 'change_unavailable' ? 503 : err.code === 'not_found' ? 404 : err.code === 'self_suspend' || err.code === 'self_demote' ? 409 : 400
       return NextResponse.json(
         { code: err.code, error: err.code, message: err.message },
         { status },

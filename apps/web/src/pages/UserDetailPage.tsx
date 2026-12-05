@@ -245,14 +245,14 @@ export default function UserDetailPage() {
               {suspended ? <Play size={14} /> : <Pause size={14} />}
               {suspended ? 'Reactivar' : 'Suspender'}
             </button>
-            <button
+            {canWith(profile, 'admin.changePassword') && <button
               type="button"
               onClick={() => { setCpPassword(''); setCpError(null); setCpOpen(true) }}
               disabled={busy || cpBusy}
               className="btn-ghost text-sm"
             >
               Cambiar contraseña
-            </button>
+            </button>}
           </div>
         </section>
       )}
@@ -287,7 +287,7 @@ export default function UserDetailPage() {
       <dialog
         ref={dialogRef}
         onCancel={() => setCpOpen(false)}
-        className="fixed inset-0 z-50 flex items-center justify-center"
+        className="fixed inset-0 z-50 open:flex items-center justify-center"
       >
         <div className="bg-white rounded-2xl p-6 shadow-xl w-full max-w-sm border border-slate-200">
           <h3 className="mb-1 text-lg font-semibold text-slate-900">
