@@ -134,7 +134,7 @@ export default function TicketsPage() {
 
       {hasContextFilter && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
-          <span>{assignee === "me" ? "Mis incidencias" : assignee === "none" ? "Sin asignar" : "Asignación filtrada"}{overdue ? " · Vencidas" : ""}</span>
+          <span>{[assignee === 'me' ? 'Mis incidencias' : assignee === 'none' ? 'Sin asignar' : assignee ? 'Asignación filtrada' : null, overdue ? 'Vencidas' : active ? 'Activas' : null].filter(Boolean).join(' · ')}</span>
           <Link to="/tickets" className="btn-ghost min-h-11">Quitar filtros</Link>
         </div>
       )}

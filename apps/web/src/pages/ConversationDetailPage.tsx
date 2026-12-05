@@ -32,6 +32,7 @@ interface AssignableAgent {
   id: string
   display_name: string | null
   role: 'admin' | 'supervisor' | 'soporte'
+  role_key: string
 }
 
 /**
@@ -411,6 +412,10 @@ export default function ConversationDetailPage() {
   const elevated = role === 'admin' || role === 'supervisor'
   const canSeeNotes = canReadNotes && (elevated || Boolean(profile && conversation?.assigned_agent_id === profile.id))
   const isUnassigned = conversation?.assigned_agent_id === null
+  const helpRecipients = agents.filter((agent) => {
+    const recipientRole = agent.role_key ?? agent.role
+    return recipientRole === 'supervisor' || (role !== 'soporte' && recipientRole === 'admin')
+  })
 
   return (
     <div className="flex h-full min-h-0 min-w-0 gap-3 overflow-hidden">
@@ -540,7 +545,7 @@ export default function ConversationDetailPage() {
               </>
             )}
 
-            {canEscalate && !isUnassigned && agents.length > 0 && (
+            {canEscalate && !isUnassigned && (elevated || conversation?.assigned_agent_id === profile?.id) && helpRecipients.length > 0 && (
               <select
                 value=""
                 onChange={(e) => { if (e.target.value) void askForHelp(e.target.value) }}
@@ -549,8 +554,8 @@ export default function ConversationDetailPage() {
                 aria-label="Solicitar apoyo de supervisión"
               >
                 <option value="">Solicitar apoyo…</option>
-                {agents.filter((agent) => agent.role === 'supervisor' || agent.role === 'admin').map((agent) => (
-                  <option key={agent.id} value={agent.id}>{agent.display_name ?? 'Supervisor'} ({agent.role})</option>
+                {helpRecipients.map((agent) => (
+                  <option key={agent.id} value={agent.id}>{agent.display_name ?? (agent.role_key === 'admin' ? 'Administrador' : 'Supervisor')}</option>
                 ))}
               </select>
             )}

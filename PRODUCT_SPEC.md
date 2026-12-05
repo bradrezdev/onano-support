@@ -165,7 +165,7 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 - **W2.** Admin/Supervisor leen todos los mensajes; Soporte solo los de las conversaciones que toma.
   - ✅ Hecho — Enforcement en backend, no en la UI. `canAccessConversation()` en `apps/api/src/services/conversations.ts` permite admin/supervisor leer cualquier conversación y a soporte solo las propias + la cola sin dueño. `GET /api/conversations/:id` devuelve **403** si no aplica; `GET /api/conversations` acota el listado por rol (con `?mine=true` soporte ve solo lo suyo). Cubierto por `apps/api/src/services/conversations.workflow.test.ts`.
 
-- **W3.** Soporte puede pedir apoyo para que alguien más responda.
+- **W3.** Soporte solo puede pedir apoyo a supervisores activos (no administradores). La interfaz filtra los destinatarios y la API vuelve a validar el rol.
   - ✅ Hecho — `POST /api/conversations/:id/escalate { to_user_id }` registra la petición en `conversations.escalated_to_id/escalated_by_id/escalated_at`. **No transfiere la propiedad**: pedir apoyo es pedir, no entregar. UI: selector "Pedir apoyo a…" en `apps/web/src/pages/ConversationDetailPage.tsx`.
 
 - **W4.** Admin/Supervisor reasignan una conversación a otro usuario.
@@ -183,6 +183,8 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
   - UI: `apps/web/src/pages/DashboardPage.tsx` montado en `/`. Cuatro tiles que colapsan al llegar a cero y secciones expandidas solo cuando hay contenido. Sin gráficas (recomendación 8: "tablero debe decir 'qué hago ahora'", no "30 relojes").
   - Migración nueva: `priority` enum + `due_at timestamptz` + índice parcial `tickets_due_open_idx` para que la query de vencidos no escanee tickets sin deadline. Recomendación 10 aterrizada.
   - `/tickets?assigned_to=me|none&overdue=1` filtra con un atajo: el cliente lo pasa y el admin lo reemplaza por `eq('assigned_to', auth.user.id)` / `is('assigned_to', null)`.
+
+- **D2.** ✅ Supervisión incluye «Incidencias vencidas» para quienes tienen permiso de lectura de incidencias. Abre la lista compartida con el filtro de vencidas, sin limitarla a un responsable.
 
 ## Por decidir
 

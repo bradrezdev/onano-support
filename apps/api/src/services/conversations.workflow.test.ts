@@ -275,15 +275,32 @@ describe('takeConversation', () => {
 // ---------------------------------------------------------------------------
 
 describe('escalateConversation (W3)', () => {
+  const support = { id: 'sop-1', role_key: 'soporte' }
+
+  it.each([
+    { role: 'admin', role_key: 'admin' },
+    { role: 'soporte', role_key: 'soporte' },
+    { role: 'supervisor', role_key: 'coordinacion' },
+  ])('rejects $role_key as a recipient for Soporte without writing', async (recipient) => {
+    setNextFrom({
+      data: { id: 'u-9', suspended_at: null, deleted_at: null, ...recipient },
+      error: null,
+    })
+
+    await expect(conversations.escalateConversation('cv-1', 'u-9', support))
+      .rejects.toMatchObject({ code: 'forbidden', status: 403 })
+    expect(mockAdmin.from.mock.calls).toEqual([['profiles']])
+  })
+
   it('refuses an inactive target', async () => {
-    setNextFrom({ data: { id: 'u-9', suspended_at: '2026-01-01', deleted_at: null }, error: null })
+    setNextFrom({ data: { id: 'u-9', suspended_at: '2026-01-01', deleted_at: null, role_key: 'supervisor' }, error: null })
     await expect(
-      conversations.escalateConversation('cv-1', 'u-9', 'sop-1'),
+      conversations.escalateConversation('cv-1', 'u-9', support),
     ).rejects.toMatchObject({ code: 'assignee_inactive' })
   })
 
   it('records the ask without transferring ownership', async () => {
-    setNextFrom({ data: { id: 'sup-1', suspended_at: null, deleted_at: null }, error: null })
+    setNextFrom({ data: { id: 'sup-1', suspended_at: null, deleted_at: null, role: 'soporte', role_key: 'supervisor' }, error: null })
     const updateQ = setNextFrom({
       data: {
         id: 'cv-1',
@@ -301,7 +318,7 @@ describe('escalateConversation (W3)', () => {
     const { conversation, escalated_to } = await conversations.escalateConversation(
       'cv-1',
       'sup-1',
-      'sop-1',
+      support,
     )
 
     const written = updateQ.ops.find((o) => o.op === 'update')?.args[0] as Record<string, unknown>

@@ -556,22 +556,21 @@ export async function takeConversation(id: string, actorId: string): Promise<Con
 }
 
 /**
- * W3: Soporte asks someone else to answer. Records who was asked and who
- * asked, so the escalation is visible on the conversation instead of living
- * in a private chat.
+ * W3: Soporte can request help from an active supervisor only. Record who
+ * asked and who was asked so the request is visible on the conversation.
  */
 export async function escalateConversation(
   id: string,
   toUserId: string,
-  actorId: string,
+  actor: { id: string; role_key: string },
 ): Promise<{ conversation: Conversation; escalated_to: string }> {
   const admin = createSupabaseAdminClient()
 
   const { data: target, error: tErr } = await admin
     .from('profiles')
-    .select('id, suspended_at, deleted_at')
+    .select('id, suspended_at, deleted_at, role_key, role')
     .eq('id', toUserId)
-    .maybeSingle<{ id: string; suspended_at: string | null; deleted_at: string | null }>()
+    .maybeSingle<{ id: string; suspended_at: string | null; deleted_at: string | null; role_key: string | null; role: string }>()
   if (tErr) throw tErr
   if (!target) {
     throw new ConversationError('assignee_not_found', 'El usuario no existe', 400)
@@ -580,10 +579,14 @@ export async function escalateConversation(
     throw new ConversationError('assignee_inactive', 'El usuario está inactivo', 400)
   }
 
+  if (actor.role_key === 'soporte' && (target.role_key ?? target.role) !== 'supervisor') {
+    throw new ConversationError('forbidden', 'Soporte solo puede solicitar apoyo a supervisores.', 403)
+  }
+
   // The asker keeps ownership; the escalation is a request, not a handover.
   const { data, error } = await admin
     .from('conversations')
-    .update({ escalated_to_id: toUserId, escalated_by_id: actorId, escalated_at: new Date().toISOString() })
+    .update({ escalated_to_id: toUserId, escalated_by_id: actor.id, escalated_at: new Date().toISOString() })
     .eq('id', id)
     .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version')
     .single<Conversation>()
