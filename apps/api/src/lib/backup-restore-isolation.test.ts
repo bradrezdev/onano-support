@@ -30,6 +30,7 @@ const RESTORE = readRepoFile('apps/api/scripts/restore-rehearsal.ts')
 const CREATE = readRepoFile('apps/api/scripts/create-backup.ts')
 const INTEGRITY = readRepoFile('apps/api/src/lib/backup-integrity.ts')
 const WORKFLOW = readRepoFile('.github/workflows/backup-restore.yml')
+const RESTART = readRepoFile('scripts/ci/restart-supabase-origin.sh')
 const DOCS = readRepoFile('docs/respaldos.md')
 
 describe('el ensayo de restauración no alcanza el origen', () => {
@@ -164,12 +165,30 @@ describe('el job de CI no puede pasar en falso', () => {
     expect(WORKFLOW).toContain('backup_dir=${BACKUP_DIR}')
   })
 
-  it('el origen vuelve a levantar aunque la restauración falle', () => {
-    const paso = WORKFLOW.slice(WORKFLOW.indexOf('Restart origin containers'))
-    expect(paso).toContain('if: always()')
-    expect(paso).toContain('docker start')
-    // Y el job comprueba que el origen volvió, no solo que lo ordenó.
-    expect(paso).toContain('docker ps')
+  it('delega la reanudación al script después del ensayo, aunque la restauración falle', () => {
+    const restauracion = WORKFLOW.indexOf('- name: Restore from backup')
+    const reinicio = WORKFLOW.indexOf('- name: Restart origin containers')
+    expect(restauracion).toBeGreaterThan(-1)
+    expect(reinicio).toBeGreaterThan(restauracion)
+
+    const paso = WORKFLOW.slice(reinicio).split(/\n\s+- name: /, 1)[0]
+    expect(paso).toMatch(/if: always\(\) && steps\.start_origin\.outcome == 'success'/)
+    expect(paso).toMatch(/run: bash scripts\/ci\/restart-supabase-origin\.sh/)
+  })
+
+  it('arranca PostgreSQL antes que sus dependientes y verifica que el origen vuelva a responder', () => {
+    expect(RESTART).toContain('docker exec "$db" pg_isready')
+    expect(RESTART).toContain("docker inspect --format '{{.State.Running}}'")
+    expect(RESTART).toMatch(/curl -fsS .*\/auth\/v1\/health/)
+
+    const orden = [
+      'docker start "$db" || fail',
+      'wait_for db_ready || fail',
+      'docker start "${services[@]}" || fail',
+      'wait_for api_ready || fail',
+      'echo "Origen reanudado:',
+    ].map((sentencia) => RESTART.indexOf(sentencia))
+    expect(orden.every((pos, i) => pos >= 0 && (i === 0 || pos > orden[i - 1]!))).toBe(true)
   })
 })
 
