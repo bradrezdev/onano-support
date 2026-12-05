@@ -199,6 +199,40 @@ export async function listConversations(filter: {
   return (data ?? []) as unknown as ConversationWithContact[]
 }
 
+type ConversationViewer = { id: string; role?: string | null; role_key?: string | null }
+
+export async function hasUnreadConversations(viewer: ConversationViewer): Promise<boolean> {
+  const admin = createSupabaseAdminClient()
+  let query = admin.from('conversations').select('id').gt('unread_count', 0).limit(1)
+  if (!isPrivileged(viewer)) {
+    query = query.or(`assigned_agent_id.eq.${viewer.id},assigned_agent_id.is.null`)
+  }
+  const { data, error } = await query
+  if (error) throw error
+  return (data?.length ?? 0) > 0
+}
+
+export async function markConversationRead(
+  id: string,
+  viewer: ConversationViewer,
+  seen: { last_message_at: string; unread_count: number; assignment_version: number },
+): Promise<boolean> {
+  const admin = createSupabaseAdminClient()
+  // Compare and clear atomically. A new inbound message or a new assignee
+  // makes this snapshot stale, so it cannot erase the new pending messages.
+  let query = admin.from('conversations').update({ unread_count: 0 })
+    .eq('id', id)
+    .eq('last_message_at', seen.last_message_at)
+    .eq('unread_count', seen.unread_count)
+    .eq('assignment_version', seen.assignment_version)
+  if (!isPrivileged(viewer)) {
+    query = query.or(`assigned_agent_id.eq.${viewer.id},assigned_agent_id.is.null`)
+  }
+  const { data, error } = await query.select('id').maybeSingle()
+  if (error) throw error
+  return Boolean(data)
+}
+
 export async function findOrCreateConversationForContact(
   contactId: string,
 ): Promise<Conversation> {

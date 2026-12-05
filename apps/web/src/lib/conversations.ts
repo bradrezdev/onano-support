@@ -132,3 +132,5 @@ export function mergeConversationMessages(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
   )
 }
+
+export const CONVERSATION_READ_EVENT = 'crm:conversation-read'
