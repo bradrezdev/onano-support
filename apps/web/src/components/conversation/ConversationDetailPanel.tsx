@@ -108,8 +108,8 @@ export function ConversationDetailPanel({
       ref={panelRef}
       aria-labelledby="detalle"
       className={clsx(
-        'w-full space-y-6 bg-white p-5 text-[#062A63]',
-        'lg:w-[360px] lg:shrink-0 lg:sticky lg:top-0 lg:max-h-[calc(100vh-3.5rem)] lg:overflow-y-auto',
+        'w-full space-y-5 bg-white p-5 text-[#062A63]',
+        'lg:h-full lg:min-h-0 lg:w-[310px] lg:shrink-0 lg:overflow-y-auto lg:overscroll-contain',
         open
           ? 'fixed inset-0 z-40 overflow-y-auto lg:inset-auto lg:z-auto'
           : 'hidden lg:block',

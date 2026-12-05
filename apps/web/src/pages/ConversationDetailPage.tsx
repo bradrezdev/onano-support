@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Send, Hand, UserPlus, Paperclip, UserRound } from 'lucide-react'
+import {
+  ArrowLeft,
+  Hand,
+  MessageCircle,
+  Paperclip,
+  Search,
+  Send,
+  UserPlus,
+  UserRound,
+} from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import clsx from 'clsx'
 import { apiFetch, api, ApiError } from '@/lib/api'
@@ -12,6 +21,8 @@ import { ConversationDetailPanel } from '@/components/conversation/ConversationD
 import {
   liveCursor,
   mergeConversationMessages,
+  previewSnippet,
+  type Conversation,
   type ConversationDetail,
   type ConversationMessage,
 } from '@/lib/conversations'
@@ -67,6 +78,12 @@ export default function ConversationDetailPage() {
   const canCreateNotes = canWith(profile, 'conversation.assign')
 
   const [detail, setDetail] = useState<ConversationDetail | null>(null)
+  const [inboxItems, setInboxItems] = useState<Conversation[]>([])
+  const [inboxLoading, setInboxLoading] = useState(true)
+  const [inboxError, setInboxError] = useState(false)
+  const [inboxSearch, setInboxSearch] = useState('')
+  const [showAllConversations, setShowAllConversations] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selection, setSelection] = useState<{ chat: string; agent: string; file: File } | null>(null)
@@ -226,6 +243,29 @@ export default function ConversationDetailPage() {
     if (id) void load()
   }, [id])
 
+  useEffect(() => {
+    let active = true
+    async function loadInbox() {
+      try {
+        const response = await api.get<{ data: Conversation[] }>('/api/conversations')
+        if (active) {
+          setInboxItems(response.data)
+          setInboxError(false)
+        }
+      } catch {
+        if (active) setInboxError(true)
+      } finally {
+        if (active) setInboxLoading(false)
+      }
+    }
+    void loadInbox()
+    const timer = window.setInterval(() => void loadInbox(), 10000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [])
+
   // Only fetch the agent list when a control that needs it is visible.
   useEffect(() => {
     if (!canReassign) return
@@ -372,35 +412,54 @@ export default function ConversationDetailPage() {
   const isUnassigned = conversation?.assigned_agent_id === null
 
   return (
-    <div className="flex gap-6">
-      <div className="min-w-0 flex-1 space-y-4">
+    <div className="flex h-full min-h-0 min-w-0 gap-3 overflow-hidden">
+      <ConversationRail
+        items={inboxItems}
+        activeId={id}
+        loading={inboxLoading}
+        error={inboxError}
+        search={inboxSearch}
+        onSearch={setInboxSearch}
+        showAll={showAllConversations}
+        onShowAll={setShowAllConversations}
+      />
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
         {loading || !conversation ? (
-          <div className="card p-6 text-sm text-slate-500">Cargando…</div>
+          <div className="flex-1 rounded-2xl bg-white p-6 text-sm text-slate-500">Cargando conversación…</div>
         ) : (
           <>
-          <div className="flex items-center gap-2">
-            <Link to="/inbox" className="btn-ghost p-2" aria-label="Volver">
+          <header className="flex shrink-0 items-center gap-3 rounded-2xl bg-white px-4 py-3">
+            <Link to="/inbox" className="btn-ghost p-2 xl:hidden" aria-label="Volver a la bandeja">
               <ArrowLeft size={16} />
             </Link>
-            <h1 className="text-2xl font-semibold text-slate-900">
-              {conversation.contact?.name ?? conversation.contact?.whatsapp_number ?? 'Conversación'}
-            </h1>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-              {conversation.status}
+            <span
+              aria-hidden="true"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#e7f2f2] text-sm font-semibold text-[#286f76]"
+            >
+              {initialsOf(conversation.contact?.name ?? conversation.contact?.whatsapp_number)}
             </span>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-base font-semibold text-slate-900">
+                {conversation.contact?.name ?? conversation.contact?.whatsapp_number ?? 'Conversación'}
+              </h1>
+              <p className="truncate text-xs text-slate-500">
+                {conversation.contact?.whatsapp_number ?? 'WhatsApp'} · {statusLabel(conversation.status)}
+              </p>
+            </div>
             {/* On narrow screens the panel is opened from here. */}
             <button
               type="button"
               ref={panelButtonRef}
               onClick={() => setPanelOpen(true)}
-              className="btn-ghost ml-auto text-sm lg:hidden"
+              className="btn-ghost text-sm lg:hidden"
             >
               <UserRound size={14} />
               Detalle del contacto
             </button>
-          </div>
+          </header>
 
-          <section className="card flex flex-wrap items-center gap-3 p-3">
+          <section className="flex shrink-0 flex-wrap items-center gap-2 rounded-2xl bg-white px-3 py-2.5">
             <span className="text-sm text-slate-500">
               {isUnassigned ? (
                 <span className="font-medium text-amber-700">Sin dueño</span>
@@ -491,9 +550,9 @@ export default function ConversationDetailPage() {
             )}
           </section>
 
-          <section className="card p-4">
+          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-white">
             {attachMode && (
-              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-brand-200 bg-brand-50 p-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2 bg-[#f3f7f8] px-4 py-3">
                 <span className="text-xs font-medium text-brand-800">
                   {selectedMessages.size} seleccionado
                   {selectedMessages.size === 1 ? '' : 's'}
@@ -525,11 +584,15 @@ export default function ConversationDetailPage() {
                 </button>
               </div>
             )}
-            {attachError && <p className="mb-2 text-xs text-red-700">{attachError}</p>}
+            {attachError && <p className="shrink-0 px-4 pt-3 text-xs text-red-700">{attachError}</p>}
 
-            <ol className="space-y-3">
+            <ol className="flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto overscroll-contain px-5 py-4">
               {messages.length === 0 ? (
-                <li className="text-sm text-slate-500">Aún no hay mensajes.</li>
+                <li className="m-auto text-center text-sm text-slate-500">
+                  Aún no hay mensajes.
+                  <br />
+                  Cuando llegue uno, aparecerá aquí.
+                </li>
               ) : (
                 messages.map((m) => (
                   <Bubble
@@ -545,43 +608,70 @@ export default function ConversationDetailPage() {
           </section>
 
           {canReply && (
-            <section className="card p-4">
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                Responder
-              </h2>
+            <section className="shrink-0 rounded-2xl bg-white p-3">
               <textarea
                 value={draft}
                 onChange={(e) => updateDraft(e.target.value)}
                 rows={3}
                 placeholder="Escribe tu respuesta…"
-                className="input"
+                className="block max-h-40 min-h-16 w-full resize-y border-0 bg-transparent px-2 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0"
               />
-              <label className="block text-sm">Adjuntar imagen, video o audio (hasta 4 MB)
-                <input type="file" accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr" disabled={busy} onChange={e => {
-                  const selected = e.target.files?.[0]
-                  e.target.value = ''
-                  if (!selected || !agentId) return
-                  if (selected.size > 4000000) { setSendError('El máximo por archivo es 4 MB.'); return }
-                  setSelection({ chat: id, agent: agentId, file: selected }); setSendError(null)
-                }} />
-              </label>
-              {file && <p>{file.name} <button type="button" onClick={() => setSelection(null)}>Quitar</button></p>}
-              {sendError && (
-                <p className="mt-2 text-sm text-red-700" aria-live="polite">
-                  {sendError}
-                </p>
-              )}
-              <div className="mt-2 flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-1 pt-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={busy}
+                    className="btn-ghost text-xs text-slate-600"
+                    aria-label="Adjuntar imagen, video o audio"
+                  >
+                    <Paperclip size={15} /> Adjuntar
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    className="hidden"
+                    type="file"
+                    accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr"
+                    disabled={busy}
+                    onChange={(event) => {
+                      const selected = event.target.files?.[0]
+                      event.target.value = ''
+                      if (!selected || !agentId) return
+                      if (selected.size > 4000000) {
+                        setSendError('El máximo por archivo es 4 MB.')
+                        return
+                      }
+                      setSelection({ chat: id, agent: agentId, file: selected })
+                      setSendError(null)
+                    }}
+                  />
+                  {file && (
+                    <span className="flex max-w-44 items-center gap-1 truncate rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
+                      <span className="truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelection(null)}
+                        className="shrink-0 font-semibold text-slate-700"
+                      >
+                        Quitar
+                      </button>
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={send}
                   disabled={busy || (!draft.trim() && !file)}
-                  className="btn-primary text-sm"
+                  className="btn-primary rounded-xl bg-[#2f7f85] text-sm hover:bg-[#246c72]"
                 >
-                  <Send size={14} />
-                  Enviar
+                  <Send size={14} /> Enviar
                 </button>
               </div>
+              {sendError && (
+                <p className="mt-2 px-2 text-sm text-red-700" aria-live="polite">
+                  {sendError}
+                </p>
+              )}
             </section>
           )}
         </>
@@ -652,10 +742,10 @@ function Bubble({
       </div>
       <div
         className={clsx(
-          'max-w-[80%] rounded-md border px-3 py-2 text-sm whitespace-pre-wrap',
+          'max-w-[82%] break-words rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap shadow-sm',
           isInbound
-            ? 'border-slate-200 bg-slate-50 text-slate-800'
-            : 'border-brand-200 bg-brand-50 text-slate-900',
+            ? 'rounded-bl-md bg-[#f1f4f7] text-slate-800'
+            : 'rounded-br-md bg-[#2f7f85] text-white',
           attachMode && selected && 'ring-2 ring-brand-400',
         )}
       >
@@ -664,6 +754,143 @@ function Bubble({
       </div>
     </li>
   )
+}
+
+function ConversationRail({
+  items,
+  activeId,
+  loading,
+  error,
+  search,
+  onSearch,
+  showAll,
+  onShowAll,
+}: {
+  items: Conversation[]
+  activeId: string
+  loading: boolean
+  error: boolean
+  search: string
+  onSearch: (value: string) => void
+  showAll: boolean
+  onShowAll: (value: boolean) => void
+}) {
+  const needle = search.trim().toLocaleLowerCase()
+  const visible = items.filter((item) => {
+    const name = item.contact?.name ?? ''
+    const number = item.contact?.whatsapp_number ?? ''
+    const matchesSearch = `${name} ${number} ${item.last_message_preview ?? ''}`.toLocaleLowerCase().includes(needle)
+    const matchesStatus = showAll || item.status !== 'closed' || item.id === activeId
+    return matchesSearch && matchesStatus
+  })
+
+  return (
+    <aside className="hidden min-h-0 w-[260px] shrink-0 flex-col overflow-hidden rounded-2xl bg-white xl:flex">
+      <header className="shrink-0 px-4 pb-3 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">Bandeja</h2>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
+        </div>
+        <div className="mt-3 flex rounded-xl bg-slate-100 p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => onShowAll(false)}
+            aria-pressed={!showAll}
+            className={clsx(
+              'flex-1 rounded-lg px-2 py-1.5 font-medium',
+              !showAll ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500',
+            )}
+          >
+            Abiertas
+          </button>
+          <button
+            type="button"
+            onClick={() => onShowAll(true)}
+            aria-pressed={showAll}
+            className={clsx(
+              'flex-1 rounded-lg px-2 py-1.5 font-medium',
+              showAll ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500',
+            )}
+          >
+            Todas
+          </button>
+        </div>
+        <label className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-400 focus-within:ring-2 focus-within:ring-[#9ec8cb]">
+          <Search size={15} />
+          <input
+            value={search}
+            onChange={(event) => onSearch(event.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"
+            placeholder="Buscar conversación"
+            aria-label="Buscar conversación"
+          />
+        </label>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
+        {loading ? (
+          <p className="px-3 py-4 text-xs text-slate-500">Cargando bandeja…</p>
+        ) : error && items.length === 0 ? (
+          <p className="px-3 py-4 text-xs text-red-700">No se pudo cargar la bandeja.</p>
+        ) : visible.length === 0 ? (
+          <p className="px-3 py-4 text-xs text-slate-500">No hay conversaciones para mostrar.</p>
+        ) : (
+          visible.map((item) => {
+            const name = item.contact?.name || item.contact?.whatsapp_number || 'Sin cliente'
+            return (
+              <Link
+                key={item.id}
+                to={`/inbox/${item.id}`}
+                aria-current={item.id === activeId ? 'page' : undefined}
+                className={clsx(
+                  'mb-1 flex gap-3 rounded-xl px-3 py-3 transition-colors',
+                  item.id === activeId ? 'bg-[#fbede5]' : 'hover:bg-slate-50',
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e7f2f2] text-xs font-semibold text-[#286f76]"
+                >
+                  {initialsOf(name)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-slate-800">{name}</span>
+                    <span className="shrink-0 text-[10px] text-slate-400">
+                      {item.last_message_at
+                        ? formatDistanceToNow(new Date(item.last_message_at), { addSuffix: true })
+                        : ''}
+                    </span>
+                  </span>
+                  <span className="mt-1 block truncate text-[11px] leading-4 text-slate-500">
+                    {previewSnippet(item.last_message_preview, 58)}
+                  </span>
+                  <span className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
+                    <MessageCircle size={10} />
+                    {item.assigned_agent?.display_name ??
+                      (item.assigned_agent_id ? 'Asignada' : 'Sin asignar')}
+                    {item.unread_count > 0 && (
+                      <span className="ml-auto rounded-full bg-[#2f7f85] px-1.5 text-white">
+                        {item.unread_count}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </Link>
+            )
+          })
+        )}
+      </div>
+    </aside>
+  )
+}
+
+function initialsOf(name: string | null | undefined) {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
+  return parts.slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || '?'
+}
+
+function statusLabel(status: Conversation['status']) {
+  return status === 'open' ? 'Abierta' : status === 'pending' ? 'Pendiente' : 'Cerrada'
 }
 
 function ChatMedia({messageId, index}: {messageId: string; index: number}) {
