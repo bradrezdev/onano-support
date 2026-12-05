@@ -325,12 +325,6 @@ jobs:
           echo "exit_e1_integration=${code}" >> "$GITHUB_ENV"
           exit "${code}"
 
-      # The access controls as a gate of their own: a pending control is a
-      # red job, not a green one.
-      - name: Controles de acceso (veredicto estricto)
-        run: |
-          pnpm --filter @crm/api exec tsx scripts/validate-access-controls.ts --strict 2>&1 | tee /tmp/access-controls.log
-
       # A control that did not run is a pending control: the job fails.
       # Las DOS suites son obligatorias: la de autorización (PR #2) y la de
       # recepción de WhatsApp (E3). Si alguna no aparece, se omite o se queda
@@ -362,6 +356,16 @@ jobs:
       - name: Count authenticated tests
         run: node scripts/ci/count-authenticated-tests.mjs /tmp/e2e-results.json /tmp/e2e-auth-marker.txt
 
+      # Una puerta pendiente debe fallar, aunque tee termine correctamente.
+      - name: Controles de acceso (veredicto estricto)
+        run: |
+          set +e
+          pnpm --filter @crm/api exec tsx scripts/validate-access-controls.ts --strict 2>&1 | tee /tmp/access-controls.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exit_access_controls=${code}" >> "$GITHUB_ENV"
+          exit "${code}"
+
       - name: E2E summary
         if: always()
         run: |
@@ -386,6 +390,7 @@ jobs:
             echo "**Controles de acceso**"
             if [ -f /tmp/access-controls.log ]; then
               grep -E "^\[OK\]|^\[PENDIENTE\]|VEREDICTO" /tmp/access-controls.log || true
+              echo "exit code: \`${exit_access_controls:-n/d}\`"
             else
               echo "OMITIDOS — el veredicto no llegó a ejecutarse."
             fi
@@ -399,6 +404,7 @@ jobs:
           path: |
             /tmp/e2e.log
             /tmp/e1-integration.log
+            /tmp/access-controls.log
             /tmp/api.log
             /tmp/web.log
             /tmp/sb-start.log

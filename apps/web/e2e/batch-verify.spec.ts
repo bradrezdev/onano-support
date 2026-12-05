@@ -172,7 +172,7 @@ test.describe('lote de fixes', () => {
     await row.click()
     await page.waitForURL(/\/incidencias\/[0-9a-f-]{36}/, { timeout: 15_000 })
 
-    const details = page.locator('section', { has: page.getByRole('heading', { name: 'Datos del caso', exact: true }) })
+    const details = page.getByRole('complementary', { name: 'Datos del caso', exact: true })
     await expect(details.getByText('Cliente', { exact: true })).toBeVisible()
     await expect(details.getByLabel('Responsable', { exact: true })).toBeVisible()
     await expect(details.getByLabel('Proyecto', { exact: true })).toBeVisible()

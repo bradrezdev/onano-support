@@ -19,11 +19,11 @@
  */
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
-import { loginSession } from './lib/session'
+import { requireLocalTarget } from '../src/lib/local-target'
+import { loginSession, webOrigin } from './lib/session'
 
 const API_URL = process.env.E2E_API_URL ?? 'http://localhost:3000'
 const SB_URL = process.env.SUPABASE_URL
-const PUBLISHABLE = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 const SERVICE = process.env.SUPABASE_SECRET_KEY
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'e2e.admin@example.test'
 const AGENT_EMAIL = process.env.E2E_AGENT_EMAIL ?? 'e2e.agent@example.test'
@@ -59,7 +59,7 @@ async function call(
 ): Promise<{ status: number; body: any }> {
   const res = await fetch(`${API_URL}${path}`, {
     method: init.method ?? 'GET',
-    headers: { Cookie: token, 'Content-Type': 'application/json' },
+    headers: { Cookie: token, Origin: webOrigin(), 'Content-Type': 'application/json' },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   })
   const text = await res.text()
@@ -73,28 +73,42 @@ async function call(
 }
 
 async function main() {
-  if (!SB_URL || !PUBLISHABLE || !SERVICE) {
-    console.error('FALLO: faltan SUPABASE_URL, la clave publicable o service_role.')
+  if (!SB_URL || !SERVICE) {
+    console.error('FALLO: faltan SUPABASE_URL o service_role.')
     process.exit(1)
   }
+
+  requireLocalTarget('SUPABASE_URL', SB_URL)
+  requireLocalTarget('E2E_API_URL', API_URL)
+  const health = await fetch(`${API_URL}/api/health`)
+  if (!health.ok) throw new Error(`api/health: HTTP ${health.status}`)
+  requireLocalTarget('Supabase de la API', (await health.json() as { supabase_url?: string }).supabase_url)
 
   const service = createClient(SB_URL, SERVICE, { auth: { persistSession: false } })
   const adminToken = await signIn(ADMIN_EMAIL)
   const agentToken = await signIn(AGENT_EMAIL)
   const agent2Token = await signIn(AGENT2_EMAIL)
 
-  // Identificadores de las cuentas sintéticas (el email es la identidad de
-  // Auth; el id del perfil es el mismo).
-  const { data: list } = await service.auth.admin.listUsers({ page: 1, perPage: 200 })
-  const users = list?.users ?? []
-  const idOf = (email: string): string => {
-    const u = users.find((x) => x.email?.toLowerCase() === email.toLowerCase())
-    if (!u) throw new Error(`no encuentro la cuenta ${email}`)
-    return u.id
+  // La cookie privada es la fuente de identidad; auth.users queda vacío.
+  const outsiderTicketToken = await signIn(OUTSIDER_EMAIL)
+  const idOf = async (token: string, email: string): Promise<string> => {
+    const me = await call(token, '/api/me')
+    const identity = me.body?.data
+    if (me.status !== 200 || typeof identity?.id !== 'string' || !identity.id ||
+      typeof identity.email !== 'string' || identity.email.toLowerCase() !== email.toLowerCase()) {
+      throw new Error(`api/me (${email}): no se pudo verificar la identidad privada (HTTP ${me.status})`)
+    }
+    return identity.id
   }
-  const agentId = idOf(AGENT_EMAIL)
-  const agent2Id = idOf(AGENT2_EMAIL)
-  const adminId = idOf(ADMIN_EMAIL)
+  const [agentId, agent2Id, adminId, outsiderTicketId] = await Promise.all([
+    idOf(agentToken, AGENT_EMAIL),
+    idOf(agent2Token, AGENT2_EMAIL),
+    idOf(adminToken, ADMIN_EMAIL),
+    idOf(outsiderTicketToken, OUTSIDER_EMAIL),
+  ])
+  if (new Set([agentId, agent2Id, adminId, outsiderTicketId]).size !== 4) {
+    throw new Error('La semilla debe contener cuatro identidades privadas distintas.')
+  }
 
   // Conversación SIN titular, para la toma simultánea.
   const { data: contact } = await service
@@ -140,7 +154,8 @@ async function main() {
     .eq('id', convId)
     .single<{ assigned_agent_id: string | null }>()
 
-  if (ok === 1 && conflicts === 1 && owner?.assigned_agent_id) {
+  const winnerId = a.status === 200 ? agentId : agent2Id
+  if (ok === 1 && conflicts === 1 && owner?.assigned_agent_id === winnerId) {
     report(
       'A · toma simultánea del mismo chat',
       'OK',
@@ -180,11 +195,15 @@ async function main() {
     )
   }
 
+  const rejectedBody = 'Mensaje de un agente que no es el titular'
   const messages = await call(outsiderToken, `/api/conversations/${convId}/messages`, {
     method: 'POST',
-    body: { body: 'Mensaje de un agente que no es el titular' },
+    body: { body: rejectedBody },
   })
-  if ([403, 404, 409].includes(messages.status)) {
+  const { count: written, error: messageErr } = await service.from('messages')
+    .select('id', { count: 'exact', head: true }).eq('conversation_id', convId).eq('body', rejectedBody)
+  if (messageErr) throw messageErr
+  if (messages.status === 409 && messages.body?.code === 'assignment_changed' && written === 0) {
     report(
       'B2 · envío de mensajes a la conversación ajena',
       'OK',
@@ -198,35 +217,16 @@ async function main() {
     )
   }
 
-  if (ticket) {
-    // Un agente que no tiene ningún ticket ni chat: el único al que se le
-    // puede pedir el 403 sin que el resultado dependa de quién ganó la toma.
-    const { data: existingOutsiders } = await service.auth.admin.listUsers({
-      page: 1,
-      perPage: 200,
-    })
-    const previousOutsider = existingOutsiders?.users.find(
-      (u) => u.email?.toLowerCase() === OUTSIDER_EMAIL,
-    )
-    if (previousOutsider) await service.auth.admin.deleteUser(previousOutsider.id)
-    const { error: createOutsiderErr } = await service.auth.admin.createUser({
-      email: OUTSIDER_EMAIL,
-      password: PASSWORD,
-      email_confirm: true,
-      user_metadata: { display_name: 'E2E Agente Ajeno' },
-    })
-    if (createOutsiderErr) throw new Error(`outsider: ${createOutsiderErr.message}`)
-    const outsiderToken2 = await signIn(OUTSIDER_EMAIL)
-
-    const att = await call(outsiderToken2, `/api/tickets/${ticket.id}/attachments`)
-    if (att.status === 403 || att.status === 404) {
-      report('B3 · adjuntos del ticket ajeno', 'OK', `recibe ${att.status}`)
+  if (!ticket) {
+    report('B3 · adjuntos del ticket ajeno', 'PENDIENTE', 'falta la incidencia sintética: corre la semilla')
+  } else {
+    const path = `/api/tickets/${ticket.id}/attachments`
+    const control = await call(adminToken, path)
+    const att = await call(outsiderTicketToken, path)
+    if (control.status === 200 && att.status === 403 && att.body?.code === 'forbidden') {
+      report('B3 · adjuntos del ticket ajeno', 'OK', 'el administrador puede listar; el agente ajeno recibe 403')
     } else {
-      report(
-        'B3 · adjuntos del ticket ajeno',
-        'PENDIENTE',
-        `el agente ajeno recibió ${att.status}: los adjuntos NO se filtran.`,
-      )
+      report('B3 · adjuntos del ticket ajeno', 'PENDIENTE', `control HTTP ${control.status}; agente ajeno HTTP ${att.status} (${att.body?.code ?? 'sin código'})`)
     }
   }
 
@@ -256,7 +256,7 @@ async function main() {
     .eq('id', convId)
     .single<{ assigned_agent_id: string | null }>()
 
-  const changed = beforeOwner?.assigned_agent_id !== afterOwner?.assigned_agent_id
+  const changed = Boolean(beforeOwner?.assigned_agent_id) && afterOwner?.assigned_agent_id === null
   if (transfer.status === 200 && changed) {
     report('C1 · la transferencia cambia el titular', 'OK', 'el titular cambió')
   } else {
