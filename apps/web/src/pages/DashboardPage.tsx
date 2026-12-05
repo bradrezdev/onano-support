@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import {
   Inbox,
   AlertTriangle,
-  UserPlus,
   MessageSquare,
   ChevronRight,
 } from 'lucide-react'
@@ -31,7 +30,6 @@ interface ConversationSummary {
 interface InboxBucket {
   mine: { count: number; rows: TicketSummary[] }
   overdue: { count: number; rows: TicketSummary[] }
-  unassigned: { count: number; rows: TicketSummary[] }
   unread: { count: number; rows: ConversationSummary[] }
 }
 
@@ -42,7 +40,7 @@ interface InboxBucket {
  * the list behind it, no decorative gauges. A tile showing zero collapses —
  * an empty box is noise, an empty count is information.
  */
-export default function DashboardPage() {
+export default function DashboardPage({ personal = false }: { personal?: boolean }) {
   const [data, setData] = useState<InboxBucket | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -76,18 +74,22 @@ export default function DashboardPage() {
   }
   if (!data) return null
 
-  const hasWork = Object.values(data).some(({ count }) => count > 0)
+  const hasWork = data.mine.count > 0 || data.overdue.count > 0 || (!personal && data.unread.count > 0)
   const overdueIds = new Set(data.overdue.rows.map(({ id }) => id))
   const current = data.mine.rows.filter(({ id }) => !overdueIds.has(id))
 
   return (
     <div className="space-y-6">
-      <header className="rounded-2xl bg-white p-5">
-        <h1 className="text-2xl font-semibold text-slate-900">Pendientes</h1>
-        <p className="mt-1 text-sm text-slate-500">Retoma conversaciones sin leer y revisa las incidencias que requieren atención.</p>
-      </header>
+      {personal ? (
+        <h2 className="font-semibold text-slate-900">Mi trabajo</h2>
+      ) : (
+        <header className="rounded-2xl bg-white p-5">
+          <h1 className="text-2xl font-semibold text-slate-900">Pendientes</h1>
+          <p className="mt-1 text-sm text-slate-500">Responde conversaciones nuevas y atiende las incidencias a tu cargo.</p>
+        </header>
+      )}
 
-      {data.unread.count > 0 && (
+      {!personal && data.unread.count > 0 && (
         <Section title="Conversaciones sin leer" icon={MessageSquare} tone="violet" to="/inbox?unread=1">
           {data.unread.rows.map((c) => (
             <li key={c.id}>
@@ -114,7 +116,7 @@ export default function DashboardPage() {
           title="Incidencias vencidas"
           icon={AlertTriangle}
           tone="red"
-          to="/incidencias?assigned_to=me&overdue=1&status=open"
+          to="/incidencias?assigned_to=me&overdue=1"
         >
           {data.overdue.rows.map((t) => (
             <TicketRow key={t.id} ticket={t} showDue />
@@ -123,22 +125,8 @@ export default function DashboardPage() {
       )}
 
       {current.length > 0 && (
-        <Section title="Mis incidencias" icon={Inbox} to="/incidencias?assigned_to=me&status=open">
+        <Section title="Mis incidencias" icon={Inbox} to="/incidencias?assigned_to=me&active=1">
           {current.map((t) => (
-            <TicketRow key={t.id} ticket={t} />
-          ))}
-        </Section>
-      )}
-
-      {data.unassigned.count > 0 && (
-        <Section
-          title="Incidencias sin asignar"
-          icon={UserPlus}
-          tone="amber"
-          to="/incidencias?assigned_to=none&status=open"
-          hint="Disponibles para asignar."
-        >
-          {data.unassigned.rows.map((t) => (
             <TicketRow key={t.id} ticket={t} />
           ))}
         </Section>

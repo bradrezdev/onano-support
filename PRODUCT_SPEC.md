@@ -188,6 +188,8 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 
 - **D2.** ✅ Supervisión incluye «Incidencias vencidas» para quienes tienen permiso de lectura de incidencias. Abre la lista compartida con el filtro de vencidas, sin limitarla a un responsable.
 
+- **D3.** ✅ El inicio en `/` se elige según el rol activo. Soporte ve conversaciones sin leer y sus incidencias activas; Supervisor integra la cola, las solicitudes de apoyo, la carga, las vencidas y su trabajo personal; Administrador ve cuentas activas y accesos a equipo, permisos, auditoría, configuración y Supervisión. Cada módulo y acción respeta los permisos efectivos. Los roles personalizados no heredan el escritorio de su rol legado.
+
 ## Por decidir
 
 - (vacío — el último ítem, D1, está resuelto arriba)

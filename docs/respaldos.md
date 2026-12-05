@@ -109,7 +109,11 @@ del origen**, restaura en una segunda instancia con puertos remapeados y
 comprueba que el origen está **inalcanzable** (ni `docker ps` lo muestra
 corriendo ni un `curl` a su URL responde). Si el `curl` respondiera, el
 ensayo fallaría: la demostración sería falsa. El origen se vuelve a
-levantar aunque la restauración falle, y se **comprueba que volvió**.
+levantar aunque la restauración falle. En CI primero se detiene el destino
+efímero, luego se espera a que PostgreSQL del origen acepte conexiones antes
+de arrancar sus dependientes. La reanudación solo pasa si la API del origen
+vuelve a responder; cualquier fallo muestra el estado y los últimos logs de
+los contenedores.
 
 El job:
 
