@@ -8,6 +8,9 @@
 - Cada navegador/dispositivo se activa desde **Mi perfil → Notificaciones**. El servicio no promete que el sistema operativo muestre una notificación en un instante específico. «Enviar prueba» confirma que el servicio push aceptó el aviso, no que el dispositivo lo mostró.
 - En iPhone/iPad abre el CRM desde su icono después de **Compartir → Agregar a pantalla de inicio**. No lo actives desde una pestaña normal de Safari. Chrome/Edge y Safari de Mac usan la misma implementación. [Compatibilidad y condiciones de WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
 
+- En Safari compatible, el servidor incluye un [aviso declarativo](https://webkit.org/blog/16535/meet-declarative-web-push/) que el sistema puede mostrar si el service worker no se ejecuta. Se conserva el formato anterior para otros navegadores. El enlace usa el origen de confianza configurado en `CRM_WEB_ORIGIN`.
+- Si la prueba indica que la suscripción venció, pulsa **Activar notificaciones** otra vez. En iPhone, si el permiso está bloqueado, revisa **Ajustes → Notificaciones → ONANO Soporte** y cualquier modo de concentración activo.
+
 ## Activación de un ambiente
 
 1. Aplica las migraciones normalmente: la de Web Push añade la cola y el registro de suscripciones, sin enviar notificaciones retroactivas.

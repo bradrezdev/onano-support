@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Bell } from 'lucide-react'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import {
   decodeVapidKey,
   disablePushOnCurrentBrowser,
@@ -46,9 +46,26 @@ export function PushSettings({ userId }: { userId: string }) {
         const key = decodeVapidKey(data.publicKey)
         const registration = await getPushRegistration()
         const subscription = await registration.pushManager.getSubscription()
+        if (!active) return
+        const existingKey = subscription?.options?.applicationServerKey
+        const currentKey = existingKey ? new Uint8Array(existingKey) : null
+        const sameKey = !currentKey || (currentKey.length === key.byteLength &&
+          new Uint8Array(key).every((byte, index) => byte === currentKey[index]))
+        const optedIn = Boolean(subscription && localPushOwner() === userId && Notification.permission === 'granted' && sameKey)
+        // The browser can remember the endpoint after its server registration
+        // was lost. Reconcile only a device this account already enabled.
+        let registered = false
+        if (optedIn && subscription) {
+          try {
+            await registerDevice(subscription, userId)
+            registered = true
+          } catch {
+            if (active) setError('No se pudo sincronizar la suscripción de este dispositivo. Pulsa Activar notificaciones para reintentar.')
+          }
+        }
         if (active) {
           setUnavailable(false)
-          setDevice({ registration, applicationServerKey: key, subscription, registered: Boolean(subscription && localPushOwner() === userId) })
+          setDevice({ registration, applicationServerKey: key, subscription, registered })
         }
       } catch {
         if (active) setError('No se pudo comprobar el estado de las notificaciones.')
@@ -103,14 +120,25 @@ export function PushSettings({ userId }: { userId: string }) {
 
   async function sendTest() {
     const endpoint = device?.registered ? device.subscription?.endpoint : null
-    if (!endpoint || busy || permission !== 'granted') return
+    if (!device || !endpoint || busy || permission !== 'granted') return
     setBusy(true)
     setError(null)
     try {
       await api.post('/api/push/test', { endpoint })
       toast('Prueba enviada al servicio de notificaciones.', 'success')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo enviar la prueba.')
+      if (e instanceof ApiError && e.code === 'push_expired') {
+        try {
+          await disablePushOnCurrentBrowser(userId, true)
+          setDevice({ ...device, subscription: null, registered: false })
+          setError('La suscripción venció. Pulsa Activar notificaciones para volver a registrarla.')
+        } catch {
+          setDevice({ ...device, registered: false })
+          setError('La suscripción venció. Desactiva las notificaciones y vuelve a activarlas.')
+        }
+      } else {
+        setError(e instanceof Error ? e.message : 'No se pudo enviar la prueba.')
+      }
     } finally {
       setBusy(false)
     }
@@ -135,7 +163,7 @@ export function PushSettings({ userId }: { userId: string }) {
         <p className="text-sm text-slate-600">El envío de avisos aún no está habilitado en el CRM.</p>
       ) : <>
         {!device && !error && <p role="status" className="text-sm text-slate-600">Comprobando disponibilidad…</p>}
-        {permission === 'denied' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">El navegador bloqueó los avisos. Puedes permitirlos en los ajustes de notificaciones de este sitio.</p>}
+        {permission === 'denied' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">El navegador bloqueó los avisos. En iPhone o iPad, revisa Ajustes → Notificaciones → ONANO Soporte. En otros equipos, revisa los permisos de este sitio.</p>}
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {!device && error && <button type="button" className="btn-ghost min-h-11" onClick={() => { setError(null); setReload((n) => n + 1) }}>Reintentar</button>}
         {belongsToOtherAccount && <p className="text-sm text-slate-600">Este dispositivo tiene un registro anterior. Desactívalo antes de activar avisos para tu cuenta.</p>}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import { useChatVisualViewport } from './useChatVisualViewport'
 import { ToastProvider } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
 import { canWith } from '@/lib/permissions'
@@ -12,6 +13,8 @@ import { CONVERSATION_READ_EVENT } from '@/lib/conversations'
 export function AppShell() {
   const { pathname } = useLocation()
   const chatOpen = /^\/inbox\/.+/.test(pathname)
+  const shellRef = useRef<HTMLDivElement>(null)
+  useChatVisualViewport(shellRef, chatOpen)
 
   const profile = useAuthStore((s) => s.profile)
   const mayRead = canWith(profile, 'conversation.read')
@@ -41,11 +44,11 @@ export function AppShell() {
 
   return (
     <ToastProvider chatOpen={chatOpen}>
-      <div className="flex h-dvh min-h-0 overflow-hidden">
+      <div ref={shellRef} data-chat-open={chatOpen || undefined} className="app-shell flex h-dvh min-h-0 overflow-hidden">
         <Sidebar hasUnread={hasUnread} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className={chatOpen ? 'hidden shrink-0 lg:block' : 'shrink-0'}><Topbar /></div>
-          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#f4f6f7] p-2 sm:p-4">
+          <main className={`min-h-0 min-w-0 flex-1 bg-[#f4f6f7] p-2 sm:p-4 ${chatOpen ? 'overflow-hidden' : 'overflow-y-auto'}`}>
             <Outlet />
           </main>
           <Sidebar mobile hasUnread={hasUnread} />
