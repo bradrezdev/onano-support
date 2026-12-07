@@ -1,5 +1,5 @@
 import { useToast } from '@/components/ui/Toast'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -656,25 +656,8 @@ export default function ConversationDetailPage() {
             )}
             {attachError && <p className="shrink-0 px-4 pt-3 text-xs text-red-700" role="alert">{attachError}</p>}
 
-            <ol className="flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto overscroll-contain px-5 py-4">
-              {messages.length === 0 ? (
-                <li className="m-auto text-center text-sm text-slate-500">
-                  Aún no hay mensajes.
-                  <br />
-                  Cuando llegue uno, aparecerá aquí.
-                </li>
-              ) : (
-                messages.map((m) => (
-                  <Bubble
-                    key={m.id}
-                    message={m}
-                    attachMode={attachMode}
-                    selected={selectedMessages.has(m.id)}
-                    onToggle={() => toggleMessage(m.id)}
-                  />
-                ))
-              )}
-            </ol>
+            <MessageHistory key={conversation.id} messages={messages} attachMode={attachMode}
+              selectedMessages={selectedMessages} onToggle={toggleMessage} />
           </section>
 
           {canReply && (
@@ -774,6 +757,68 @@ export default function ConversationDetailPage() {
           panelButtonRef.current?.focus()
         }}
       />}
+    </div>
+  )
+}
+
+const FOLLOW_DISTANCE_PX = 48
+
+function MessageHistory({
+  messages, attachMode, selectedMessages, onToggle,
+}: {
+  messages: ConversationMessage[]
+  attachMode: boolean
+  selectedMessages: Set<string>
+  onToggle: (id: string) => void
+}) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLOListElement>(null)
+  const followingLatest = useRef(true)
+  const lastMessageId = messages.at(-1)?.id
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (viewport && followingLatest.current) viewport.scrollTop = viewport.scrollHeight
+  }, [lastMessageId])
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const list = listRef.current
+    if (!viewport || !list || typeof ResizeObserver === 'undefined') return
+    // Attachments and viewport changes can move the bottom after rendering.
+    const observer = new ResizeObserver(() => {
+      if (followingLatest.current) viewport.scrollTop = viewport.scrollHeight
+    })
+    observer.observe(list)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div
+      ref={viewportRef}
+      onScroll={({ currentTarget }) => {
+        followingLatest.current = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop <= FOLLOW_DISTANCE_PX
+      }}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+    >
+      <ol ref={listRef} aria-label="Historial de mensajes" className="flex min-h-full flex-col space-y-3 px-5 py-4">
+        {messages.length === 0 ? (
+          <li className="m-auto text-center text-sm text-slate-500">
+            Aún no hay mensajes.
+            <br />
+            Cuando llegue uno, aparecerá aquí.
+          </li>
+        ) : messages.map((message) => (
+          <Bubble
+            key={message.id}
+            message={message}
+            attachMode={attachMode}
+            selected={selectedMessages.has(message.id)}
+            onToggle={() => onToggle(message.id)}
+          />
+        ))}
+      </ol>
     </div>
   )
 }

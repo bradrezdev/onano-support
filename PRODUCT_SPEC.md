@@ -207,6 +207,7 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 | Menciones `@` y notificaciones | Later | ❌ |
 | Respuestas rápidas | Later | — |
 | Estado de conversación + indicador de no leídos | Should — `unread_count` ya existe en `conversations` | ✅ Bandeja y punto en «Conversaciones». El contador compartido baja cuando se carga el último mensaje en el chat visible; una actualización atrasada no borra mensajes nuevos. |
+| Desplazamiento del historial | Should | ✅ Al abrir un chat se muestra el mensaje más nuevo; los mensajes nuevos mantienen el historial al final solo si el agente ya estaba cerca del final. |
 | Filtros y vistas guardadas | Should |
 | Búsqueda global | Should |
 | Exportar CSV | Later |
