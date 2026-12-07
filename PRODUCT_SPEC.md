@@ -175,7 +175,7 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
   - Complemento (recomendación 7, "Tomar"): `POST /api/conversations/:id/take` — cualquier rol toma una conversación sin dueño. Usa `UPDATE ... WHERE assigned_agent_id IS NULL` y devuelve **409** si otro la tomó primero, para que dos personas no se pisen en silencio. Botón "Tomar" en el detalle.
 
 - **W5.** Web Push por dispositivo para mensajes entrantes de WhatsApp.
-  - ✅ Implementado con una cola persistente y suscripciones privadas. Se avisa al titular vigente o a Supervisión si el chat no está asignado. La pantalla bloqueada no muestra datos de clientes. Activación y recuperación de reintentos por ambiente: [guía de Web Push](docs/web-push.md).
+  - ✅ Implementado con una cola persistente y suscripciones privadas. Se avisa al titular vigente o a Supervisión si el chat no está asignado. La pantalla bloqueada no muestra datos de clientes. Safari compatible puede mostrar un aviso declarativo y el perfil ayuda a renovar una suscripción vencida. Activación y recuperación de reintentos por ambiente: [guía de Web Push](docs/web-push.md).
 
 ## Dashboard
 
@@ -208,6 +208,7 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 | Respuestas rápidas | Later | — |
 | Estado de conversación + indicador de no leídos | Should — `unread_count` ya existe en `conversations` | ✅ Bandeja y punto en «Conversaciones». El contador compartido baja cuando se carga el último mensaje en el chat visible; una actualización atrasada no borra mensajes nuevos. |
 | Desplazamiento del historial | Should | ✅ Al abrir un chat se muestra el mensaje más nuevo; los mensajes nuevos mantienen el historial al final solo si el agente ya estaba cerca del final. |
+| Conversaciones en móvil | Should | ✅ Menú inferior por encima del área del sistema. Al escribir, el compositor queda sobre el teclado y solo el historial cede espacio. |
 | Filtros y vistas guardadas | Should |
 | Búsqueda global | Should |
 | Exportar CSV | Later |

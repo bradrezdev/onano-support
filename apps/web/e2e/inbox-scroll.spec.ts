@@ -71,3 +71,56 @@ test('/inbox sigue mensajes nuevos sin mover a quien lee el historial', async ({
   await expect(page.getByText('Mensaje 37 de chat-1', { exact: true })).toBeAttached()
   await expect.poll(() => history.evaluate((element) => element.scrollTop)).toBe(120)
 })
+
+test.describe('Conversaciones en móvil', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('separa el menú del borde inferior y compacta solo el historial al escribir', async ({ page }) => {
+    await mockInbox(page)
+    await page.addInitScript(() => {
+      // Headless browsers do not open an OS keyboard; replicate WebKit's visible viewport.
+      const viewport = new EventTarget()
+      let keyboardHeight = 0
+      let top = 0
+      Object.defineProperties(viewport, {
+        height: { get: () => window.innerHeight - keyboardHeight },
+        scale: { value: 1 },
+        offsetTop: { get: () => top },
+      })
+      Object.defineProperty(window, 'visualViewport', { value: viewport })
+      window.addEventListener('message', ({ data }) => {
+        if (data?.type !== 'test-keyboard') return
+        keyboardHeight = data.height
+        top = data.top
+        viewport.dispatchEvent(new Event('resize'))
+      })
+    })
+    await page.goto('/inbox')
+    const nav = page.getByRole('navigation', { name: 'Navegación móvil' })
+    await expect(nav).toBeVisible()
+    expect(await nav.evaluate((node) => parseFloat(getComputedStyle(node).paddingBottom))).toBeGreaterThanOrEqual(8)
+
+    await page.getByRole('link', { name: /Cliente Uno/ }).click()
+    const heading = page.getByRole('heading', { name: 'Cliente Uno' })
+    await expect(heading).toBeVisible()
+    const history = page.getByRole('list', { name: 'Historial de mensajes' }).locator('..')
+    const composer = page.getByPlaceholder('Escribe tu respuesta…')
+    const startHeight = (await history.boundingBox())!.height
+    const startHeader = (await heading.boundingBox())!
+    const startComposer = (await composer.boundingBox())!
+    await composer.focus()
+    await page.evaluate(() => window.postMessage({ type: 'test-keyboard', height: 290, top: 12 }, '*'))
+    await expect.poll(async () => (await history.boundingBox())!.height).toBeLessThan(startHeight - 250)
+    const shrunkHeader = (await heading.boundingBox())!
+    const shrunkComposer = (await composer.boundingBox())!
+    expect(shrunkHeader.height).toBe(startHeader.height)
+    expect(shrunkHeader.y - startHeader.y).toBeCloseTo(12)
+    expect(shrunkComposer.height).toBe(startComposer.height)
+    expect(shrunkComposer.y).toBeLessThan(startComposer.y - 250)
+    await expect.poll(() => bottomGap(page, 'chat-1')).toBeLessThanOrEqual(1)
+
+    await composer.blur()
+    await page.evaluate(() => window.postMessage({ type: 'test-keyboard', height: 0, top: 0 }, '*'))
+    await expect.poll(async () => (await history.boundingBox())!.height).toBe(startHeight)
+  })
+})

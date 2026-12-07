@@ -130,7 +130,7 @@ export function Sidebar({ mobile = false, hasUnread = false }: { mobile?: boolea
     if (/^\/inbox\/.+/.test(pathname)) return null
     const primary = visible.filter(({ to }) => to !== '/' && to !== '/pipeline')
     return (
-      <nav aria-label="Navegación móvil" className="relative z-30 flex shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="Navegación móvil" className="relative z-30 flex shrink-0 border-t border-slate-200 bg-white pb-[calc(env(safe-area-inset-bottom,0px)+8px)] lg:hidden">
         {primary.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} aria-describedby={to === '/inbox' && hasUnread ? unreadDescription : undefined} className={({ isActive }) => clsx(
             'flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-xs',

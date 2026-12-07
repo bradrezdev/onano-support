@@ -1,6 +1,7 @@
 import { createECDH, ECDH } from 'node:crypto'
 import webPush from 'web-push'
 import { z } from 'zod'
+import { webOrigin } from '@/services/private-auth/policy'
 
 // Provider-controlled hosts only. Do not allow arbitrary subdomains of
 // googleapis.com, apple.com, mozilla.com, or microsoft.com.
@@ -84,14 +85,42 @@ export const testNotification = {
   tag: 'onano-push-test',
 }
 
-export async function sendPush(config: PushConfig, recipient: PushRecipient, payload: ReturnType<typeof messageNotification>) {
+type NotificationPayload = ReturnType<typeof messageNotification>
+const conversationPath = /^\/inbox\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+
+export function browserPushPayload(payload: NotificationPayload, origin?: string) {
+  try {
+    const base = webOrigin(origin)
+    // Apple can show the generic fallback even when the worker cannot run.
+    // Preserve the original fields for older browsers and installed workers.
+    const path = conversationPath.test(payload.url) ? payload.url : '/inbox'
+    const test = payload.tag === testNotification.tag
+    return {
+      ...payload,
+      web_push: 8030,
+      notification: {
+        title: 'ONANO Soporte',
+        body: test ? testNotification.body : 'Tienes un mensaje nuevo.',
+        lang: 'es',
+        navigate: new URL(path, base).href,
+        tag: test ? testNotification.tag : `onano-push-${path}`,
+      },
+    }
+  } catch {
+    // A development environment without a frontend origin still supports
+    // the original service worker path. Never take the origin from a request.
+    return payload
+  }
+}
+
+export async function sendPush(config: PushConfig, recipient: PushRecipient, payload: NotificationPayload) {
   const sub = pushSubscriptionSchema.safeParse({
     endpoint: recipient.endpoint,
     keys: { p256dh: recipient.p256dh, auth: recipient.auth },
   })
   if (!sub.success) return 'expired'
   try {
-    const details = webPush.generateRequestDetails(sub.data, JSON.stringify(payload), {
+    const details = webPush.generateRequestDetails(sub.data, JSON.stringify(browserPushPayload(payload)), {
       TTL: 300,
       urgency: 'high',
       vapidDetails: config,

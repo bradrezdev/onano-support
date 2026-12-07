@@ -663,12 +663,13 @@ export default function ConversationDetailPage() {
           {canReply && (
             <section className="shrink-0 rounded-2xl bg-white p-3">
               <textarea
+                data-chat-composer
                 value={draft}
                 readOnly={busy}
                 onChange={(e) => updateDraft(e.target.value)}
                 rows={3}
                 placeholder="Escribe tu respuesta…"
-                className="block max-h-40 min-h-16 w-full resize-y border-0 bg-transparent px-2 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0"
+                className="block max-h-40 min-h-16 w-full resize-y border-0 bg-transparent px-2 py-2 text-base text-slate-800 lg:text-sm placeholder:text-slate-400 focus:outline-none focus:ring-0"
               />
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-1 pt-2">
                 <div className="flex min-w-0 items-center gap-2">

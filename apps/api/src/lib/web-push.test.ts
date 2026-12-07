@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import webPush from 'web-push'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getPushConfig, isPushEndpoint, messageNotification, pushSubscriptionSchema, sendPush, testNotification } from './web-push'
+import { browserPushPayload, getPushConfig, isPushEndpoint, messageNotification, pushSubscriptionSchema, sendPush, testNotification } from './web-push'
 
 const keys = webPush.generateVAPIDKeys()
 const fakeEnv = {
@@ -113,5 +113,41 @@ describe('Web Push delivery', () => {
       url: `/inbox/${conversation}`,
       tag: `onano-inbox-${conversation}`,
     })
+  })
+})
+
+describe('Declarative Web Push', () => {
+  const origin = 'https://crm.example.test'
+  const id = '12345678-0000-4000-b100-000000000001'
+
+  it('includes an Apple-compatible visible fallback and keeps legacy worker fields', () => {
+    const legacy = messageNotification(id)
+    expect(browserPushPayload(legacy, origin)).toEqual({
+      ...legacy,
+      web_push: 8030,
+      notification: {
+        title: 'ONANO Soporte',
+        body: 'Tienes un mensaje nuevo.',
+        lang: 'es',
+        navigate: origin + '/inbox/' + id,
+        tag: 'onano-push-/inbox/' + id,
+      },
+    })
+  })
+
+  it('keeps the test distinguishable and never uses an external push link', () => {
+    const result = browserPushPayload({ ...testNotification, url: 'https://other.example.test/' }, origin)
+    expect(result).toMatchObject({
+      web_push: 8030,
+      notification: {
+        body: 'Esta es una notificación de prueba.',
+        navigate: origin + '/inbox',
+        tag: 'onano-push-test',
+      },
+    })
+  })
+
+  it('continues using the legacy worker format without a trusted app origin', () => {
+    expect(browserPushPayload(testNotification, 'https://crm.example.test/not-an-origin')).toEqual(testNotification)
   })
 })
