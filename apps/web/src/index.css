@@ -27,11 +27,20 @@ body {
   padding-right: env(safe-area-inset-right, 0px);
 }
 
-.app-shell[data-chat-keyboard] {
-  position: fixed;
-  top: var(--chat-visible-top);
-  inset-inline: 0;
-  height: var(--chat-visible-height);
+@media (max-width: 1023px) {
+  /* Anchor the chat before focus; iOS can try to pan before reporting the keyboard. */
+  html:has(.app-shell[data-chat-open]),
+  body:has(.app-shell[data-chat-open]) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .app-shell[data-chat-open] {
+    position: fixed;
+    top: var(--chat-visible-top, 0px);
+    inset-inline: 0;
+    height: var(--chat-visible-height, 100dvh);
+  }
 }
 
 /* Leave room for the home indicator in chat, where mobile navigation is absent. */

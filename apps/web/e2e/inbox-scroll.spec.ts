@@ -108,13 +108,24 @@ test.describe('Conversaciones en móvil', () => {
     const startHeight = (await history.boundingBox())!.height
     const startHeader = (await heading.boundingBox())!
     const startComposer = (await composer.boundingBox())!
-    await composer.focus()
+    const shell = page.locator('.app-shell')
+    await expect(shell).toHaveCSS('position', 'fixed')
+    await expect(composer).not.toBeFocused()
+    // iOS may zoom when focusing small text controls. Keep pinch zoom available.
+    await expect(composer).toHaveCSS('font-size', '16px')
+    await expect(page.locator('meta[name="viewport"]')).not.toHaveAttribute('content', /user-scalable|maximum-scale/)
+    await composer.tap()
+    await expect(composer).toBeFocused()
+    expect((await heading.boundingBox())!.y).toBe(startHeader.y)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
     await page.evaluate(() => window.postMessage({ type: 'test-keyboard', height: 290, top: 12 }, '*'))
     await expect.poll(async () => (await history.boundingBox())!.height).toBeLessThan(startHeight - 250)
     const shrunkHeader = (await heading.boundingBox())!
     const shrunkComposer = (await composer.boundingBox())!
     expect(shrunkHeader.height).toBe(startHeader.height)
-    expect(shrunkHeader.y - startHeader.y).toBeCloseTo(12)
+    // It stays in the same position relative to the visible viewport, even if iOS pans it.
+    expect(shrunkHeader.y - 12).toBeCloseTo(startHeader.y)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
     expect(shrunkComposer.height).toBe(startComposer.height)
     expect(shrunkComposer.y).toBeLessThan(startComposer.y - 250)
     await expect.poll(() => bottomGap(page, 'chat-1')).toBeLessThanOrEqual(1)
