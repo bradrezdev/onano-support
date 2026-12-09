@@ -223,8 +223,10 @@ describe('ConversationDetailPage — send', () => {
   })
 })
 
-describe('ConversationDetailPage — reassign', () => {  it('does not call the API when the reason is empty and shows the reason warning', async () => {
+describe('ConversationDetailPage — reassign', () => {
+  it('does not call the API when the reason is empty and shows the reason warning', async () => {
     await renderLoaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
@@ -243,6 +245,7 @@ describe('ConversationDetailPage — reassign', () => {  it('does not call the A
     mockedApi.patch.mockResolvedValue({ data: {} })
 
     await renderLoaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
@@ -268,6 +271,7 @@ describe('ConversationDetailPage — reassign', () => {  it('does not call the A
     )
 
     await renderLoaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
@@ -546,6 +550,7 @@ describe('ConversationDetailPage — pedir apoyo como Soporte', () => {
     mockedApi.post.mockResolvedValue({ data: {} })
     await renderLoaded()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
     const picker = await screen.findByRole('combobox', { name: 'Solicitar apoyo de supervisión' })
     const options = Array.from((picker as HTMLSelectElement).options, (option) => option.value)
     expect(options).toEqual(['', 'agent-2'])

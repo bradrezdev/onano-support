@@ -194,6 +194,23 @@ CRM_OPERATOR_DATABASE_URL="postgresql://crm_auth_operator:$operator_pw@127.0.0.1
   "$tsx" "$here/enroll.ts" "$tmp/fixtures.json"
 unset operator_pw DATABASE_URL CRM_OPERATOR_DATABASE_URL
 
+# A recently active legacy session must pick up the rolling expiry; an
+# already-expired one must not come back. Both cookies are local-only fixtures.
+node --input-type=module - >"$tmp/session-fixture.json" <<'JS'
+import { randomBytes } from 'node:crypto'
+console.log(JSON.stringify({ live: randomBytes(32).toString('base64url'), expired: randomBytes(32).toString('base64url') }))
+JS
+live_digest=$(node -pe "require('node:crypto').createHash('sha256').update(require(process.argv[1]).live).digest('hex')" "$tmp/session-fixture.json")
+expired_digest=$(node -pe "require('node:crypto').createHash('sha256').update(require(process.argv[1]).expired).digest('hex')" "$tmp/session-fixture.json")
+sql -v support_id="$support_id" -v live_digest="$live_digest" -v expired_digest="$expired_digest" >/dev/null <<'SQL'
+insert into crm_identity.sessions (digest, user_id, version, expires_at)
+select :'live_digest', id, version, now() + interval '8 hours'
+  from crm_identity.users where id = :'support_id'
+union all
+select :'expired_digest', id, version, now() - interval '1 hour'
+  from crm_identity.users where id = :'support_id';
+SQL
+
 step 'stop owned GoTrue before all private HTTP controls'
 docker stop "supabase_auth_$project" >/dev/null
 [[ $(docker inspect --format '{{.State.Running}}' "supabase_auth_$project") == false ]]
@@ -218,5 +235,5 @@ done
 kill -0 "$api_pid"
 node -e 'let h=require(process.argv[1]); if(!h.ok||h.supabase_url!==process.env.SUPABASE_URL)process.exit(1)' "$tmp/health.json"
 step 'HTTP acceptance (GoTrue offline)'
-node "$here/http.mjs" "$tmp/fixtures.json" "$appport" "$mailport" "$failure" | tee "$tmp/report"
+node "$here/http.mjs" "$tmp/fixtures.json" "$appport" "$mailport" "$failure" "$tmp/session-fixture.json" | tee "$tmp/report"
 node "$here/gate.mjs" "$tmp/report"

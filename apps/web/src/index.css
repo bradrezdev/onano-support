@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Safari can zoom when a small editable control is tapped. Keep pinch zoom
+   enabled and cover standalone fields as well as the shared .input class. */
+@media (max-width: 1023px), (pointer: coarse) {
+  :is(.input, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"]), textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]) {
+    font-size: max(16px, 1rem);
+  }
+}
+
 :root {
   /* Role palette — updated at runtime from /api/role-colors. */
   --role-admin: #1e3a8a;

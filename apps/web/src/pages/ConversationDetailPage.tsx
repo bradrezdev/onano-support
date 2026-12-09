@@ -5,10 +5,10 @@ import {
   ArrowLeft,
   Hand,
   MessageCircle,
+  MoreHorizontal,
   Paperclip,
   Search,
   Send,
-  UserPlus,
   UserRound,
 } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
@@ -96,7 +96,6 @@ export default function ConversationDetailPage() {
   const [inboxLoading, setInboxLoading] = useState(true)
   const [inboxError, setInboxError] = useState(false)
   const [inboxSearch, setInboxSearch] = useState('')
-  const [showAllConversations, setShowAllConversations] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(true)
   const readInFlight = useRef(new Set<string>())
@@ -122,6 +121,10 @@ export default function ConversationDetailPage() {
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const [agents, setAgents] = useState<AssignableAgent[]>([])
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const actionsRef = useRef<HTMLDivElement>(null)
+  const actionsButtonRef = useRef<HTMLButtonElement>(null)
   const [ownerChoice, setOwnerChoice] = useState('')
   const [reason, setReason] = useState('')
 
@@ -144,12 +147,36 @@ export default function ConversationDetailPage() {
     setError(null)
     setAccessLost(false)
     setPanelOpen(false)
+    setActionsOpen(false)
+    setActionError(null)
+    setOwnerChoice('')
+    setReason('')
     setSendError(null)
     setAttachMode(false)
     setSelectedMessages(new Set())
     setAttachTicket('')
     setAttachError(null)
   }
+
+  useEffect(() => {
+    if (!actionsOpen) return
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !actionsRef.current?.contains(event.target)) {
+        setActionsOpen(false)
+      }
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setActionsOpen(false)
+      if (actionsRef.current?.contains(document.activeElement)) actionsButtonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', dismissOutside)
+    document.addEventListener('keydown', dismissOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside)
+      document.removeEventListener('keydown', dismissOnEscape)
+    }
+  }, [actionsOpen])
 
   function toggleMessage(messageId: string) {
     setSelectedMessages((prev) => {
@@ -353,13 +380,13 @@ export default function ConversationDetailPage() {
 
   async function reassign(agentId: string | null) {
     if (!reason.trim()) {
-      setError('Indica el motivo de la transferencia')
+      setActionError('Indica el motivo de la transferencia')
       return
     }
     if (!detail) return
 
     setBusy(true)
-    setError(null)
+    setActionError(null)
     try {
       await api.patch(`/api/conversations/${id}`, {
         assigned_agent_id: agentId,
@@ -369,6 +396,8 @@ export default function ConversationDetailPage() {
       toast(agentId ? 'Conversación transferida.' : 'Conversación devuelta a la cola.', 'success')
       setOwnerChoice('')
       setReason('')
+      setActionsOpen(false)
+      actionsButtonRef.current?.focus()
       await load()
     } catch (err) {
       if (
@@ -377,9 +406,9 @@ export default function ConversationDetailPage() {
         err.code === 'version_conflict'
       ) {
         await load()
-        setError('El chat cambió mientras lo transferías: revisa el titular actual.')
+        setActionError('El chat cambió mientras lo transferías: revisa el titular actual.')
       } else {
-        setError((err as ApiError).message)
+        setActionError((err as ApiError).message)
       }
     } finally {
       setBusy(false)
@@ -388,14 +417,16 @@ export default function ConversationDetailPage() {
 
   async function askForHelp(agentId: string) {
     setBusy(true)
-    setError(null)
+    setActionError(null)
     try {
       await api.post(`/api/conversations/${id}/escalate`, { to_user_id: agentId })
       const recipient = agents.find((agent) => agent.id === agentId)?.display_name
       toast(recipient ? `Solicitud de apoyo enviada a ${recipient}.` : 'Solicitud de apoyo enviada.', 'success')
+      setActionsOpen(false)
+      actionsButtonRef.current?.focus()
       await load()
     } catch (err) {
-      setError((err as ApiError).message)
+      setActionError((err as ApiError).message)
     } finally {
       setBusy(false)
     }
@@ -462,10 +493,15 @@ export default function ConversationDetailPage() {
   const elevated = role === 'admin' || role === 'supervisor'
   const canSeeNotes = canReadNotes && (elevated || Boolean(profile && conversation?.assigned_agent_id === profile.id))
   const isUnassigned = conversation?.assigned_agent_id === null
+  const canAttach = canWith(profile, 'ticket.reply')
+  const showTransfer = canReassign && agents.length > 0
   const helpRecipients = agents.filter((agent) => {
     const recipientRole = agent.role_key ?? agent.role
     return recipientRole === 'supervisor' || (role !== 'soporte' && recipientRole === 'admin')
   })
+
+  const showHelp = canEscalate && !isUnassigned &&
+    (elevated || conversation?.assigned_agent_id === profile?.id) && helpRecipients.length > 0
 
   return (
     <div className="flex h-full min-h-0 min-w-0 gap-3 overflow-hidden">
@@ -476,8 +512,6 @@ export default function ConversationDetailPage() {
         error={inboxError}
         search={inboxSearch}
         onSearch={setInboxSearch}
-        showAll={showAllConversations}
-        onShowAll={setShowAllConversations}
         unreadOnly={unreadOnly}
         onClearUnread={() => setSearchParams({})}
       />
@@ -498,13 +532,13 @@ export default function ConversationDetailPage() {
           <div className="flex-1 rounded-2xl bg-white p-6 text-sm text-slate-500">Cargando conversación…</div>
         ) : (
           <>
-          <header className="flex shrink-0 items-center gap-3 rounded-2xl bg-white px-4 py-3">
+          <header className="flex shrink-0 items-center gap-1 rounded-2xl bg-white px-2 py-1.5 sm:gap-3 sm:px-3">
             <Link to={unreadOnly ? "/inbox?unread=1" : "/inbox"} className="btn-ghost min-h-11 min-w-11 justify-center p-2 xl:hidden" aria-label="Volver a conversaciones">
               <ArrowLeft size={16} />
             </Link>
             <span
               aria-hidden="true"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#e7f2f2] text-sm font-semibold text-[#286f76]"
+              className="hidden h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e7f2f2] text-sm font-semibold text-[#286f76] sm:grid"
             >
               {initialsOf(conversation.contact?.name ?? conversation.contact?.whatsapp_number)}
             </span>
@@ -513,112 +547,132 @@ export default function ConversationDetailPage() {
                 {conversation.contact?.name ?? conversation.contact?.whatsapp_number ?? 'Conversación'}
               </h1>
               <p className="truncate text-xs text-slate-500">
-                {conversation.contact?.whatsapp_number ?? 'WhatsApp'} · {statusLabel(conversation.status)}
+                {conversation.contact?.whatsapp_number ?? 'WhatsApp'}
+                {conversation.status !== 'open' && ` · ${statusLabel(conversation.status)}`}
+                {conversation.assigned_agent?.display_name && ` · ${conversation.assigned_agent.display_name}`}
               </p>
             </div>
-            {/* On narrow screens the panel is opened from here. */}
-            <button
-              type="button"
-              ref={panelButtonRef}
-              onClick={() => setPanelOpen(true)}
-              className="btn-ghost min-h-11 px-2 text-sm xl:hidden"
-            >
-              <UserRound size={14} />
-              Detalles
-            </button>
-          </header>
-
-          <section className="flex shrink-0 flex-wrap items-center gap-2 rounded-2xl bg-white px-3 py-2.5">
-            <span className="text-sm text-slate-500">
-              {isUnassigned ? (
-                <span className="font-medium text-amber-700">Sin asignar</span>
-              ) : (
-                'Responsable'
-              )}
-            </span>
-
-            {canWith(profile, 'ticket.reply') && (
-              <button
-                type="button"
-                onClick={() => setAttachMode((v) => !v)}
-                disabled={messages.length === 0}
-                className="btn-ghost text-sm"
-              >
-                <Paperclip size={14} />
-                {attachMode ? 'Terminar' : 'Adjuntar a la incidencia'}
-              </button>
-            )}
 
             {isUnassigned && (
-              <button type="button" onClick={take} disabled={busy} className="btn-primary text-sm">
-                <Hand size={14} />
+              <button type="button" onClick={take} disabled={busy} className="btn-primary min-h-11 px-2 text-sm sm:px-3">
+                <Hand size={14} className="hidden sm:block" />
                 Tomar
               </button>
             )}
 
-            {canReassign && agents.length > 0 && (
-              <>
-                <select
-                  value={ownerChoice}
-                  onChange={(e) => setOwnerChoice(e.target.value)}
-                  disabled={busy}
-                  className="input text-sm"
-                  aria-label="Reasignar conversación"
-                  title="Asigna el chat a otra persona o devuélvelo a la cola"
-                >
-                  <option value="">Reasignar a…</option>
-                  <option value="__unassign__">— Devolver a la cola —</option>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.display_name ?? a.id.slice(0, 8)} ({a.role})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Motivo de la transferencia"
-                  className="input text-sm"
-                  aria-label="Motivo de la transferencia"
-                />
+            <button
+              type="button"
+              ref={panelButtonRef}
+              onClick={() => setPanelOpen(true)}
+              aria-label="Detalles"
+              title="Detalles del contacto"
+              className="btn-ghost min-h-11 min-w-11 px-2 xl:hidden"
+            >
+              <UserRound size={16} aria-hidden="true" />
+              <span className="hidden sm:inline">Detalles</span>
+            </button>
+
+            {(canAttach || showTransfer || showHelp) && (
+              <div ref={actionsRef} className="relative shrink-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (ownerChoice === '__unassign__') void reassign(null)
-                    else if (ownerChoice) void reassign(ownerChoice)
-                  }}
-                  disabled={busy || !ownerChoice}
-                  className="btn-primary text-sm"
+                  ref={actionsButtonRef}
+                  aria-label="Acciones de la conversación"
+                  title="Acciones de la conversación"
+                  aria-expanded={actionsOpen}
+                  aria-controls={actionsOpen ? 'conversation-actions' : undefined}
+                  onClick={() => setActionsOpen((previous) => !previous)}
+                  className="btn-ghost h-11 w-11 p-0"
                 >
-                  Transferir
+                  <MoreHorizontal size={20} aria-hidden="true" />
                 </button>
+                {actionsOpen && (
+                  <div
+                    id="conversation-actions"
+                    className="absolute right-0 top-full z-20 mt-1 max-h-[min(55dvh,calc(var(--chat-visible-height,100dvh)-5rem))] w-72 max-w-[calc(100vw-3rem)] space-y-2 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+                  >
+                    {canAttach && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAttachMode(true)
+                          setActionsOpen(false)
+                          actionsButtonRef.current?.focus()
+                        }}
+                        disabled={attachMode || messages.length === 0}
+                        className="btn-ghost min-h-11 w-full justify-start text-sm"
+                      >
+                        <Paperclip size={15} aria-hidden="true" />
+                        Adjuntar a la incidencia
+                      </button>
+                    )}
 
-              </>
-            )}
+                    {showHelp && (
+                      <select
+                        value=""
+                        onChange={(e) => { if (e.target.value) void askForHelp(e.target.value) }}
+                        disabled={busy}
+                        className="input min-h-11"
+                        aria-label="Solicitar apoyo de supervisión"
+                        title="Solicita ayuda sin transferir el chat"
+                      >
+                        <option value="">Solicitar apoyo…</option>
+                        {helpRecipients.map((agent) => (
+                          <option key={agent.id} value={agent.id}>{agent.display_name ?? (agent.role_key === 'admin' ? 'Administrador' : 'Supervisor')}</option>
+                        ))}
+                      </select>
+                    )}
 
-            {canEscalate && !isUnassigned && (elevated || conversation?.assigned_agent_id === profile?.id) && helpRecipients.length > 0 && (
-              <select
-                value=""
-                onChange={(e) => { if (e.target.value) void askForHelp(e.target.value) }}
-                disabled={busy}
-                className="input min-h-11 text-sm"
-                aria-label="Solicitar apoyo de supervisión"
-                title="Solicita ayuda sin transferir el chat"
-              >
-                <option value="">Solicitar apoyo…</option>
-                {helpRecipients.map((agent) => (
-                  <option key={agent.id} value={agent.id}>{agent.display_name ?? (agent.role_key === 'admin' ? 'Administrador' : 'Supervisor')}</option>
-                ))}
-              </select>
-            )}
+                    {showTransfer && (
+                      <form
+                        className="space-y-2"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          if (ownerChoice === '__unassign__') void reassign(null)
+                          else if (ownerChoice) void reassign(ownerChoice)
+                        }}
+                      >
+                        <select
+                          value={ownerChoice}
+                          onChange={(e) => setOwnerChoice(e.target.value)}
+                          disabled={busy}
+                          className="input min-h-11"
+                          aria-label="Reasignar conversación"
+                          title="Asigna el chat a otra persona o devuélvelo a la cola"
+                        >
+                          <option value="">Reasignar a…</option>
+                          <option value="__unassign__">— Devolver a la cola —</option>
+                          {agents.map((agent) => (
+                            <option key={agent.id} value={agent.id}>
+                              {agent.display_name ?? agent.id.slice(0, 8)} ({agent.role})
+                            </option>
+                          ))}
+                        </select>
+                        {ownerChoice && (
+                          <>
+                            <input
+                              data-chat-keyboard-field
+                              value={reason}
+                              onChange={(e) => setReason(e.target.value)}
+                              placeholder="Motivo de la transferencia"
+                              className="input min-h-11"
+                              aria-label="Motivo de la transferencia"
+                              disabled={busy}
+                            />
+                            <button type="submit" disabled={busy} className="btn-primary min-h-11 w-full text-sm">
+                              Transferir
+                            </button>
+                          </>
+                        )}
+                      </form>
+                    )}
 
-            {!canReassign && !isUnassigned && (
-              <span className="inline-flex items-center gap-1 text-sm text-slate-400">
-                <UserPlus size={14} />
-                Pide a un supervisor que te lo reasigne
-              </span>
+                    {actionError && <p className="px-2 py-1 text-sm text-red-700" role="alert">{actionError}</p>}
+                  </div>
+                )}
+              </div>
             )}
-          </section>
+          </header>
 
           <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-white">
             {attachMode && (
@@ -628,6 +682,7 @@ export default function ConversationDetailPage() {
                   {selectedMessages.size === 1 ? '' : 's'}
                 </span>
                 <input
+                  data-chat-keyboard-field
                   value={attachTicket}
                   onChange={(e) => setAttachTicket(e.target.value)}
                   placeholder="UUID del ticket"
@@ -662,15 +717,7 @@ export default function ConversationDetailPage() {
 
           {canReply && (
             <section className="shrink-0 rounded-2xl bg-white p-3">
-              <textarea
-                data-chat-composer
-                value={draft}
-                readOnly={busy}
-                onChange={(e) => updateDraft(e.target.value)}
-                rows={3}
-                placeholder="Escribe tu respuesta…"
-                className="block max-h-40 min-h-16 w-full resize-y border-0 bg-transparent px-2 py-2 text-base text-slate-800 lg:text-sm placeholder:text-slate-400 focus:outline-none focus:ring-0"
-              />
+              <ChatComposer value={draft} readOnly={busy} onChange={updateDraft} />
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-1 pt-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <button
@@ -883,6 +930,39 @@ function Bubble({
   )
 }
 
+/**
+ * The mirror shares the same width, padding and wrapping as the textarea.
+ * It grows for both line breaks and wrapped text, while the grid keeps the
+ * editable field capped at four lines. Beyond that the textarea scrolls.
+ */
+function ChatComposer({ value, readOnly, onChange }: {
+  value: string
+  readOnly: boolean
+  onChange: (value: string) => void
+}) {
+  const shared = 'col-start-1 row-start-1 min-h-10 min-w-0 border-0 px-2 py-2 text-base !leading-6 [overflow-wrap:break-word] lg:text-sm'
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] [grid-template-rows:fit-content(7rem)]">
+      <div
+        aria-hidden="true"
+        className={clsx(shared, 'invisible max-h-28 overflow-hidden whitespace-pre-wrap')}
+      >
+        {value + ' '}
+      </div>
+      <textarea
+        data-chat-composer
+        aria-label="Escribe tu respuesta"
+        value={value}
+        readOnly={readOnly}
+        onChange={(e) => onChange(e.target.value)}
+        rows={1}
+        placeholder="Escribe tu respuesta…"
+        className={clsx(shared, 'block h-full max-h-28 w-full resize-none overflow-y-auto bg-transparent text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0')}
+      />
+    </div>
+  )
+}
+
 function ConversationRail({
   items,
   activeId,
@@ -890,8 +970,6 @@ function ConversationRail({
   error,
   search,
   onSearch,
-  showAll,
-  onShowAll,
   unreadOnly,
   onClearUnread,
 }: {
@@ -901,8 +979,6 @@ function ConversationRail({
   error: boolean
   search: string
   onSearch: (value: string) => void
-  showAll: boolean
-  onShowAll: (value: boolean) => void
   unreadOnly: boolean
   onClearUnread: () => void
 }) {
@@ -911,8 +987,7 @@ function ConversationRail({
     const name = item.contact?.name ?? ''
     const number = item.contact?.whatsapp_number ?? ''
     const matchesSearch = `${name} ${number} ${item.last_message_preview ?? ''}`.toLocaleLowerCase().includes(needle)
-    const matchesStatus = showAll || item.status !== 'closed' || item.id === activeId
-    return matchesSearch && (unreadOnly ? item.unread_count > 0 || item.id === activeId : matchesStatus)
+    return matchesSearch && (!unreadOnly || item.unread_count > 0 || item.id === activeId)
   })
 
   return (
@@ -922,35 +997,12 @@ function ConversationRail({
           <h2 className="text-sm font-semibold text-slate-900">Conversaciones</h2>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
         </div>
-        {unreadOnly ? (
+        {unreadOnly && (
           <div className="mt-3 flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-[#246c72]">Sin leer</span>
             <button type="button" onClick={onClearUnread} className="btn-ghost min-h-11">Quitar filtro</button>
           </div>
-        ) : <div className="mt-3 flex rounded-xl bg-slate-100 p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => onShowAll(false)}
-            aria-pressed={!showAll}
-            className={clsx(
-              'flex-1 rounded-lg px-2 py-1.5 font-medium',
-              !showAll ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500',
-            )}
-          >
-            Abiertas
-          </button>
-          <button
-            type="button"
-            onClick={() => onShowAll(true)}
-            aria-pressed={showAll}
-            className={clsx(
-              'flex-1 rounded-lg px-2 py-1.5 font-medium',
-              showAll ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500',
-            )}
-          >
-            Todas
-          </button>
-        </div>}
+        )}
         <label className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-400 focus-within:ring-2 focus-within:ring-[#9ec8cb]">
           <Search size={15} />
           <input

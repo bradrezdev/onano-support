@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from './route'
 import { hashPassword, tokenDigest } from '@/services/private-auth/crypto'
+import { sessionSeconds } from '@/services/private-auth/policy'
 const db = vi.hoisted(() => ({ allow: vi.fn(), lookup: vi.fn(), openSession: vi.fn(), closeSession: vi.fn(), startReset: vi.fn(), finishReset: vi.fn(), canReset: vi.fn() }))
 vi.mock('@/services/private-auth/repository', () => db)
 const mail = vi.hoisted(() => vi.fn())
@@ -31,6 +32,7 @@ describe('private auth HTTP boundary', () => {
     expect(res.status).toBe(204); expect(await res.text()).toBe('')
     const cookie=res.headers.get('set-cookie')!
     expect(cookie).toMatch(/__Host-crm-session=/); expect(cookie).toMatch(/HttpOnly/i); expect(cookie).toMatch(/Secure/i); expect(cookie).toMatch(/SameSite=Strict/i)
+    expect(cookie).toContain(`Max-Age=${sessionSeconds}`)
     const raw=cookie.split(';')[0].split('=')[1]
     expect(db.openSession).toHaveBeenCalledWith('user',1,tokenDigest(raw))
     const logout=await post('logout',{}, {cookie:cookie.split(';')[0]})

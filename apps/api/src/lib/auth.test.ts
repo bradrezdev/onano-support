@@ -13,6 +13,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mockCreateAdmin = vi.hoisted(() => vi.fn())
 const mockCurrentIdentity = vi.hoisted(() => vi.fn())
+const mockRenewSession = vi.hoisted(() => vi.fn())
+const mockSetCookie = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/supabase/admin', () => ({
   createSupabaseAdminClient: mockCreateAdmin,
@@ -20,10 +22,12 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers()),
+  cookies: vi.fn(async () => ({ set: mockSetCookie })),
 }))
 
 vi.mock('@/services/private-auth/repository', () => ({
   currentIdentity: mockCurrentIdentity,
+  renewSession: mockRenewSession,
 }))
 
 vi.mock('@/services/private-auth/crypto', () => ({
@@ -32,6 +36,7 @@ vi.mock('@/services/private-auth/crypto', () => ({
 
 const { getCurrentUser, requireUser, requirePermission, requireRole, requireAllPermissions } =
   await import('./auth')
+const { sessionSeconds } = await import('@/services/private-auth/policy')
 
 const TOKEN = 'a'.repeat(43)
 
@@ -68,6 +73,7 @@ beforeEach(() => {
     throw new Error('Supabase admin client requires SUPABASE_URL and SUPABASE_SECRET_KEY')
   })
   mockCurrentIdentity.mockResolvedValue(null)
+  mockRenewSession.mockResolvedValue(null)
 })
 
 /**
@@ -107,16 +113,53 @@ describe('getCurrentUser — una petición sin sesión', () => {
 })
 
 describe('getCurrentUser — una petición con sesión', () => {
-  it('resuelve el cliente de Supabase para leer el perfil', async () => {
-    mockCurrentIdentity.mockResolvedValue({ id: 'user-1', email: 'alguien@ejemplo.test' })
-    mockCreateAdmin.mockImplementation(() => adminStub())
+  const request = new Request(TEST_ORIGIN + '/api/me', {
+    headers: { cookie: `crm-dev-session=${TOKEN}` },
+  })
 
-    const request = new Request('http://localhost:3000/api/me', {
-      headers: { cookie: `crm-dev-session=${TOKEN}` },
+  it('resuelve el cliente de Supabase para leer el perfil', async () => {
+    mockCurrentIdentity.mockResolvedValue({
+      id: 'user-1', email: 'alguien@ejemplo.test', expires_at: new Date(Date.now() + sessionSeconds * 1000),
     })
+    mockCreateAdmin.mockImplementation(() => adminStub())
 
     await getCurrentUser(request)
     expect(mockCreateAdmin).toHaveBeenCalledTimes(1)
+    expect(mockRenewSession).not.toHaveBeenCalled()
+  })
+
+  it('desliza el vencimiento del servidor y de la cookie sin crear una sesión nueva', async () => {
+    mockCurrentIdentity.mockResolvedValue({
+      id: 'user-1', email: 'alguien@ejemplo.test', expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
+    })
+    mockCreateAdmin.mockImplementation(() => adminStub())
+    const expires = new Date(Date.now() + sessionSeconds * 1000)
+    mockRenewSession.mockResolvedValue(expires)
+
+    expect(await getCurrentUser(request)).toMatchObject({ id: 'user-1' })
+    expect(mockRenewSession).toHaveBeenCalledWith('digest')
+    expect(mockSetCookie).toHaveBeenCalledWith('crm-dev-session', TOKEN, {
+      expires, httpOnly: true, path: '/', sameSite: 'strict', secure: false,
+    })
+  })
+
+  it('no vuelve a emitir una cookie revocada durante la renovación', async () => {
+    mockCurrentIdentity.mockResolvedValue({
+      id: 'user-1', email: 'alguien@ejemplo.test', expires_at: new Date(Date.now() + 1000),
+    })
+    mockCreateAdmin.mockImplementation(() => adminStub())
+    await expect(getCurrentUser(request)).resolves.toBeNull()
+    expect(mockSetCookie).not.toHaveBeenCalled()
+  })
+
+  it('deja pasar una sesión vigente antes de aplicar la migración, sin alargar la cookie', async () => {
+    mockCurrentIdentity.mockResolvedValue({
+      id: 'user-1', email: 'alguien@ejemplo.test', expires_at: new Date(Date.now() + 1000),
+    })
+    mockCreateAdmin.mockImplementation(() => adminStub())
+    mockRenewSession.mockResolvedValue(undefined)
+    await expect(getCurrentUser(request)).resolves.toMatchObject({ id: 'user-1' })
+    expect(mockSetCookie).not.toHaveBeenCalled()
   })
 })
 

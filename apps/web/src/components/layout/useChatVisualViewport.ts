@@ -23,7 +23,7 @@ export function useChatVisualViewport(shellRef: RefObject<HTMLDivElement | null>
     const update = () => {
       frame = 0
       const editor = document.activeElement
-      const editing = editor?.matches('[data-chat-composer]') && shell.contains(editor)
+      const editing = editor?.matches('[data-chat-composer], [data-chat-keyboard-field]') && shell.contains(editor)
       const layoutHeight = Math.max(window.innerHeight, viewport.height)
       if (width !== window.innerWidth) {
         width = window.innerWidth
