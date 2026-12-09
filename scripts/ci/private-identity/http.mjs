@@ -3,13 +3,14 @@ import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
 // Never report a request, response, cookie, password or mail body, even on failure.
-const [fixtures, apiPort, mailPort, failure] = process.argv.slice(2)
+const [fixtures, apiPort, mailPort, failure, sessionFixtures] = process.argv.slice(2)
 const origin = port => {
   if (!/^\d{4,5}$/.test(port) || +port > 65535) throw new Error('Invalid local test port')
   return `http://127.0.0.1:${port}`
 }
 const api = origin(apiPort), mailbox = origin(mailPort)
 const [admin, support] = JSON.parse(readFileSync(fixtures, 'utf8'))
+const { live: liveToken, expired: expiredToken } = JSON.parse(readFileSync(sessionFixtures, 'utf8'))
 // Compliant with the private policy (10–50, upper/lower/digit/symbol) by
 // construction, so a random draw can never make the suite flaky.
 const passphrase = () => 'Aa1!' + randomBytes(24).toString('base64url')
@@ -40,6 +41,7 @@ async function login({ email, password }) {
   const header = response.headers.get('set-cookie') ?? ''
   check(/;\s*HttpOnly(?:;|$)/i.test(header) && /;\s*SameSite=Strict(?:;|$)/i.test(header))
   check(!/;\s*Domain=/i.test(header) && /;\s*Path=\/(?:;|$)/i.test(header))
+  check(/;\s*Max-Age=15552000(?:;|$)/i.test(header))
   const cookie = header.split(';')[0]
   check(/^crm-dev-session=[\w-]{43}$/.test(cookie))
   return cookie
@@ -82,6 +84,19 @@ async function run() {
       check(data.email === user.email && data.role_key === user.role && data.permissions.includes('ticket.read'))
       check(data.permissions.includes('admin.viewAccounts') === (user.role === 'admin'))
     }
+  })
+  await control('session-renewal', async () => {
+    const live = 'crm-dev-session=' + liveToken
+    const res = await request('/api/me', 200, { cookie: live })
+    const header = res.headers.get('set-cookie') ?? ''
+    check(header.startsWith(live + ';'))
+    check(/;\s*HttpOnly(?:;|$)/i.test(header) && /;\s*SameSite=Strict(?:;|$)/i.test(header))
+    const expiry = Date.parse(header.match(/;\s*Expires=([^;]+)/i)?.[1] ?? '')
+    check(expiry > Date.now() + 179 * 24 * 60 * 60 * 1000)
+    const expired = await request('/api/me', 401, { cookie: 'crm-dev-session=' + expiredToken })
+    check(!expired.headers.get('set-cookie'))
+    await post('logout', 204, {}, live)
+    await request('/api/me', 401, { cookie: live })
   })
   await control('permissions', async () => {
     const { data } = await (await request('/api/users', 200, { cookie: adminCookie })).json()

@@ -13,7 +13,7 @@ function message(id: string, sequence: number) {
 async function mockInbox(page: Page) {
   const messages = Object.fromEntries(ids.map((id) => [id, Array.from({ length: 35 }, (_, i) => message(id, i + 1))]))
   const conversations = ids.map((id, index) => ({
-    id, status: 'open', assigned_agent_id: 'agent', unread_count: 0, assignment_version: 0,
+    id, status: index === 0 ? 'open' : 'closed', assigned_agent_id: 'agent', unread_count: 0, assignment_version: 0,
     contact: { name: names[index], whatsapp_number: `+52000000000${index}` },
     last_message_preview: messages[id]!.at(-1)!.body,
   }))
@@ -21,7 +21,7 @@ async function mockInbox(page: Page) {
     const path = new URL(route.request().url()).pathname
     const conversation = conversations.find(({ id }) => path === `/api/conversations/${id}`)
     const data = path === '/api/me'
-      ? { id: 'agent', display_name: 'Soporte de prueba', email: 'soporte@example.test', role: 'soporte', role_key: 'soporte', permissions: ['conversation.read', 'conversation.assign'] }
+      ? { id: 'agent', display_name: 'Soporte de prueba', email: 'soporte@example.test', role: 'soporte', role_key: 'soporte', permissions: ['conversation.read', 'conversation.assign', 'ticket.reply'] }
       : path === '/api/conversations' ? conversations
         : conversation ? { conversation, messages: messages[conversation.id] }
           : []
@@ -44,6 +44,8 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 820 })
     await mockInbox(page)
     await page.goto('/inbox')
+    await expect(page.getByRole('button', { name: /^(Abiertas|Todas)$/ })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: /Cliente Dos/ })).toBeVisible()
     await page.getByRole('link', { name: /Cliente Uno/ }).click()
     await expect.poll(() => bottomGap(page, 'chat-1')).toBeLessThanOrEqual(1)
     if (width === 390) await page.getByRole('link', { name: 'Volver a conversaciones' }).click()
@@ -74,6 +76,39 @@ test('/inbox sigue mensajes nuevos sin mover a quien lee el historial', async ({
 
 test.describe('Conversaciones en móvil', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('mantiene una sola cabecera y el compositor crece hasta cuatro líneas', async ({ page }) => {
+    await mockInbox(page)
+    await page.goto('/inbox/chat-1')
+    const composer = page.getByRole('textbox', { name: 'Escribe tu respuesta' })
+    const more = page.getByRole('button', { name: 'Acciones de la conversación' })
+    const attach = page.getByRole('button', { name: 'Adjuntar a la incidencia' })
+    const history = page.getByRole('list', { name: 'Historial de mensajes' }).locator('..')
+
+    await expect(more).toBeVisible()
+    await expect(composer).toHaveCSS('height', '40px')
+    const historyHeight = (await history.boundingBox())!.height
+    await expect(attach).toHaveCount(0)
+    await more.click()
+    await expect(attach).toBeVisible()
+    expect((await history.boundingBox())!.height).toBe(historyHeight)
+    await more.press('Escape')
+    await expect(more).toBeFocused()
+    await expect(attach).toHaveCount(0)
+
+    await composer.fill('uno\ndos')
+    await expect(composer).toHaveCSS('height', '64px')
+    await composer.fill('uno\ndos\ntres\ncuatro')
+    await expect(composer).toHaveCSS('height', '112px')
+    await composer.fill('uno\ndos\ntres\ncuatro\ncinco')
+    await expect(composer).toHaveCSS('height', '112px')
+    expect(await composer.evaluate((node) => node.scrollHeight)).toBeGreaterThan(112)
+    await composer.fill('texto largo '.repeat(8))
+    expect((await composer.boundingBox())!.height).toBeGreaterThan(40)
+    await composer.fill('')
+    await expect(composer).toHaveCSS('height', '40px')
+    await expect.poll(() => bottomGap(page, 'chat-1')).toBeLessThanOrEqual(1)
+  })
 
   test('separa el menú del borde inferior y compacta solo el historial al escribir', async ({ page }) => {
     await mockInbox(page)

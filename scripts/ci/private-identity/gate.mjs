@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 // Independent of the HTTP runner: an early successful exit is not acceptance.
-export const required = ['anonymous', 'login', 'identity', 'permissions', 'suspension',
+export const required = ['anonymous', 'login', 'identity', 'session-renewal', 'permissions', 'suspension',
   'logout', 'recovery-request', 'recovery-mail', 'reset-once', 'credential-rotation']
 
 export function validate(lines) {

@@ -10,7 +10,10 @@ export function webOrigin(raw = process.env.CRM_WEB_ORIGIN) {
 }
 export const trustedOrigin = (req: Request, expected = webOrigin()) => req.headers.get('origin') === expected
 export const cookieName = (secure: boolean) => secure ? '__Host-crm-session' : 'crm-dev-session'
-export const sessionSeconds = 8 * 60 * 60
+export const sessionSeconds = 180 * 24 * 60 * 60
+// A session can outlive months of regular use without rewriting its row for
+// every poll. The database applies the same minimum renewal interval.
+export const sessionRenewalIntervalSeconds = 24 * 60 * 60
 export function sessionToken(header: string | null, secure: boolean) {
   const prefix = cookieName(secure) + '='
   const hits = (header ?? '').split(';').map(x => x.trim()).filter(x => x.startsWith(prefix))

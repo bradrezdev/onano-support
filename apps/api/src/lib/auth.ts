@@ -1,6 +1,8 @@
-import { headers } from 'next/headers'
-import { sessionToken, webOrigin, trustedOrigin, cookieName } from '@/services/private-auth/policy'
-import { currentIdentity } from '@/services/private-auth/repository'
+import { cookies as responseCookies, headers } from 'next/headers'
+import {
+  cookieName, sessionRenewalIntervalSeconds, sessionSeconds, sessionToken, trustedOrigin, webOrigin,
+} from '@/services/private-auth/policy'
+import { currentIdentity, renewSession } from '@/services/private-auth/repository'
 import { tokenDigest } from '@/services/private-auth/crypto'
 import { NextResponse } from 'next/server'
 import { createSupabaseAdminClient } from './supabase/admin'
@@ -36,9 +38,11 @@ export async function getCurrentUser(request?: Request): Promise<AuthedUser | nu
 
   const origin = webOrigin()
   if (request && !['GET','HEAD','OPTIONS'].includes(request.method) && !trustedOrigin(request, origin)) return null
-  const token = sessionToken(cookies, origin.startsWith('https:'))
+  const secure = origin.startsWith('https:')
+  const token = sessionToken(cookies, secure)
   if (!token) return null
-  const identity = await currentIdentity(tokenDigest(token))
+  const digest = tokenDigest(token)
+  const identity = await currentIdentity(digest)
   if (!identity) return null
   const userId: string = identity.id
   const userEmail: string | null = identity.email
@@ -81,6 +85,25 @@ export async function getCurrentUser(request?: Request): Promise<AuthedUser | nu
   const { data: permKeys } = await admin.rpc('resolve_permissions', {
     p_profile_id: userId,
   })
+
+  const callerOrigin = request?.headers.get('origin')
+  const fetchSite = request?.headers.get('sec-fetch-site')
+  if (request && !['HEAD', 'OPTIONS'].includes(request.method) &&
+      (!callerOrigin || callerOrigin === origin) && (!fetchSite || fetchSite === 'same-origin')) {
+    const now = Date.now()
+    const remaining = identity.expires_at.getTime() - now
+    const renewAfter = (sessionSeconds - sessionRenewalIntervalSeconds) * 1000
+    const expires = remaining <= renewAfter ? await renewSession(digest) : identity.expires_at
+    if (expires === null) return null
+    // Briefly replay the same absolute expiry on retries so an interrupted
+    // renewal response does not usually leave the browser with its old limit.
+    const replayBoundary = (sessionSeconds - 10 * 60) * 1000
+    if (expires && expires.getTime() - now > replayBoundary) {
+      (await responseCookies()).set(cookieName(secure), token, {
+        expires, httpOnly: true, path: '/', sameSite: 'strict', secure,
+      })
+    }
+  }
 
   return {
     id: userId,

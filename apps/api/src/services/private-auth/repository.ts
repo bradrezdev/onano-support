@@ -35,10 +35,23 @@ export async function openSession(id: string, version: number, digest: string) {
   return result.rowCount === 1
 }
 export async function currentIdentity(digest: string) {
-  const { rows } = await runtimePool().query<Identity>(`select u.id,u.email from crm_identity.sessions s
+  const { rows } = await runtimePool().query<Identity & { expires_at: Date }>(`select u.id,u.email,s.expires_at from crm_identity.sessions s
     join crm_identity.users u on s.user_id=u.id and s.version=u.version
     join crm_identity.active_profiles p on p.id=u.id where s.digest=$1 and s.expires_at>now()`, [digest])
   return rows[0] ?? null
+}
+export async function renewSession(digest: string) {
+  try {
+    const { rows } = await runtimePool().query<{ expires_at: Date | null }>(
+      'select crm_identity.renew_session($1) as expires_at', [digest])
+    return rows[0]?.expires_at ?? null
+  } catch (error) {
+    // This migration is additive and may not have reached the running DB yet.
+    // Keep valid sessions working under the old expiry rather than granting
+    // a new one or turning all authenticated requests into 500s.
+    if ((error as { code?: string }).code !== '42883') throw error
+    return undefined
+  }
 }
 export async function closeSession(digest: string) {
   await runtimePool().query('delete from crm_identity.sessions where digest=$1', [digest])

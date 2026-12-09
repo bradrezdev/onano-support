@@ -6,7 +6,7 @@
 
 ## HTTP contract
 
-The browser includes cookies and sends JSON for mutations. The API requires the configured web origin; do not send credentials in URLs. Session cookies are host-only and HttpOnly, `SameSite=Strict`, `Secure` over HTTPS. The session expires after eight hours; access and permissions are checked on the server.
+The browser includes cookies and sends JSON for mutations. The API requires the configured web origin; do not send credentials in URLs. Session cookies are host-only and HttpOnly, `SameSite=Strict`, `Secure` over HTTPS. Normal use renews a live session before its 180-day inactivity limit; access and permissions are checked on the server. The isolated HTTP suite ensures a still-valid legacy window renews, while an expired or signed-out session never does.
 
 | Action | Request | Result |
 |---|---|---|

@@ -18,6 +18,18 @@
 
 ---
 
+## Ajustes de bandeja móvil y sesión (2026-12-09)
+
+| Requisito | Estado |
+|---|---|
+| El compositor empieza en un renglón, crece hasta cuatro y luego desplaza el texto dentro del campo. | ✅ |
+| Las acciones del chat caben en un encabezado compacto; se conserva el acceso a las acciones según el permiso. La bandeja no exige filtrar por estado para ver los chats. | ✅ |
+| En pantallas táctiles, los campos editables del login y de toda la app usan al menos 16 px; el zoom manual se conserva. | ✅ |
+| La sesión se renueva con el uso sin el corte fijo de ocho horas; cerrar sesión o revocar el acceso sigue invalidándola. | ✅ |
+| Evaluar una retención de 30 días para mensajes de WhatsApp, sin tocar notas, incidencias ni su evidencia. | ⚠️ [Diagnóstico de solo lectura](docs/retencion-de-chats.md); no hay borrado habilitado. |
+
+---
+
 ## Panel de detalle del chat (2026-11-28)
 
 El chat iba solo: el cliente, el responsable, las incidencias y lo que el equipo se anotaba quedaban repartidos por la aplicación. El panel los junta al lado del hilo.

@@ -640,6 +640,9 @@ async function callRoute<TContext>(
       Cookie: `crm-dev-session=${token}`,
       'Content-Type': 'application/json',
       origin: 'http://localhost:5173',
+      // This in-process probe verifies restored data, not browser session
+      // renewal. The private-identity HTTP gate checks renewal via Next.js.
+      'Sec-Fetch-Site': 'none',
     },
   })
   const res = await handler(request, ctx)
