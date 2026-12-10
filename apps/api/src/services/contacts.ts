@@ -11,6 +11,7 @@
  */
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
+import { hasActiveContactAssignment } from '@/services/conversation-history'
 import { isPrivileged } from '@/services/conversations'
 
 export interface ContactDetail {
@@ -81,7 +82,7 @@ export async function getContactDetail(id: string, viewer: {
     .eq('contact_id', id)
     .order('last_message_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
-  if (!isPrivileged(viewer)) {
+  if (!isPrivileged(viewer) && !(viewer.permissions.includes('conversation.read') && await hasActiveContactAssignment(viewer, id))) {
     visibleThreads = visibleThreads.or(`assigned_agent_id.eq.${viewer.id},and(assigned_agent_id.is.null,status.neq.closed)`)
   }
 

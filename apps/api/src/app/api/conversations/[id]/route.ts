@@ -1,3 +1,4 @@
+import { canReadConversationHistory } from '@/services/conversation-history'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requirePermission } from '@/lib/auth'
@@ -6,7 +7,6 @@ import { getConversationMessagesAround } from '@/services/conversation-search'
 import {
   getConversationDetail,
   findConversationOrThrow,
-  canAccessConversation,
   reassignConversation,
   ConversationError,
 } from '@/services/conversations'
@@ -29,9 +29,8 @@ const DetailQuery = z.object({
 /**
  * GET /api/conversations/:id — thread detail.
  *
- * W2: Admin and Supervisor read any conversation. Soporte only the ones they
- * own plus the unassigned queue (so they can take one). The check is here in
- * the backend, not in the SPA.
+ * The live thread follows W2. A holder may also consult the closed history
+ * of a client they are currently attending; this does not grant note access.
  */
 export async function GET(request: Request, ctx: Params) {
   const auth = await requirePermission(['conversation.read'], request)
@@ -53,7 +52,7 @@ export async function GET(request: Request, ctx: Params) {
 
   try {
     const existing = await findConversationOrThrow(id)
-    if (!canAccessConversation(auth.user, existing)) {
+    if (!(await canReadConversationHistory(auth.user, existing))) {
       return NextResponse.json(
         {
           code: 'forbidden',

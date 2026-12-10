@@ -98,6 +98,7 @@ const themes = { data: [] }
 function setupGets(overrides: Record<string, unknown> = {}) {
   mockedApi.get.mockImplementation((path: string) => {
     if (path in overrides) return Promise.resolve(overrides[path])
+    if (path.endsWith('/closed-history')) return Promise.resolve({ data: [] })
     if (path === '/api/conversations/conv-1/incidents') {
       return Promise.resolve({ data: [incident] })
     }
@@ -169,7 +170,7 @@ describe('ConversationDetailPanel — contenido', () => {
     })
     renderPanel()
 
-    await waitFor(() => expect(screen.getByText('Sin incidencias abiertas')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Sin incidencias vinculadas')).toBeTruthy())
     await waitFor(() => expect(screen.getByText('Aún no hay notas internas')).toBeTruthy())
   })
 
@@ -188,10 +189,10 @@ describe('ConversationDetailPanel — contenido', () => {
     renderPanel()
 
     await waitFor(() => expect(screen.getByText('Cargando incidencias…')).toBeTruthy())
-    expect(screen.queryByText('Sin incidencias abiertas')).toBeNull()
+    expect(screen.queryByText('Sin incidencias vinculadas')).toBeNull()
 
     resolveIncidents({ data: [] })
-    await waitFor(() => expect(screen.getByText('Sin incidencias abiertas')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Sin incidencias vinculadas')).toBeTruthy())
   })
 })
 
@@ -410,7 +411,7 @@ describe('ConversationDetailPanel — cambio de conversación', () => {
     )
 
     // The new chat answers first: empty.
-    await waitFor(() => expect(screen.getByText('Sin incidencias abiertas')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Sin incidencias vinculadas')).toBeTruthy())
 
     // And now the old answer arrives: it must not show up.
     resolveOld({ data: [incident] })
