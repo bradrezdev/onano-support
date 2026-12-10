@@ -1,9 +1,13 @@
 import { useToast } from '@/components/ui/Toast'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Hand,
+  ArrowRightLeft,
+  ChevronDown,
+  CircleCheck,
+  LifeBuoy,
   MessageCircle,
   MoreHorizontal,
   Paperclip,
@@ -71,6 +75,7 @@ export default function ConversationDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const unreadOnly = searchParams.get('unread') === '1'
   const targetMessage = searchParams.get('message') || null
+  const requestedArchive = searchParams.get('estado') === 'cerradas'
   const detailKey = `${id}:${targetMessage ?? ''}`
   const currentDetailKey = useRef(detailKey)
   useLayoutEffect(() => {
@@ -86,6 +91,8 @@ export default function ConversationDetailPage() {
   const canReply = canWith(profile, 'conversation.assign')
   const canReassign = canWith(profile, 'conversation.reassign')
   const canEscalate = canWith(profile, 'conversation.escalate')
+  const role = profile?.role_key ?? profile?.role
+  const directHelp = role === 'soporte'
 
   /**
    * The permissions of the panel are the permissions of EACH SECTION, not of
@@ -100,11 +107,12 @@ export default function ConversationDetailPage() {
   const canCreateNotes = canWith(profile, 'conversation.assign')
 
   const [detail, setDetail] = useState<ConversationDetail | null>(null)
+  const archiveView = !unreadOnly && (requestedArchive || detail?.conversation.status === 'closed')
   const [inboxItems, setInboxItems] = useState<Conversation[]>([])
   const inboxRequest = useRef(0)
-  const [inboxLoading, setInboxLoading] = useState(true)
-  const [inboxError, setInboxError] = useState(false)
+  const [failedArchive, setFailedArchive] = useState<boolean | null>(null)
   const [inboxSearch, setInboxSearch] = useState('')
+  const [loadedArchive, setLoadedArchive] = useState<boolean | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(true)
   const readInFlight = useRef(new Set<string>())
@@ -131,6 +139,7 @@ export default function ConversationDetailPage() {
   const [sendError, setSendError] = useState<string | null>(null)
   const [agents, setAgents] = useState<AssignableAgent[]>([])
   const [actionsOpen, setActionsOpen] = useState(false)
+  const [expandedAction, setExpandedAction] = useState<'help' | 'transfer' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
   const actionsButtonRef = useRef<HTMLButtonElement>(null)
@@ -157,6 +166,7 @@ export default function ConversationDetailPage() {
     setAccessLost(false)
     setPanelOpen(false)
     setActionsOpen(false)
+    setExpandedAction(null)
     setActionError(null)
     setOwnerChoice('')
     setReason('')
@@ -308,29 +318,28 @@ export default function ConversationDetailPage() {
     if (id) void load()
   }, [detailKey])
 
-  async function loadInbox() {
+  const loadInbox = useCallback(async () => {
     const sequence = ++inboxRequest.current
     try {
-      const response = await api.get<{ data: Conversation[] }>('/api/conversations')
+      const response = await api.get<{ data: Conversation[] }>(archiveView ? '/api/conversations?status=closed' : '/api/conversations')
       if (sequence !== inboxRequest.current) return
       setInboxItems(response.data)
-      setInboxError(false)
+      setLoadedArchive(archiveView)
+      setFailedArchive(null)
     } catch (error) {
-      if (sequence === inboxRequest.current) setInboxError(true)
+      if (sequence === inboxRequest.current) setFailedArchive(archiveView)
       throw error
-    } finally {
-      if (sequence === inboxRequest.current) setInboxLoading(false)
     }
-  }
+  }, [archiveView])
 
   useEffect(() => {
     void loadInbox().catch(() => {})
-  }, [])
+  }, [loadInbox])
   useLiveRefresh(loadInbox, { intervalMs: 10000 })
 
   useEffect(() => {
     const snapshot = detail?.conversation
-    if (targetMessage || loading || accessLost || !detail || !snapshot || snapshot.id !== id ||
+    if (targetMessage || loading || accessLost || !detail || !snapshot || snapshot.id !== id || snapshot.status === 'closed' ||
         !snapshot.last_message_at || snapshot.unread_count <= 0 ||
         !detail.messages.some((message) => message.created_at === snapshot.last_message_at)) return
 
@@ -368,7 +377,7 @@ export default function ConversationDetailPage() {
 
   // Only fetch the agent list when a control that needs it is visible.
   useEffect(() => {
-    if (!canReassign && !canEscalate) return
+    if (!canReassign && !(canEscalate && !directHelp)) return
     void (async () => {
       try {
         const res = await api.get<{ data: AssignableAgent[] }>('/api/users/assignable')
@@ -377,7 +386,7 @@ export default function ConversationDetailPage() {
         // Non-fatal: the pickers just stay empty.
       }
     })()
-  }, [canReassign, canEscalate])
+  }, [canReassign, canEscalate, directHelp])
 
   async function take() {
     setBusy(true)
@@ -430,12 +439,16 @@ export default function ConversationDetailPage() {
     }
   }
 
-  async function askForHelp(agentId: string) {
+  async function askForHelp(recipientId?: string) {
+    if (busy) return
     setBusy(true)
     setActionError(null)
     try {
-      await api.post(`/api/conversations/${id}/escalate`, { to_user_id: agentId })
-      const recipient = agents.find((agent) => agent.id === agentId)?.display_name
+      const { data } = await api.post<{ data: { supervisor_name?: string | null } }>(
+        `/api/conversations/${id}/escalate`, recipientId ? { to_user_id: recipientId } : {},
+      )
+      if (currentId.current !== id) return
+      const recipient = data?.supervisor_name ?? agents.find((agent) => agent.id === recipientId)?.display_name
       toast(recipient ? `Solicitud de apoyo enviada a ${recipient}.` : 'Solicitud de apoyo enviada.', 'success')
       setActionsOpen(false)
       actionsButtonRef.current?.focus()
@@ -504,7 +517,6 @@ export default function ConversationDetailPage() {
 
   const conversation = detail?.conversation ?? null
   const messages = detail?.messages ?? []
-  const role = profile?.role_key ?? profile?.role
   const elevated = role === 'admin' || role === 'supervisor'
   const archived = conversation?.status === 'closed'
   const canFinalize = Boolean(conversation && !searchParams.has('message') && !archived && canReply &&
@@ -512,14 +524,15 @@ export default function ConversationDetailPage() {
   const canSeeNotes = canReadNotes && (elevated || Boolean(profile && conversation?.assigned_agent_id === profile.id))
   const isUnassigned = !archived && conversation?.assigned_agent_id === null
   const canAttach = !archived && canWith(profile, 'ticket.reply')
-  const showTransfer = !archived && canReassign && agents.length > 0
+  const showTransfer = !archived && canReassign
+  const supportPending = Boolean(conversation?.escalated_to_id)
   const helpRecipients = agents.filter((agent) => {
     const recipientRole = agent.role_key ?? agent.role
     return recipientRole === 'supervisor' || (role !== 'soporte' && recipientRole === 'admin')
   })
 
   const showHelp = !archived && canEscalate && !isUnassigned &&
-    (elevated || conversation?.assigned_agent_id === profile?.id) && helpRecipients.length > 0
+    (elevated || conversation?.assigned_agent_id === profile?.id) && (directHelp || helpRecipients.length > 0)
 
   async function finalize() {
     if (!conversation || !canFinalize || busy) return
@@ -554,16 +567,19 @@ export default function ConversationDetailPage() {
     }
   }
 
+  const inboxHref = archiveView ? '/inbox?estado=cerradas' : unreadOnly ? '/inbox?unread=1' : '/inbox'
+
   return (
     <div className="flex h-full min-h-0 min-w-0 gap-3 overflow-hidden">
       <ConversationRail
-        items={inboxItems}
+        items={loadedArchive === archiveView ? inboxItems : []}
         activeId={id}
-        loading={inboxLoading}
-        error={inboxError}
+        loading={failedArchive !== archiveView && loadedArchive !== archiveView}
+        error={failedArchive === archiveView}
         search={inboxSearch}
         onSearch={setInboxSearch}
         targetMessage={targetMessage}
+        archiveView={archiveView}
         unreadOnly={unreadOnly}
         onClearUnread={() => setSearchParams({})}
       />
@@ -579,16 +595,16 @@ export default function ConversationDetailPage() {
           <section className="rounded-2xl bg-white p-5" role="status">
             <p className="text-sm text-slate-700">{accessLost ? 'Ya no tienes acceso a esta conversación.' : error}</p>
             {!accessLost && targetMessage && (
-              <Link to={`/inbox/${id}${unreadOnly ? '?unread=1' : ''}`} className="btn-ghost mt-3">Ver lo más reciente</Link>
+              <Link to={`/inbox/${id}${archiveView ? '?estado=cerradas' : unreadOnly ? '?unread=1' : ''}`} className="btn-ghost mt-3">Ver lo más reciente</Link>
             )}
-            <Link to={unreadOnly ? "/inbox?unread=1" : "/inbox"} className="btn-ghost mt-3">Volver a conversaciones</Link>
+            <Link to={inboxHref} className="btn-ghost mt-3">Volver a conversaciones</Link>
           </section>
         ) : loading || !conversation ? (
           <div className="flex-1 rounded-2xl bg-white p-6 text-sm text-slate-500">Cargando conversación…</div>
         ) : (
           <>
           <header className="flex shrink-0 items-center gap-1 rounded-2xl bg-white px-2 py-1.5 sm:gap-3 sm:px-3">
-            <Link to={unreadOnly ? "/inbox?unread=1" : "/inbox"} className="btn-ghost min-h-11 min-w-11 justify-center p-2 xl:hidden" aria-label="Volver a conversaciones">
+            <Link to={inboxHref} className="btn-ghost min-h-11 min-w-11 justify-center p-2 xl:hidden" aria-label="Volver a conversaciones">
               <ArrowLeft size={16} />
             </Link>
             <span
@@ -636,7 +652,10 @@ export default function ConversationDetailPage() {
                   title="Acciones de la conversación"
                   aria-expanded={actionsOpen}
                   aria-controls={actionsOpen ? 'conversation-actions' : undefined}
-                  onClick={() => setActionsOpen((previous) => !previous)}
+                  onClick={() => {
+                    if (!actionsOpen) setExpandedAction(null)
+                    setActionsOpen((previous) => !previous)
+                  }}
                   className="btn-ghost h-11 w-11 p-0"
                 >
                   <MoreHorizontal size={20} aria-hidden="true" />
@@ -644,89 +663,97 @@ export default function ConversationDetailPage() {
                 {actionsOpen && (
                   <div
                     id="conversation-actions"
-                    className="absolute right-0 top-full z-20 mt-1 max-h-[min(55dvh,calc(var(--chat-visible-height,100dvh)-5rem))] w-72 max-w-[calc(100vw-3rem)] space-y-2 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+                    role="group"
+                    aria-label="Acciones disponibles"
+                    className="absolute right-0 top-full z-20 mt-2 max-h-[min(65dvh,calc(var(--chat-visible-height,100dvh)-5rem))] w-72 max-w-[calc(100vw-3rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg"
                   >
-                    {canAttach && (
-                      <button
-                        type="button"
-                        onClick={() => {
+                    <p className="px-3 py-2 text-xs font-semibold text-slate-500">Gestionar atención</p>
+                    <div className="space-y-0.5">
+                      {showHelp && (
+                        <button type="button" disabled={busy || supportPending}
+                          aria-label={supportPending ? 'Apoyo solicitado' : 'Solicitar apoyo'}
+                          aria-expanded={directHelp ? undefined : expandedAction === 'help'}
+                          onClick={() => directHelp ? void askForHelp() : setExpandedAction(expandedAction === 'help' ? null : 'help')}
+                          className="group flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-brand-600 disabled:opacity-55">
+                          <LifeBuoy size={17} className="shrink-0 text-brand-700" aria-hidden="true" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-medium">{supportPending ? 'Apoyo solicitado' : 'Solicitar apoyo'}</span>
+                            <span className="block text-xs text-slate-500">{supportPending ? 'En espera de respuesta' : directHelp ? 'Se envía a tu supervisor' : 'No cambia el responsable'}</span>
+                          </span>
+                          {!directHelp && <ChevronDown size={14} aria-hidden="true" />}
+                        </button>
+                      )}
+                      {showHelp && !directHelp && expandedAction === 'help' && (
+                        <div className="space-y-1 px-2 pb-1">
+                          {helpRecipients.map((agent) => (
+                            <button key={agent.id} type="button" disabled={busy} onClick={() => void askForHelp(agent.id)}
+                              className="btn-ghost min-h-11 w-full justify-start text-sm">
+                              {agent.display_name ?? (agent.role_key === 'admin' ? 'Administrador' : 'Supervisor')}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {showTransfer && (
+                        <button type="button" aria-label="Reasignar" aria-expanded={expandedAction === 'transfer'}
+                          onClick={() => setExpandedAction(expandedAction === 'transfer' ? null : 'transfer')}
+                          className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-brand-600">
+                          <ArrowRightLeft size={17} className="shrink-0 text-brand-700" aria-hidden="true" />
+                          <span className="flex-1">
+                            <span className="block font-medium">Reasignar</span>
+                            <span className="block text-xs text-slate-500">Cambia el responsable o devuelve a la cola</span>
+                          </span>
+                          <ChevronDown size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                      {showTransfer && expandedAction === 'transfer' && (
+                        <form className="space-y-2 rounded-xl bg-slate-50 p-2"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            if (ownerChoice === '__unassign__') void reassign(null)
+                            else if (ownerChoice) void reassign(ownerChoice)
+                          }}>
+                          <select value={ownerChoice} onChange={(e) => setOwnerChoice(e.target.value)} disabled={busy}
+                            className="input min-h-11" aria-label="Reasignar conversación">
+                            <option value="">Elige responsable…</option>
+                            <option value="__unassign__">Devolver a la cola</option>
+                            {agents.filter((agent) => agent.id !== conversation.assigned_agent_id).map((agent) => (
+                              <option key={agent.id} value={agent.id}>{agent.display_name ?? agent.id.slice(0, 8)}</option>
+                            ))}
+                          </select>
+                          {ownerChoice && (
+                            <>
+                              <input data-chat-keyboard-field value={reason} onChange={(e) => setReason(e.target.value)}
+                                placeholder="Motivo de la transferencia" className="input min-h-11"
+                                aria-label="Motivo de la transferencia" disabled={busy} />
+                              <button type="submit" disabled={busy} className="btn-primary min-h-11 w-full text-sm">Transferir</button>
+                            </>
+                          )}
+                        </form>
+                      )}
+                      {canAttach && (
+                        <button type="button" onClick={() => {
                           setAttachMode(true)
                           setActionsOpen(false)
                           actionsButtonRef.current?.focus()
-                        }}
-                        disabled={attachMode || messages.length === 0}
-                        className="btn-ghost min-h-11 w-full justify-start text-sm"
-                      >
-                        <Paperclip size={15} aria-hidden="true" />
-                        Adjuntar a la incidencia
-                      </button>
-                    )}
-
+                        }} disabled={attachMode || messages.length === 0}
+                          className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium hover:bg-slate-50 focus-visible:outline-brand-600 disabled:opacity-55">
+                          <Paperclip size={17} className="shrink-0 text-brand-700" aria-hidden="true" />
+                          Adjuntar a la incidencia
+                        </button>
+                      )}
+                    </div>
                     {canFinalize && (
-                      <button type="button" onClick={() => void finalize()} disabled={busy} className="btn-ghost w-full justify-start text-sm">
-                        Finalizar atención
-                      </button>
+                      <div className="mt-1 border-t border-slate-100 pt-1">
+                        <button type="button" onClick={() => void finalize()} disabled={busy} aria-label="Finalizar atención"
+                          className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-brand-600 disabled:opacity-55">
+                          <CircleCheck size={17} className="shrink-0 text-brand-700" aria-hidden="true" />
+                          <span>
+                            <span className="block font-medium">Finalizar atención</span>
+                            <span className="block text-xs text-slate-500">Conserva el hilo en el historial</span>
+                          </span>
+                        </button>
+                      </div>
                     )}
-                    {showHelp && (
-                      <select
-                        value=""
-                        onChange={(e) => { if (e.target.value) void askForHelp(e.target.value) }}
-                        disabled={busy}
-                        className="input min-h-11"
-                        aria-label="Solicitar apoyo de supervisión"
-                        title="Solicita ayuda sin transferir el chat"
-                      >
-                        <option value="">Solicitar apoyo…</option>
-                        {helpRecipients.map((agent) => (
-                          <option key={agent.id} value={agent.id}>{agent.display_name ?? (agent.role_key === 'admin' ? 'Administrador' : 'Supervisor')}</option>
-                        ))}
-                      </select>
-                    )}
-
-                    {showTransfer && (
-                      <form
-                        className="space-y-2"
-                        onSubmit={(event) => {
-                          event.preventDefault()
-                          if (ownerChoice === '__unassign__') void reassign(null)
-                          else if (ownerChoice) void reassign(ownerChoice)
-                        }}
-                      >
-                        <select
-                          value={ownerChoice}
-                          onChange={(e) => setOwnerChoice(e.target.value)}
-                          disabled={busy}
-                          className="input min-h-11"
-                          aria-label="Reasignar conversación"
-                          title="Asigna el chat a otra persona o devuélvelo a la cola"
-                        >
-                          <option value="">Reasignar a…</option>
-                          <option value="__unassign__">— Devolver a la cola —</option>
-                          {agents.map((agent) => (
-                            <option key={agent.id} value={agent.id}>
-                              {agent.display_name ?? agent.id.slice(0, 8)} ({agent.role})
-                            </option>
-                          ))}
-                        </select>
-                        {ownerChoice && (
-                          <>
-                            <input
-                              data-chat-keyboard-field
-                              value={reason}
-                              onChange={(e) => setReason(e.target.value)}
-                              placeholder="Motivo de la transferencia"
-                              className="input min-h-11"
-                              aria-label="Motivo de la transferencia"
-                              disabled={busy}
-                            />
-                            <button type="submit" disabled={busy} className="btn-primary min-h-11 w-full text-sm">
-                              Transferir
-                            </button>
-                          </>
-                        )}
-                      </form>
-                    )}
-
                     {actionError && <p className="px-2 py-1 text-sm text-red-700" role="alert">{actionError}</p>}
                   </div>
                 )}
@@ -774,7 +801,7 @@ export default function ConversationDetailPage() {
             {targetMessage && (
               <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-3">
                 <span className="text-xs font-medium text-slate-600">Resultado de búsqueda</span>
-                <Link to={`/inbox/${id}${unreadOnly ? '?unread=1' : ''}`} className="btn-ghost min-h-11 text-xs">
+                <Link to={`/inbox/${id}${archiveView ? '?estado=cerradas' : unreadOnly ? '?unread=1' : ''}`} className="btn-ghost min-h-11 text-xs">
                   Ver lo más reciente
                 </Link>
               </div>
@@ -1083,6 +1110,7 @@ function ConversationRail({
   search,
   onSearch,
   targetMessage,
+  archiveView,
   unreadOnly,
   onClearUnread,
 }: {
@@ -1093,11 +1121,13 @@ function ConversationRail({
   search: string
   onSearch: (value: string) => void
   targetMessage: string | null
+  archiveView: boolean
   unreadOnly: boolean
   onClearUnread: () => void
 }) {
   const query = search.trim()
-  const visible = items.filter((item) => !unreadOnly || item.unread_count > 0 || item.id === activeId)
+  const visible = items.filter((item) =>
+    (item.status === 'closed') === archiveView && (!unreadOnly || item.unread_count > 0 || item.id === activeId))
 
   return (
     <aside className={clsx('min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white xl:flex xl:w-[260px]', activeId ? 'hidden' : 'flex w-full')}>
@@ -1106,6 +1136,17 @@ function ConversationRail({
           <h2 className="text-sm font-semibold text-slate-900">Conversaciones</h2>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
         </div>
+        {!query && (
+          <nav aria-label="Estado de las conversaciones" className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-medium">
+            {([['/inbox', 'Abiertas', !archiveView], ['/inbox?estado=cerradas', 'Cerradas', archiveView]] as const).map(([href, label, selected]) => (
+              <Link key={href} to={href} aria-current={selected ? 'page' : undefined}
+                className={clsx('grid min-h-11 place-items-center rounded-lg focus-visible:outline-brand-600',
+                  selected ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-600 hover:bg-white/70')}>
+                {label}
+              </Link>
+            ))}
+          </nav>
+        )}
         {unreadOnly && !query && (
           <div className="mt-3 flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-[#246c72]">Sin leer</span>
@@ -1120,8 +1161,8 @@ function ConversationRail({
             onChange={(event) => onSearch(event.target.value)}
             maxLength={MESSAGE_SEARCH_MAX_LENGTH}
             className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"
-            placeholder="Buscar mensajes"
-            aria-label="Buscar mensajes"
+            placeholder="Buscar cliente o mensaje"
+            aria-label="Buscar clientes o mensajes"
           />
         </label>
       </header>
@@ -1129,20 +1170,21 @@ function ConversationRail({
         {query.length === 1 ? (
           <p className="px-3 py-4 text-xs text-slate-500">Escribe al menos dos caracteres.</p>
         ) : query ? (
-          <MessageSearchResults key={query} query={query} targetId={targetMessage} unreadOnly={unreadOnly} />
+          <MessageSearchResults key={query} query={query} activeId={activeId} targetId={targetMessage} unreadOnly={unreadOnly} />
         ) : loading ? (
           <p className="px-3 py-4 text-xs text-slate-500">Cargando conversaciones…</p>
         ) : error && items.length === 0 ? (
           <p className="px-3 py-4 text-xs text-red-700">No se pudo cargar la bandeja.</p>
         ) : visible.length === 0 ? (
-          <p className="px-3 py-4 text-xs text-slate-500">No hay conversaciones para mostrar.</p>
+          <p className="px-3 py-4 text-xs text-slate-500">{archiveView ? 'No hay conversaciones cerradas.' : 'No hay conversaciones abiertas.'}</p>
         ) : (
           visible.map((item) => {
             const name = item.contact?.name || item.contact?.whatsapp_number || 'Sin cliente'
+            const listDate = archiveView ? item.finalized_at ?? item.last_message_at : item.last_message_at
             return (
               <Link
                 key={item.id}
-                to={`/inbox/${item.id}${unreadOnly ? '?unread=1' : ''}`}
+                to={`/inbox/${item.id}${archiveView ? '?estado=cerradas' : unreadOnly ? '?unread=1' : ''}`}
                 aria-current={item.id === activeId ? 'page' : undefined}
                 className={clsx(
                   'mb-1 flex gap-3 rounded-xl px-3 py-3 transition-colors',
@@ -1159,8 +1201,8 @@ function ConversationRail({
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-semibold text-slate-800">{name}</span>
                     <span className="shrink-0 text-[10px] text-slate-400">
-                      {item.last_message_at
-                        ? formatDistanceToNow(new Date(item.last_message_at), { addSuffix: true, locale: es })
+                      {listDate
+                        ? formatDistanceToNow(new Date(listDate), { addSuffix: true, locale: es })
                         : ''}
                     </span>
                   </span>
@@ -1171,7 +1213,7 @@ function ConversationRail({
                     <MessageCircle size={10} />
                     {item.assigned_agent?.display_name ??
                       (item.assigned_agent_id ? 'Asignada' : 'Sin asignar')}
-                    {item.unread_count > 0 && (
+                    {!archiveView && item.unread_count > 0 && (
                       <span className="ml-auto rounded-full bg-[#2f7f85] px-1.5 text-white" title="Mensajes sin leer">
                         <span className="sr-only">Mensajes sin leer: </span>{item.unread_count}
                       </span>

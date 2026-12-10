@@ -18,6 +18,7 @@ export interface Conversation {
   assigned_agent_id: string | null
   status: 'open' | 'pending' | 'closed'
   finalized_at?: string | null
+  escalated_to_id?: string | null
   last_message_at: string | null
   last_message_preview: string | null
   unread_count: number

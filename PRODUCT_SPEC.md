@@ -34,6 +34,14 @@ Ver [flujo y criterios de aceptación](docs/atenciones-whatsapp.md). El CRM mant
 
 ---
 
+## Archivo de conversaciones y apoyo directo (2026-12-10)
+
+- La bandeja separa **Abiertas** (incluye pendientes) y **Cerradas**. La ficha de cada cliente separa sus hilos cerrados por fecha y responsable; cada vínculo abre la atención exacta, con sus propias notas e incidencias de solo lectura según los permisos vigentes.
+- El buscador muestra conversaciones por nombre del cliente y, aparte, coincidencias de mensajes con acceso al mensaje exacto. Abarca hilos abiertos y cerrados accesibles.
+- En el menú del chat, **Solicitar apoyo** envía la solicitud del agente Soporte a su supervisor asignado y activo, sin transferir el hilo ni aceptar un destinatario indicado por el navegador. Sin asignación válida se informa el motivo y no se envía la solicitud.
+
+---
+
 ## Ajustes de bandeja móvil y sesión (2026-12-09)
 
 | Requisito | Estado |

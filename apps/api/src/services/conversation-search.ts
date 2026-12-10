@@ -27,22 +27,50 @@ function decodeCursor(value: string | undefined) {
   }
 }
 
+interface ContactConversationHit {
+  id: string
+  status: 'open' | 'pending' | 'closed'
+  last_message_at: string | null
+  finalized_at: string | null
+  contact: { id: string; name: string; whatsapp_number: string }
+}
+
+async function searchConversationsByContact(viewer: SearchViewer, name: string, admin: ReturnType<typeof createSupabaseAdminClient>) {
+  // icase PostgreSQL regex, with the user's text treated as literal. In
+  // PostgREST ILIKE would also treat an asterisk in the user's text as a wildcard.
+  const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  let request = admin.from('conversations')
+    .select('id, status, last_message_at, finalized_at, contact:contacts!inner(id, name, whatsapp_number)')
+    .filter('contact.name', 'imatch', literal)
+    .order('last_message_at', { ascending: false, nullsFirst: false })
+    .order('id')
+    .limit(20)
+  if (!isPrivileged(viewer)) {
+    request = request.or(`assigned_agent_id.eq.${viewer.id},and(assigned_agent_id.is.null,status.neq.closed)`)
+  }
+  const { data, error } = await request
+  if (error) throw error
+  return (data ?? []) as unknown as ContactConversationHit[]
+}
+
 export async function searchConversationMessages(viewer: SearchViewer, query: string, cursor?: string) {
   const [createdAt, id] = decodeCursor(cursor)
-  const { data, error } = await createSupabaseAdminClient().rpc('search_conversation_messages', {
+  const admin = createSupabaseAdminClient()
+  const [{ data, error }, conversations] = await Promise.all([admin.rpc('search_conversation_messages', {
     p_actor: viewer.id,
     p_privileged: isPrivileged(viewer),
     p_query: query,
     p_before_at: createdAt,
     p_before_id: id,
     p_limit: PAGE_SIZE + 1,
-  })
+  }), cursor ? Promise.resolve(undefined) : searchConversationsByContact(viewer, query, admin)])
   if (error) throw error
   const rows = (data ?? []) as ConversationMessageSearchItem[]
   const items = rows.slice(0, PAGE_SIZE)
   const last = items.at(-1)
   return {
     items,
+    ...(conversations !== undefined && { conversations }),
     next_cursor: rows.length > PAGE_SIZE && last
       // Keep PostgreSQL's string as-is (including microseconds) to avoid
       // skipping rows with timestamps closer than a JavaScript millisecond.
