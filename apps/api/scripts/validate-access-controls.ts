@@ -128,6 +128,8 @@ async function main() {
     .from('conversations')
     .insert({
       contact_id: contact.id,
+      // No sustituir la atención real del cliente semilla en el ensayo.
+      channel: `synthetic-access-${Date.now()}`,
       assigned_agent_id: null,
       status: 'open',
       last_message_at: new Date().toISOString(),
