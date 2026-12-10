@@ -272,15 +272,18 @@ async function main() {
     await db.end()
   }
 
+  // El ensayo crea su propio cliente en el stack desechable. Reutilizar el
+  // cliente semilla chocaría con su atención activa y alterar su chat haría
+  // menos fiable la demostración de respaldo.
+  const samplePhone = '+5255' + String(randomBytes(4).readUInt32BE() % 100_000_000).padStart(8, '0')
   const { data: contact, error: contactErr } = await dev
     .from('contacts')
+    .insert({ whatsapp_number: samplePhone, name: 'Cliente de respaldo', country: 'MX' })
     .select('id, whatsapp_number, name, country')
-    .eq('whatsapp_number', '+525550000001')
-    .maybeSingle<{ id: string; whatsapp_number: string; name: string | null; country: string | null }>()
+    .single<{ id: string; whatsapp_number: string; name: string | null; country: string | null }>()
   if (contactErr) {
-    fail('preparación', `no se pudo leer el cliente sintético: ${contactErr.message}`)
+    fail('preparación', `no se pudo crear el cliente sintético de respaldo: ${contactErr.message}`)
   }
-  if (!contact) fail('preparación', 'no hay cliente sintético: corre la semilla')
 
   const { data: chat, error: chatErr } = await dev
     .from('conversations')

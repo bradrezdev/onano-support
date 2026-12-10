@@ -23,6 +23,7 @@ interface WorkItem {
 interface Snapshot {
   queue: WorkItem[]
   escalations: WorkItem[]
+  active?: WorkItem[]
   workload: { agent: { id: string; display_name: string | null; role_key: string | null }; open_count: number }[]
 }
 
@@ -98,6 +99,25 @@ export default function SupervisionPage() {
         <h2 className="mb-3 font-semibold text-slate-900">Carga por agente</h2>
         {!data.workload.length ? <Empty>No hay conversaciones activas asignadas.</Empty> : <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{data.workload.map(({agent, open_count}) => <li key={agent.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3"><span className="truncate font-medium text-slate-800">{agent.display_name ?? 'Agente'}</span><span className="ml-3 rounded-full bg-white px-2 py-1 text-sm text-slate-600">{open_count}</span></li>)}</ul>}
       </section>
+      {!!data.active?.length && (
+        <section className="rounded-2xl bg-white p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="font-semibold text-slate-900">Atenciones asignadas recientes</h2>
+            <Link to="/inbox" className="btn-ghost min-h-11">Ver bandeja</Link>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {data.active.map((item) => (
+              <li key={item.id} className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{item.contact?.name ?? item.contact?.whatsapp_number ?? 'Cliente'}</p>
+                  <p className="text-xs text-slate-500">Responsable: {item.assignee?.display_name ?? 'Agente'}</p>
+                </div>
+                <Link to={`/inbox/${item.id}`} className="btn-ghost min-h-11">Abrir atención</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>}
   </div>
 }

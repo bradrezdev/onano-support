@@ -43,6 +43,8 @@ export interface IncidentSectionProps {
   canCreate: boolean
   /** The actor may detach a ticket from the chat. */
   canUnlink: boolean
+  archived?: boolean
+  canLinkExisting?: boolean
 }
 
 const STATUS_LABELS: Record<ConversationIncident['status'], string> = {
@@ -68,12 +70,19 @@ export function IncidentSection({
   canRead,
   canCreate,
   canUnlink,
+  archived = false,
+  canLinkExisting = canCreate,
 }: IncidentSectionProps) {
   const toast = useToast()
   const section = useConversationSection<ConversationIncident>({
     conversationId,
     enabled: canRead,
     path: `/api/conversations/${conversationId}/incidents`,
+  })
+  const pending = useConversationSection<{ id: string; name: string }>({
+    conversationId,
+    enabled: canRead && !archived,
+    path: `/api/conversations/${conversationId}/pending-incidents`,
   })
 
   const [open, setOpen] = useState(false)
@@ -123,6 +132,7 @@ export function IncidentSection({
   if (!canRead) return null
 
   const selectedProject = projects.find((p) => p.id === projectId) ?? null
+  const otherPending = pending.items.filter((item) => !section.items.some(({ id }) => id === item.id))
 
   async function save() {
     if (!name.trim() || !categoryId || !description.trim()) return
@@ -260,28 +270,27 @@ export function IncidentSection({
         </ul>
       )}
 
-      {canCreate && (
+      {!archived && !section.loading && !section.error && otherPending.length > 0 && (
         <div className="space-y-2 pt-2">
-          <label htmlFor="vincular-ticket" className="text-xs text-slate-600">
-            Vincular un ticket que ya existe
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              id="vincular-ticket"
-              value={linkTicketId}
-              onChange={(e) => setLinkTicketId(e.target.value)}
-              placeholder="UUID del ticket"
-              className="input flex-1 font-mono text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => void linkExisting()}
-              disabled={linking || !linkTicketId.trim()}
-              className="btn-ghost text-xs"
-            >
-              Vincular
-            </button>
-          </div>
+          <p className="text-xs font-medium text-amber-800">
+            {otherPending.length === 1 ? 'El cliente tiene otra incidencia pendiente.' : `El cliente tiene ${otherPending.length} incidencias pendientes sin vincular.`}
+          </p>
+          {canLinkExisting && (
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Incidencia pendiente"
+                value={linkTicketId}
+                onChange={(e) => setLinkTicketId(e.target.value)}
+                className="input min-w-0 flex-1 text-xs"
+              >
+                <option value="">Elige una incidencia</option>
+                {otherPending.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </select>
+              <button type="button" onClick={() => void linkExisting()} disabled={linking || !linkTicketId} className="btn-ghost text-xs">
+                Vincular
+              </button>
+            </div>
+          )}
           {linkError && (
             <p className="text-sm text-red-700" role="alert">
               {linkError}
@@ -290,7 +299,7 @@ export function IncidentSection({
         </div>
       )}
 
-      {open && (
+      {open && canCreate && (
         <form
           className="mt-3 space-y-3"
           onSubmit={(e) => {

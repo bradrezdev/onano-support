@@ -352,38 +352,49 @@ suite('E3 · recepción de WhatsApp', () => {
 
   // ------------------------------------------------------------------ C
 
-  it('C · un hilo cerrado se reabre y se reutiliza: no hay un segundo hilo', async () => {
+  it('C · finalizar conserva la atención anterior y deja la siguiente en la cola', async () => {
     const phone = uniquePhone()
     phones.push(phone)
-    const sid = uniqueSid()
+    const oldSid = uniqueSid()
+    const first = baseParams(phone, oldSid, 'primera atención')
+    expect((await postWebhook(first, sign(first))).status).toBe(200)
+    const contact = await contactByPhone(phone)
+    const [original] = await conversationsOf(contact!.id)
+    const scope = `/api/conversations/${original!.id}`
 
-    // Un cliente con un hilo cerrado (lo que deja el equipo al resolver).
-    const { data: contact, error: cErr } = await service
-      .from('contacts')
-      .insert({ whatsapp_number: phone, name: 'Cliente con hilo cerrado' })
-      .select('id')
-      .single<{ id: string }>()
-    if (cErr) throw new Error(`contacts: ${cErr.message}`)
-    const { data: conv, error: vErr } = await service
-      .from('conversations')
-      .insert({ contact_id: contact.id, channel: 'whatsapp', status: 'closed' })
-      .select('id')
-      .single<{ id: string }>()
-    if (vErr) throw new Error(`conversations: ${vErr.message}`)
+    async function post(token: string, route: string, body: unknown) {
+      return fetch(`${API_URL}${scope}/${route}`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: { Cookie: token, Origin: process.env.CRM_WEB_ORIGIN ?? 'http://localhost:5173', 'Content-Type': 'application/json' },
+      })
+    }
 
-    const params = baseParams(phone, sid, 'mensaje en un hilo cerrado')
-    const res = await postWebhook(params, sign(params))
-    expect(res.status).toBe(200)
+    expect((await post(agentToken, 'take', {})).status).toBe(200)
+    const detail = await api(agentToken, scope)
+    const { assignment_version, last_message_at } = detail.body.data.conversation
+    const stale = await post(agentToken, 'finalize', { expected_version: assignment_version, last_message_at: null })
+    expect(stale.status).toBe(409)
+    const close = await post(agentToken, 'finalize', { expected_version: assignment_version, last_message_at })
+    expect(close.status).toBe(200)
+    expect((await close.json()).data.finalized_at).toBeTruthy()
+    expect((await post(agentToken, 'notes', { body: 'La atención ya se cerró' })).status).toBe(409)
 
-    const conversations = await conversationsOf(contact.id)
-    expect(conversations.length).toBe(1)
-    expect(conversations[0]!.id).toBe(conv.id)
-    expect(conversations[0]!.status).toBe('open')
+    // An old provider retry does not reopen or create a case.
+    expect((await postWebhook(first, sign(first))).status).toBe(200)
+    expect((await conversationsOf(contact!.id))).toHaveLength(1)
+    const newSid = uniqueSid()
+    const second = baseParams(phone, newSid, 'segunda atención')
+    const third = baseParams(phone, uniqueSid(), 'siguiente mensaje')
+    expect((await Promise.all([postWebhook(second, sign(second)), postWebhook(third, sign(third))])).map(r => r.status)).toEqual([200, 200])
 
-    // El mensaje quedó en ESE hilo, no en uno nuevo.
-    const messages = await messagesBySid(sid)
-    expect(messages.length).toBe(1)
-    expect(messages[0]!.conversation_id).toBe(conv.id)
+    const conversations = await conversationsOf(contact!.id)
+    expect(conversations).toHaveLength(2)
+    expect(conversations.find(c => c.id === original!.id)).toMatchObject({ status: 'closed', unread_count: 0 })
+    const fresh = conversations.find(c => c.id !== original!.id)
+    expect(fresh).toMatchObject({ status: 'open', assigned_agent_id: null, unread_count: 2 })
+    expect((await messagesBySid(oldSid))[0]?.conversation_id).toBe(original!.id)
+    expect((await messagesBySid(newSid))[0]?.conversation_id).toBe(fresh?.id)
   })
 
   // ------------------------------------------------------------------ D

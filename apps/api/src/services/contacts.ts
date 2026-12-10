@@ -11,6 +11,7 @@
  */
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
+import { isPrivileged } from '@/services/conversations'
 
 export interface ContactDetail {
   contact: {
@@ -53,6 +54,8 @@ export interface ConversationRow {
   last_message_at: string | null
   last_message_preview: string | null
   unread_count: number
+  finalized_at: string | null
+  assigned_agent: { id: string; display_name: string | null } | null
 }
 
 export interface ThemeTouch {
@@ -67,8 +70,20 @@ export class ContactNotFoundError extends Error {
   }
 }
 
-export async function getContactDetail(id: string): Promise<ContactDetail | null> {
+export async function getContactDetail(id: string, viewer: {
+  id: string
+  role_key: string
+  permissions: readonly string[]
+}): Promise<ContactDetail | null> {
   const admin = createSupabaseAdminClient()
+  let visibleThreads = admin.from('conversations')
+    .select('id, status, finalized_at, last_message_at, last_message_preview, unread_count, assigned_agent:profiles!conversations_assigned_agent_id_fkey(id, display_name)')
+    .eq('contact_id', id)
+    .order('last_message_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
+  if (!isPrivileged(viewer)) {
+    visibleThreads = visibleThreads.or(`assigned_agent_id.eq.${viewer.id},and(assigned_agent_id.is.null,status.neq.closed)`)
+  }
 
   const [contactRes, ticketsRes, conversationsRes] = await Promise.all([
     admin
@@ -89,11 +104,7 @@ export async function getContactDetail(id: string): Promise<ContactDetail | null
       .is('deleted_at', null)
       .order('updated_at', { ascending: false }),
 
-    admin
-      .from('conversations')
-      .select('id, status, last_message_at, last_message_preview, unread_count')
-      .eq('contact_id', id)
-      .order('last_message_at', { ascending: false, nullsFirst: false }),
+    viewer.permissions.includes('conversation.read') ? visibleThreads : Promise.resolve({ data: [], error: null }),
   ])
 
   if (contactRes.error) throw contactRes.error
@@ -105,19 +116,15 @@ export async function getContactDetail(id: string): Promise<ContactDetail | null
 
   const tickets = ((ticketsRes.data ?? []) as unknown as RawTicket[]).map(toTicketRow)
   const conversations = (
-    (conversationsRes.data ?? []) as unknown as Array<{
-      id: string
-      status: string
-      last_message_at: string | null
-      last_message_preview: string | null
-      unread_count: number | null
-    }>
+    (conversationsRes.data ?? []) as unknown as ConversationRow[]
   ).map((c) => ({
     id: c.id,
     status: c.status,
     last_message_at: c.last_message_at,
     last_message_preview: c.last_message_preview,
     unread_count: c.unread_count ?? 0,
+    finalized_at: c.finalized_at,
+    assigned_agent: c.assigned_agent,
   }))
 
   return {

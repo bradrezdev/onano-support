@@ -15,6 +15,7 @@ export interface Conversation {
   contact_id: string
   assigned_agent_id: string | null
   status: 'open' | 'pending' | 'closed'
+  finalized_at?: string | null
   last_message_at: string | null
   last_message_preview: string | null
   unread_count: number
@@ -99,6 +100,7 @@ export class ConversationError extends Error {
  * SQLSTATE does not reach the client.
  */
 const RPC_ERRORS: Record<string, { code: string; message: string; status: number }> = {
+  C0015: { code: 'conversation_finalized', message: 'Esta atención ya finalizó', status: 409 },
   C0001: {
     code: 'reason_required',
     message: 'Indica el motivo de la transferencia',
@@ -171,12 +173,13 @@ export async function listConversations(filter: {
     // The embed is ALIASED as `contact`: without the alias PostgREST returns
     // it under the table name (`contacts`), and every consumer of this
     // contract reads `contact`.
-    .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name)')
+    .select('id, contact_id, assigned_agent_id, status, finalized_at, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name)')
     .order('last_message_at', { ascending: false, nullsFirst: false })
     .limit(filter.limit ?? 100)
 
   if (filter.contact_id) q = q.eq('contact_id', filter.contact_id)
   if (filter.status) q = q.eq('status', filter.status)
+  else q = q.neq('status', 'closed')
 
   if (filter.assigned_agent_id) {
     if (filter.include_unassigned) {
@@ -203,7 +206,7 @@ type ConversationViewer = { id: string; role?: string | null; role_key?: string 
 
 export async function hasUnreadConversations(viewer: ConversationViewer): Promise<boolean> {
   const admin = createSupabaseAdminClient()
-  let query = admin.from('conversations').select('id').gt('unread_count', 0).limit(1)
+  let query = admin.from('conversations').select('id').neq('status', 'closed').gt('unread_count', 0).limit(1)
   if (!isPrivileged(viewer)) {
     query = query.or(`assigned_agent_id.eq.${viewer.id},assigned_agent_id.is.null`)
   }
@@ -222,6 +225,7 @@ export async function markConversationRead(
   // makes this snapshot stale, so it cannot erase the new pending messages.
   let query = admin.from('conversations').update({ unread_count: 0 })
     .eq('id', id)
+    .neq('status', 'closed')
     .eq('last_message_at', seen.last_message_at)
     .eq('unread_count', seen.unread_count)
     .eq('assignment_version', seen.assignment_version)
@@ -237,21 +241,29 @@ export async function findOrCreateConversationForContact(
   contactId: string,
 ): Promise<Conversation> {
   const admin = createSupabaseAdminClient()
-  const { data: existing, error: e1 } = await admin
+  const findActive = () => admin
     .from('conversations')
     .select('*')
     .eq('contact_id', contactId)
+    .eq('channel', 'whatsapp')
+    .neq('status', 'closed')
     .order('created_at', { ascending: true })
     .limit(1)
     .maybeSingle<Conversation>()
+  const { data: existing, error: e1 } = await findActive()
   if (e1) throw e1
   if (existing) return existing
 
   const { data: created, error: e2 } = await admin
     .from('conversations')
-    .insert({ contact_id: contactId })
+    .insert({ contact_id: contactId, channel: 'whatsapp' })
     .select('*')
     .single<Conversation>()
+  if (e2?.code === '23505') {
+    const { data, error } = await findActive()
+    if (error) throw error
+    if (data) return data
+  }
   if (e2) throw e2
   return created
 }
@@ -342,9 +354,9 @@ export async function assertCanWriteToConversation(input: {
   const admin = createSupabaseAdminClient()
   const { data, error } = await admin
     .from('conversations')
-    .select('assigned_agent_id')
+    .select('assigned_agent_id, status')
     .eq('id', input.conversation_id)
-    .maybeSingle<{ assigned_agent_id: string | null }>()
+    .maybeSingle<{ assigned_agent_id: string | null; status: Conversation['status'] }>()
   if (error) throw new ConversationError('db_error', error.message, 500)
   if (!data) throw conversationRuleError('conversation_not_found')
   if (data.assigned_agent_id === null) throw conversationRuleError('conversation_unassigned')
@@ -355,6 +367,7 @@ export async function assertCanWriteToConversation(input: {
   ) {
     throw conversationRuleError('assignment_changed')
   }
+  if (data.status === 'closed') throw conversationRuleError('conversation_finalized')
 }
 
 export async function appendOutboundMessage(input: {
@@ -428,7 +441,7 @@ export async function getConversationDetail(
   const [{ data: conv, error: cErr }, { data: msgs, error: mErr }] = await Promise.all([
     admin
       .from('conversations')
-      .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name, country)')
+      .select('id, contact_id, assigned_agent_id, status, finalized_at, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name, country)')
       .eq('id', id)
       .maybeSingle<ConversationDetailRow>(),
     anchoredMessages === undefined ? messagesQuery : Promise.resolve({ data: anchoredMessages, error: null }),
@@ -590,6 +603,17 @@ export async function takeConversation(id: string, actorId: string): Promise<Con
   return row
 }
 
+export async function finalizeConversation(id: string, actorId: string, version: number, seenMessageAt: string | null) {
+  const { data, error } = await createSupabaseAdminClient().rpc('finalize_conversation', {
+    p_conversation_id: id,
+    p_actor_id: actorId,
+    p_expected_version: version,
+    p_seen_message_at: seenMessageAt,
+  })
+  if (error) throw mapRpcError(error)
+  return { finalized_at: data as string }
+}
+
 /**
  * W3: Soporte can request help from an active supervisor only. Record who
  * asked and who was asked so the request is visible on the conversation.
@@ -623,8 +647,10 @@ export async function escalateConversation(
     .from('conversations')
     .update({ escalated_to_id: toUserId, escalated_by_id: actor.id, escalated_at: new Date().toISOString() })
     .eq('id', id)
+    .neq('status', 'closed')
     .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version')
-    .single<Conversation>()
+    .maybeSingle<Conversation>()
   if (error) throw error
+  if (!data) throw conversationRuleError('conversation_finalized')
   return { conversation: data, escalated_to: toUserId }
 }

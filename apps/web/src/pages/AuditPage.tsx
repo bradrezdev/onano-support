@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ScrollText, RefreshCw } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import clsx from 'clsx'
@@ -40,6 +41,8 @@ const ROLE_STYLES: Record<string, string> = {
 }
 
 export default function AuditPage() {
+  const [params, setParams] = useSearchParams()
+  const scope = params.get('scope') === 'conversation' ? 'conversation' : 'ticket'
   const [entries, setEntries] = useState<AuditEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -48,7 +51,7 @@ export default function AuditPage() {
     setLoading(true)
     setError(null)
     try {
-      const res = await api.get<{ data: AuditEntry[] }>('/api/audit')
+      const res = await api.get<{ data: AuditEntry[] }>(`/api/audit?scope=${scope}`)
       setEntries(res.data)
     } catch (err) {
       setError((err as ApiError).message)
@@ -59,7 +62,7 @@ export default function AuditPage() {
 
   useEffect(() => {
     void load()
-  }, [])
+  }, [scope])
 
   return (
     <div className="space-y-4">
@@ -70,8 +73,7 @@ export default function AuditPage() {
             Auditoría
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Movimientos de Supervisores y Soporte. Solo lectura: nadie puede
-            editar este registro, ni siquiera un Admin.
+            Movimientos del equipo. El registro es de solo lectura.
           </p>
         </div>
         <button type="button" onClick={load} className="btn-ghost" disabled={loading}>
@@ -79,6 +81,13 @@ export default function AuditPage() {
           Actualizar
         </button>
       </header>
+      <label className="flex items-center gap-2 text-sm font-medium">
+        Registro
+        <select className="input max-w-48" value={scope} onChange={(event) => setParams({ scope: event.target.value })}>
+          <option value="ticket">Incidencias</option>
+          <option value="conversation">Atenciones</option>
+        </select>
+      </label>
 
       {error && (
         <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -110,11 +119,13 @@ export default function AuditPage() {
                     {e.actor_name ?? 'Sin nombre'}
                   </span>
                   <span className="text-slate-600">
-                    {ACTION_LABELS[e.action] ?? e.action}
+                    {e.scope === 'conversation' && e.action === 'closed' ? 'finalizó la atención' : ACTION_LABELS[e.action] ?? e.action}
                   </span>
-                  <span className="text-slate-500">
-                    {e.target_label ?? e.target_id.slice(0, 8)}
-                  </span>
+                  {e.scope === 'conversation' ? (
+                    <Link className="text-brand-700 hover:underline" to={`/inbox/${e.target_id}`}>
+                      {e.target_label ?? 'Ver atención'}
+                    </Link>
+                  ) : <span className="text-slate-500">{e.target_label ?? e.target_id.slice(0, 8)}</span>}
                 </div>
                 {(e.from_value != null || e.to_value != null) && (
                   <div className="mt-1 font-mono text-xs text-slate-500">
@@ -147,5 +158,5 @@ function formatValue(v: unknown): string {
 function shortId(v: unknown): string {
   if (typeof v !== 'string') return String(v)
   // UUIDs are unreadable in a log; show the first segment.
-  return v.length > 24 ? `${v.slice(0, 8)}…` : v
+  return /^[a-f0-9-]{36}$/i.test(v) ? `${v.slice(0, 8)}…` : v
 }

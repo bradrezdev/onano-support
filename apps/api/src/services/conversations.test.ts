@@ -17,6 +17,7 @@ class QueryMock {
   }
   select(...args: unknown[]) { return this.record('select', args) }
   eq(col: string, val: unknown) { return this.record('eq', [col, val]) }
+  neq(col: string, val: unknown) { return this.record('neq', [col, val]) }
   gt(col: string, val: unknown) { return this.record('gt', [col, val]) }
   or(filter: string) { return this.record('or', [filter]) }
   gte(col: string, val: unknown) { return this.record('gte', [col, val]) }
@@ -109,7 +110,7 @@ describe('findOrCreateConversationForContact', () => {
     const out = await conv.findOrCreateConversationForContact('co-1')
     expect(out.id).toBe('c-2')
     const insertCall = insertQ.ops.find((o) => o.op === 'insert')
-    expect(insertCall!.args[0]).toEqual({ contact_id: 'co-1' })
+    expect(insertCall!.args[0]).toEqual({ contact_id: 'co-1', channel: 'whatsapp' })
   })
 
   it('throws on Supabase error during the initial find', async () => {
@@ -336,7 +337,8 @@ describe('conversation unread state', () => {
     const q = setNextFrom({ data: [{ id: 'chat-1' }] })
     expect(await conv.hasUnreadConversations(support)).toBe(true)
     expect(q.ops).toMatchObject([
-      { op: 'select', args: ['id'] }, { op: 'gt', args: ['unread_count', 0] }, { op: 'limit', args: [1] },
+      { op: 'select', args: ['id'] }, { op: 'neq', args: ['status', 'closed'] },
+      { op: 'gt', args: ['unread_count', 0] }, { op: 'limit', args: [1] },
       { op: 'or', args: ['assigned_agent_id.eq.agent-1,assigned_agent_id.is.null'] },
     ])
   })
@@ -352,6 +354,7 @@ describe('conversation unread state', () => {
     expect(await conv.markConversationRead('chat-1', support, snapshot)).toBe(true)
     expect(q.ops).toMatchObject([
       { op: 'update', args: [{ unread_count: 0 }] }, { op: 'eq', args: ['id', 'chat-1'] },
+      { op: 'neq', args: ['status', 'closed'] },
       { op: 'eq', args: ['last_message_at', snapshot.last_message_at] },
       { op: 'eq', args: ['unread_count', snapshot.unread_count] },
       { op: 'eq', args: ['assignment_version', snapshot.assignment_version] },

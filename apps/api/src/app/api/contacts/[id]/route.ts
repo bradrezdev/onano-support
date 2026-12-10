@@ -36,7 +36,7 @@ export async function GET(request: Request, ctx: Params) {
 
   if (q.detail) {
     try {
-      const detail = await getContactDetail(id)
+      const detail = await getContactDetail(id, auth.user)
       if (!detail) {
         return NextResponse.json(
           { code: 'not_found', error: 'not_found', message: 'Contact not found' },

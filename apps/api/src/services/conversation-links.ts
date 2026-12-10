@@ -5,6 +5,7 @@
  */
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
+import { canWriteConversation } from '@/services/conversations'
 
 export interface LinkedTicketSummary {
   id: string
@@ -90,22 +91,24 @@ export async function listLinkedConversations(
 export async function linkTicketToConversation(
   conversationId: string,
   ticketId: string,
-  actorId: string,
+  actor: { id: string; role_key?: string | null; role?: string | null },
 ): Promise<{ conversation_id: string; ticket_id: string; linked_by: string; linked_at: string }> {
   const admin = createSupabaseAdminClient()
   const [{ data: ticket, error: tErr }, { data: conv, error: cErr }] = await Promise.all([
-    admin.from('tickets').select('id').eq('id', ticketId).maybeSingle<{ id: string }>(),
-    admin.from('conversations').select('id').eq('id', conversationId).maybeSingle<{ id: string }>(),
+    admin.from('tickets').select('id, contact_id').eq('id', ticketId).is('deleted_at', null).maybeSingle<{ id: string; contact_id: string | null }>(),
+    admin.from('conversations').select('id, contact_id, assigned_agent_id, status').eq('id', conversationId).maybeSingle<{ id: string; contact_id: string; assigned_agent_id: string | null; status: string }>(),
   ])
   if (tErr) throw tErr
   if (cErr) throw cErr
-  if (!ticket) throw new LinkError('ticket_not_found', 'Ticket no encontrado', 404)
   if (!conv) throw new LinkError('conversation_not_found', 'Conversación no encontrada', 404)
+  if (!canWriteConversation(actor, conv)) throw new LinkError('forbidden', 'No puedes vincular incidencias a esta atención', 403)
+  if (conv.status === 'closed') throw new LinkError('conversation_finalized', 'Esta atención ya finalizó', 409)
+  if (!ticket || ticket.contact_id !== conv.contact_id) throw new LinkError('ticket_not_found', 'No se encontró una incidencia de este cliente', 404)
 
   const { data, error } = await admin
     .from('conversation_tickets')
     .upsert(
-      { conversation_id: conversationId, ticket_id: ticketId, linked_by: actorId },
+      { conversation_id: conversationId, ticket_id: ticketId, linked_by: actor.id },
       { onConflict: 'conversation_id,ticket_id' },
     )
     .select('conversation_id, ticket_id, linked_by, linked_at')

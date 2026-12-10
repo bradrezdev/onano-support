@@ -17,6 +17,7 @@ class QueryMock {
   }
   select(...args: unknown[]) { return this.record('select', args) }
   eq(col: string, val: unknown) { return this.record('eq', [col, val]) }
+  is(col: string, val: unknown) { return this.record('is', [col, val]) }
   upsert(rows: unknown, opts: unknown) { return this.record('upsert', [rows, opts]) }
   maybeSingle(): Promise<Response> { return Promise.resolve(this.payload) }
   single(): Promise<Response> {
@@ -155,10 +156,10 @@ describe('linkTicketToConversation', () => {
     const tQ = new QueryMock()
     tQ.payload = { data: null, error: null }
     const cQ = new QueryMock()
-    cQ.payload = { data: { id: 'c-1' }, error: null }
+    cQ.payload = { data: { id: 'c-1', contact_id: 'client-1', assigned_agent_id: 'u-1', status: 'open' }, error: null }
     mockAdmin.from.mockReturnValueOnce(tQ).mockReturnValueOnce(cQ)
 
-    await expect(links.linkTicketToConversation('c-1', 't-1', 'u-1')).rejects.toMatchObject({
+    await expect(links.linkTicketToConversation('c-1', 't-1', { id: 'u-1' })).rejects.toMatchObject({
       code: 'ticket_not_found',
       status: 404,
     })
@@ -166,12 +167,12 @@ describe('linkTicketToConversation', () => {
 
   it('throws conversation_not_found 404 when conversation is missing', async () => {
     const tQ = new QueryMock()
-    tQ.payload = { data: { id: 't-1' }, error: null }
+    tQ.payload = { data: { id: 't-1', contact_id: 'client-1' }, error: null }
     const cQ = new QueryMock()
     cQ.payload = { data: null, error: null }
     mockAdmin.from.mockReturnValueOnce(tQ).mockReturnValueOnce(cQ)
 
-    await expect(links.linkTicketToConversation('c-1', 't-1', 'u-1')).rejects.toMatchObject({
+    await expect(links.linkTicketToConversation('c-1', 't-1', { id: 'u-1' })).rejects.toMatchObject({
       code: 'conversation_not_found',
       status: 404,
     })
@@ -180,9 +181,9 @@ describe('linkTicketToConversation', () => {
   it('upserts on composite PK (conversation_id, ticket_id) and is idempotent', async () => {
     // Pre-checks: ticket + conversation exist (parallel)
     const tQ = new QueryMock()
-    tQ.payload = { data: { id: 't-1' }, error: null }
+    tQ.payload = { data: { id: 't-1', contact_id: 'client-1' }, error: null }
     const cQ = new QueryMock()
-    cQ.payload = { data: { id: 'c-1' }, error: null }
+    cQ.payload = { data: { id: 'c-1', contact_id: 'client-1', assigned_agent_id: 'u-1', status: 'open' }, error: null }
     mockAdmin.from.mockReturnValueOnce(tQ).mockReturnValueOnce(cQ)
     // Upsert result
     const uQ = new QueryMock()
@@ -192,7 +193,7 @@ describe('linkTicketToConversation', () => {
     }
     mockAdmin.from.mockReturnValueOnce(uQ)
 
-    const out = await links.linkTicketToConversation('c-1', 't-1', 'u-1')
+    const out = await links.linkTicketToConversation('c-1', 't-1', { id: 'u-1' })
     expect(out.ticket_id).toBe('t-1')
     const upsertCall = uQ.ops.find((o) => o.op === 'upsert')
     expect(upsertCall).toBeDefined()
@@ -201,15 +202,33 @@ describe('linkTicketToConversation', () => {
     expect(opts).toEqual({ onConflict: 'conversation_id,ticket_id' })
   })
 
-  it('rejects when both pre-checks indicate missing resources, returning first error', async () => {
+  it('rejects a missing conversation before exposing whether a ticket exists', async () => {
     const tQ = new QueryMock()
     tQ.payload = { data: null, error: null }
     const cQ = new QueryMock()
     cQ.payload = { data: null, error: null }
     mockAdmin.from.mockReturnValueOnce(tQ).mockReturnValueOnce(cQ)
-    await expect(links.linkTicketToConversation('c-1', 't-1', 'u-1')).rejects.toMatchObject({
-      code: 'ticket_not_found',
+    await expect(links.linkTicketToConversation('c-1', 't-1', { id: 'u-1' })).rejects.toMatchObject({
+      code: 'conversation_not_found',
     })
+  })
+
+  it('does not link an incident from another client', async () => {
+    setNextFrom({ data: { id: 't-1', contact_id: 'another-client' }, error: null })
+    setNextFrom({ data: { id: 'c-1', contact_id: 'client-1', assigned_agent_id: 'u-1', status: 'open' }, error: null })
+    await expect(links.linkTicketToConversation('c-1', 't-1', { id: 'u-1' })).rejects.toMatchObject({
+      code: 'ticket_not_found', status: 404,
+    })
+    expect(mockAdmin.from).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the existing incident links untouched once an attention is finalized', async () => {
+    setNextFrom({ data: { id: 't-1', contact_id: 'client-1' }, error: null })
+    setNextFrom({ data: { id: 'c-1', contact_id: 'client-1', assigned_agent_id: 'u-1', status: 'closed' }, error: null })
+    await expect(links.linkTicketToConversation('c-1', 't-1', { id: 'u-1' })).rejects.toMatchObject({
+      code: 'conversation_finalized', status: 409,
+    })
+    expect(mockAdmin.from).toHaveBeenCalledTimes(2)
   })
 })
 

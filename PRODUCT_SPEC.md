@@ -18,6 +18,12 @@
 
 ---
 
+## Ciclo de atención de WhatsApp (2026-12-10)
+
+Ver [flujo y criterios de aceptación](docs/atenciones-whatsapp.md). El CRM mantiene un hilo activo por cliente y canal. «Finalizar atención» conserva el historial y el responsable; una entrega real posterior entra en un hilo nuevo sin asignar. Supervisión coordina hilos activos y Administración consulta eventos de atención en la auditoría. Una incidencia pendiente conserva su propio estado y se puede vincular a otra atención del mismo cliente.
+
+---
+
 ## Búsqueda y escritura en conversaciones (2026-12-10)
 
 | Requisito | Estado |
