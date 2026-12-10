@@ -411,6 +411,7 @@ export async function updateMessageStatusBySid(
 export async function getConversationDetail(
   id: string,
   since?: string | null,
+  anchoredMessages?: MessageRow[],
 ): Promise<{
   conversation: ConversationDetailRow
   messages: MessageRow[]
@@ -430,7 +431,7 @@ export async function getConversationDetail(
       .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name, country)')
       .eq('id', id)
       .maybeSingle<ConversationDetailRow>(),
-    messagesQuery,
+    anchoredMessages === undefined ? messagesQuery : Promise.resolve({ data: anchoredMessages, error: null }),
   ])
   if (cErr) throw cErr
   if (mErr) throw mErr

@@ -188,11 +188,15 @@ describe('updateTicket', () => {
   it('updates only fields in the patch', async () => {
     setNextFrom({ data: before, error: null }) // findTicketOrThrow
     const updateQ = setNextFrom({ data: { ...before, name: 'Updated name' }, error: null }) // update
+    const historyQ = setNextFrom({ data: null, error: null })
     await tickets.updateTicket('tk-1', { name: '  Updated name  ' }, 'u-1')
     const updateRow = updateQ.ops.find((o) => o.op === 'update')!.args[0] as Record<string, unknown>
     expect(updateRow.name).toBe('Updated name')
     expect('description' in updateRow).toBe(false)
     expect('assigned_to' in updateRow).toBe(false)
+    expect(historyQ.ops.find(({ op }) => op === 'insert')?.args[0]).toEqual([
+      { ticket_id: 'tk-1', actor_id: 'u-1', action: 'updated', from_value: null, to_value: null },
+    ])
   })
 
   it('writes flow_changed history only when flow_id actually changes', async () => {

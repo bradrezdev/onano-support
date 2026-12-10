@@ -18,6 +18,16 @@
 
 ---
 
+## Búsqueda y escritura en conversaciones (2026-12-10)
+
+| Requisito | Estado |
+|---|---|
+| Los enlaces web de los mensajes abren en una pestaña nueva. | ✅ |
+| En PC, Enter envía la respuesta y Mayús + Enter inserta una línea. No se altera la escritura en pantallas táctiles o con un editor de composición. | ✅ |
+| La bandeja busca en el texto de los mensajes enviados y recibidos de los chats accesibles. Cada coincidencia se muestra por separado y abre el mensaje exacto, incluso fuera de la primera carga del historial. | ✅ |
+
+---
+
 ## Ajustes de bandeja móvil y sesión (2026-12-09)
 
 | Requisito | Estado |
@@ -27,6 +37,15 @@
 | En pantallas táctiles, los campos editables del login y de toda la app usan al menos 16 px; el zoom manual se conserva. | ✅ |
 | La sesión se renueva con el uso sin el corte fijo de ocho horas; cerrar sesión o revocar el acceso sigue invalidándola. | ✅ |
 | Evaluar una retención de 30 días para mensajes de WhatsApp, sin tocar notas, incidencias ni su evidencia. | ⚠️ [Diagnóstico de solo lectura](docs/retencion-de-chats.md); no hay borrado habilitado. |
+
+---
+
+## Bandeja de incidencias y actividad del equipo (2026-12-10)
+
+- **Incidencias** ofrece vistas de Lista y Cuadrícula sobre los mismos casos y filtros. La actividad reciente queda a la derecha en escritorio y apilada en móvil.
+- Un Administrador ve la actividad reciente de todas las incidencias visibles en la bandeja. Un Supervisor ve la de las incidencias asignadas a sus agentes. Soporte ve la de sus propias incidencias cuando la acción proviene de su supervisor o de Administración. El servidor comprueba estos límites antes de entregar actividad.
+- Las relaciones de equipo se configuran por Administradores en **Usuarios → Soporte → Supervisor**. No se presume una relación porque dos personas tengan roles de Soporte y Supervisión.
+- La página independiente **Flujos de trabajo** deja de existir; `/pipeline` lleva a Incidencias. Los proyectos, sus fases y los datos existentes se conservan.
 
 ---
 

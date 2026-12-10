@@ -20,6 +20,7 @@ interface AuditEntry {
 
 const ACTION_LABELS: Record<string, string> = {
   created: 'creó',
+  updated: 'actualizó',
   assigned: 'asignó',
   reassigned: 'reasignó',
   category_changed: 'cambió la categoría',

@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockRequireRole = vi.fn()
 const mockGetDetail = vi.fn()
+const mockMessagesAround = vi.fn()
 
 vi.mock('@/lib/auth', () => ({
   requireUser: vi.fn(),
@@ -28,6 +29,10 @@ vi.mock('@/services/conversations', async (importOriginal) => {
     getConversationDetail: (...args: unknown[]) => mockGetDetail(...args),
   }
 })
+
+vi.mock('@/services/conversation-search', () => ({
+  getConversationMessagesAround: (...args: unknown[]) => mockMessagesAround(...args),
+}))
 
 type Response = { data: unknown; error?: unknown }
 
@@ -66,6 +71,7 @@ const CONV = {
 beforeEach(() => {
   mockRequireRole.mockReset()
   mockGetDetail.mockReset()
+  mockMessagesAround.mockReset()
   mockAdmin.from.mockReset()
   mockAdmin.from.mockImplementation(() => {
     const q = new QueryMock()
@@ -124,6 +130,31 @@ describe('GET /api/conversations/:id — el cursor del refresco en vivo', () => 
 
     const res = await pedir('?since=2026-12-04T01:47:31.984Z')
     expect(res.status).toBe(403)
+    expect(mockGetDetail).not.toHaveBeenCalled()
+    const anchor = 'aaaaaaa1-0000-4000-8000-000000000000'
+    expect((await pedir(`?message=${anchor}`)).status).toBe(403)
+    expect(mockMessagesAround).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /api/conversations/:id — un mensaje hallado por búsqueda', () => {
+  const anchor = 'aaaaaaa1-0000-4000-8000-000000000000'
+
+  it('usa la ventana alrededor del mensaje en vez del cursor en vivo', async () => {
+    const messages = [{ id: anchor, body: 'Texto del contexto' }]
+    mockMessagesAround.mockResolvedValue(messages)
+    mockGetDetail.mockResolvedValue({ conversation: CONV, messages })
+    const response = await pedir(`?message=${anchor}`)
+    expect(response.status).toBe(200)
+    expect((await response.json()).data.messages).toEqual(messages)
+    expect(mockMessagesAround).toHaveBeenCalledWith(expect.objectContaining({ id: 'u-1' }), 'conv-1', anchor)
+    expect(mockGetDetail).toHaveBeenCalledWith('conv-1', null, messages)
+  })
+
+  it('rechaza un id inválido y no combina un mensaje con el cursor en vivo', async () => {
+    expect((await pedir('?message=ayer')).status).toBe(400)
+    expect((await pedir(`?message=${anchor}&since=2026-12-01T00:00:00Z`)).status).toBe(400)
+    expect(mockMessagesAround).not.toHaveBeenCalled()
     expect(mockGetDetail).not.toHaveBeenCalled()
   })
 })

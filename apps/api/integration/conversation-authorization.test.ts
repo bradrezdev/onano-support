@@ -607,6 +607,61 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
   // ---------------------------------------------------------------- mensajes
 
+  it('busca mensajes individuales con acceso vigente y lleva al hallazgo exacto', async () => {
+    const authorizations = await service.from('conversations').insert([
+      { contact_id: contactId, assigned_agent_id: agentId, status: 'open' },
+      { contact_id: contactId, assigned_agent_id: agent2Id, status: 'open' },
+      { contact_id: contactId, assigned_agent_id: null, status: 'open' },
+    ]).select('id, assigned_agent_id')
+    if (authorizations.error) throw authorizations.error
+    const own = authorizations.data.find((chat) => chat.assigned_agent_id === agentId)!.id as string
+    const other = authorizations.data.find((chat) => chat.assigned_agent_id === agent2Id)!.id as string
+    const queue = authorizations.data.find((chat) => chat.assigned_agent_id === null)!.id as string
+
+    const term = `hallazgo-${RUN}100%`
+    const { data, error } = await service.from('messages').insert([
+      ...Array.from({ length: 27 }, (_, i) => ({
+        conversation_id: own,
+        direction: i % 2 === 0 ? 'in' : 'out',
+        body: (i === 0 ? 'a'.repeat(300) : '') + term + '-fin',
+        created_at: '2026-01-01T00:00:00.123456Z',
+      })),
+      { conversation_id: queue, direction: 'in', body: `${term}-cola`, created_at: '2026-01-01T00:00:00Z' },
+      { conversation_id: other, direction: 'in', body: `${term}-ajeno`, created_at: '2026-01-01T00:00:00Z' },
+      { conversation_id: own, direction: 'in', body: `hallazgo-${RUN}100-solo-comodin`, created_at: '2026-01-01T00:00:00Z' },
+    ]).select('id, conversation_id, body')
+    if (error) throw error
+    const anchor = data.find((message) => typeof message.body === 'string' && message.body.startsWith('aaaa'))!.id as string
+    const searchPath = `/api/conversations/search?q=${encodeURIComponent(term.toUpperCase())}`
+    const first = await api(agentToken, searchPath)
+    expect(first.status).toBe(200)
+    expect(first.body.data.items).toHaveLength(25)
+    expect(first.body.data.next_cursor).toBeTruthy()
+    const next = await api(agentToken, `${searchPath}&cursor=${first.body.data.next_cursor}`)
+    expect(next.status).toBe(200)
+    expect(next.body.data.items).toHaveLength(3)
+    expect(next.body.data.next_cursor).toBeNull()
+    const visible = [...first.body.data.items, ...next.body.data.items]
+    expect(new Set(visible.map((message) => message.id)).size).toBe(28)
+    expect(new Set(visible.map((message) => message.direction))).toEqual(new Set(['in', 'out']))
+    expect(new Set(visible.map((message) => message.conversation_id))).toEqual(new Set([own, queue]))
+    expect(visible.find((message) => message.id === anchor).snippet).toContain(term)
+    const all = await api(adminToken, searchPath)
+    expect(all.status).toBe(200)
+    const allNext = await api(adminToken, `${searchPath}&cursor=${all.body.data.next_cursor}`)
+    expect(allNext.body.data.items).toHaveLength(4)
+    expect(allNext.body.data.items.some((message: { conversation_id: string }) => message.conversation_id === other)).toBe(true)
+
+    const path = `/api/conversations/${own}?message=${anchor}`
+    const located = await api(agentToken, path)
+    expect(located.status).toBe(200)
+    expect(located.body.data.messages.some((message: { id: string }) => message.id === anchor)).toBe(true)
+    expect((await api(agent2Token, path)).status).toBe(403)
+    const wrongConversation = await api(agent2Token, `/api/conversations/${other}?message=${anchor}`)
+    expect(wrongConversation.status).toBe(404)
+    expect(wrongConversation.body.code).toBe('message_not_found')
+  })
+
   it('el titular puede responder en su chat y el mensaje queda guardado', async () => {
     const body = `Respuesta del titular ${Date.now()}`
     const res = await sendOutboundReply({
