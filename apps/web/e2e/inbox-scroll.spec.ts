@@ -18,11 +18,11 @@ async function mockInbox(page: Page) {
     last_message_preview: messages[id]!.at(-1)!.body,
   }))
   await page.route((url) => url.pathname.startsWith('/api/'), (route) => {
-    const path = new URL(route.request().url()).pathname
+    const { pathname: path, searchParams } = new URL(route.request().url())
     const conversation = conversations.find(({ id }) => path === `/api/conversations/${id}`)
     const data = path === '/api/me'
       ? { id: 'agent', display_name: 'Soporte de prueba', email: 'soporte@example.test', role: 'soporte', role_key: 'soporte', permissions: ['conversation.read', 'conversation.assign', 'ticket.reply'] }
-      : path === '/api/conversations' ? conversations
+      : path === '/api/conversations' ? conversations.filter(({ status }) => searchParams.get('status') === 'closed' ? status === 'closed' : status !== 'closed')
         : conversation ? { conversation, messages: messages[conversation.id] }
           : []
     return route.fulfill({ json: { data } })
@@ -44,11 +44,14 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 820 })
     await mockInbox(page)
     await page.goto('/inbox')
-    await expect(page.getByRole('button', { name: /^(Abiertas|Todas)$/ })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: /Cliente Dos/ })).toBeVisible()
+    const views = page.getByRole('navigation', { name: 'Estado de las conversaciones' })
+    await expect(views.getByRole('link', { name: 'Abiertas' })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('link', { name: /Cliente Dos/ })).toHaveCount(0)
     await page.getByRole('link', { name: /Cliente Uno/ }).click()
     await expect.poll(() => bottomGap(page, 'chat-1')).toBeLessThanOrEqual(1)
     if (width === 390) await page.getByRole('link', { name: 'Volver a conversaciones' }).click()
+    await views.getByRole('link', { name: 'Cerradas' }).click()
+    await expect(views.getByRole('link', { name: 'Cerradas' })).toHaveAttribute('aria-current', 'page')
     await page.getByRole('link', { name: /Cliente Dos/ }).click()
     await expect.poll(() => bottomGap(page, 'chat-2')).toBeLessThanOrEqual(1)
   })
