@@ -272,7 +272,8 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
     categoryId = category?.id ?? ''
     if (!categoryId) throw new Error('no hay categoría sintética: corre la semilla')
 
-    // Un chat con titular (el agente A) y otro en la cola.
+    // Un chat con titular y otros controles en canales sintéticos distintos;
+    // se conserva un solo hilo activo de WhatsApp para este cliente.
     const { data: chat, error: chErr } = await service
       .from('conversations')
       .insert({ contact_id: contactId, assigned_agent_id: agentId, status: 'open' })
@@ -283,7 +284,7 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
     const { data: queueChat, error: qErr } = await service
       .from('conversations')
-      .insert({ contact_id: contactId, assigned_agent_id: null, status: 'open' })
+      .insert({ contact_id: contactId, assigned_agent_id: null, status: 'open', channel: 'synthetic-auth-2' })
       .select('id')
       .single<{ id: string }>()
     if (qErr) throw new Error(`conversations (cola): ${qErr.message}`)
@@ -341,7 +342,7 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
     // -----------------------------------------------------------------
     const { data: chatA, error: cAErr } = await service
       .from('conversations')
-      .insert({ contact_id: contactId, assigned_agent_id: agentId, status: 'open' })
+      .insert({ contact_id: contactId, assigned_agent_id: agentId, status: 'open', channel: 'synthetic-auth-3' })
       .select('id')
       .single<{ id: string }>()
     if (cAErr) throw new Error(`conversations (A): ${cAErr.message}`)
@@ -349,7 +350,7 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
     const { data: chatB, error: cBErr } = await service
       .from('conversations')
-      .insert({ contact_id: contactId, assigned_agent_id: agent2Id, status: 'open' })
+      .insert({ contact_id: contactId, assigned_agent_id: agent2Id, status: 'open', channel: 'synthetic-auth-4' })
       .select('id')
       .single<{ id: string }>()
     if (cBErr) throw new Error(`conversations (B): ${cBErr.message}`)
@@ -504,7 +505,7 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
     const { data: cT1, error: cT1Err } = await service
       .from('conversations')
-      .insert({ contact_id: contactId, assigned_agent_id: tempAgentId, status: 'open' })
+      .insert({ contact_id: contactId, assigned_agent_id: tempAgentId, status: 'open', channel: 'synthetic-auth-5' })
       .select('id')
       .single<{ id: string }>()
     if (cT1Err) throw new Error(`conversations (temporal 1): ${cT1Err.message}`)
@@ -512,7 +513,7 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
     const { data: cT2, error: cT2Err } = await service
       .from('conversations')
-      .insert({ contact_id: contactId, assigned_agent_id: tempAgentId, status: 'open' })
+      .insert({ contact_id: contactId, assigned_agent_id: tempAgentId, status: 'open', channel: 'synthetic-auth-6' })
       .select('id')
       .single<{ id: string }>()
     if (cT2Err) throw new Error(`conversations (temporal 2): ${cT2Err.message}`)
