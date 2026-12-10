@@ -4,7 +4,6 @@ import {
   Inbox,
   Users,
   Ticket,
-  Layers,
   FolderTree,
   FolderKanban,
   ShieldCheck,
@@ -29,7 +28,6 @@ const items = [
   // serves, not a directory of contacts to call. They have no login.
   { to: '/contacts', label: 'Clientes', icon: Users, permission: 'contact.read' },
   { to: '/incidencias', label: 'Incidencias', icon: Ticket, permission: 'ticket.read' },
-  { to: '/pipeline', label: 'Flujos de trabajo', icon: Layers, permission: 'ticket.read' },
 ] as const
 
 const administrationPermissions = [
@@ -128,7 +126,7 @@ export function Sidebar({ mobile = false, hasUnread = false }: { mobile?: boolea
 
   if (mobile) {
     if (/^\/inbox\/.+/.test(pathname)) return null
-    const primary = visible.filter(({ to }) => to !== '/' && to !== '/pipeline')
+    const primary = visible.filter(({ to }) => to !== '/')
     return (
       <nav aria-label="Navegación móvil" className="relative z-30 flex shrink-0 border-t border-slate-200 bg-white pb-[calc(env(safe-area-inset-bottom,0px)+8px)] lg:hidden">
         {primary.map(({ to, label, icon: Icon }) => (
@@ -146,12 +144,10 @@ export function Sidebar({ mobile = false, hasUnread = false }: { mobile?: boolea
             Más
           </summary>
           <div className="absolute inset-x-2 bottom-full mb-2 max-h-[60dvh] overflow-y-auto rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200">
-            {visible.filter(({ to }) => to === '/' || to === '/pipeline').map(({ to, label, icon: Icon }) => (
-              <NavLink key={to} to={to} end={to === '/'} className={navLinkClass}>
-                <Icon size={16} />
-                {label}
-              </NavLink>
-            ))}
+            <NavLink to="/" end className={navLinkClass}>
+              <LayoutDashboard size={16} />
+              Pendientes
+            </NavLink>
             {secondaryLinks}
             <NavLink to="/profile" className={navLinkClass}><UserRound size={16} /> Mi perfil</NavLink>
           </div>

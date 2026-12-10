@@ -40,6 +40,15 @@
 
 ---
 
+## Bandeja de incidencias y actividad del equipo (2026-12-10)
+
+- **Incidencias** ofrece vistas de Lista y Cuadrícula sobre los mismos casos y filtros. La actividad reciente queda a la derecha en escritorio y apilada en móvil.
+- Un Administrador ve la actividad reciente de todas las incidencias visibles en la bandeja. Un Supervisor ve la de las incidencias asignadas a sus agentes. Soporte ve la de sus propias incidencias cuando la acción proviene de su supervisor o de Administración. El servidor comprueba estos límites antes de entregar actividad.
+- Las relaciones de equipo se configuran por Administradores en **Usuarios → Soporte → Supervisor**. No se presume una relación porque dos personas tengan roles de Soporte y Supervisión.
+- La página independiente **Flujos de trabajo** deja de existir; `/pipeline` lleva a Incidencias. Los proyectos, sus fases y los datos existentes se conservan.
+
+---
+
 ## Panel de detalle del chat (2026-11-28)
 
 El chat iba solo: el cliente, el responsable, las incidencias y lo que el equipo se anotaba quedaban repartidos por la aplicación. El panel los junta al lado del hilo.

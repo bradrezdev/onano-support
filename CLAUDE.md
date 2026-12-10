@@ -106,7 +106,7 @@ El esquema tiene **tres** nociones de "etapa" y solo una está viva:
 | `pipeline_stages` | Muerta. 0 filas, **0 referencias en todo el código**. |
 | `conversation_stages` | Muerta. Igual. |
 
-Un ticket sin `theme_id` **no aparece en el tablero** — `PipelinePage` filtra `theme_id != null`. "Asignar a un proyecto" no es una feature separada: es lo que hace un ticket visible.
+Incidencias incluye casos con o sin proyecto. Ya no hay tablero independiente; Proyectos sigue gestionando sus fases.
 
 **Nomenclatura (cambiada a pedido del operador — no la reviertas):** "Temas" → **Proyectos** (ícono `FolderKanban`), "Contactos" → **Clientes**.
 

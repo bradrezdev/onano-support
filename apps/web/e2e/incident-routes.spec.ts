@@ -37,7 +37,7 @@ test('old incident links preserve the destination, filters and hash after signin
             display_name: 'Admin de prueba',
             role: 'admin',
             role_key: 'admin',
-            permissions: ['ticket.read', 'ticket.create', 'ticket.delete'],
+            permissions: ['ticket.read', 'ticket.create', 'ticket.delete', 'theme.create'],
           },
         },
       })
@@ -67,6 +67,19 @@ test('old incident links preserve the destination, filters and hash after signin
   await page.goto('/tickets/new?contact_id=client')
   await expect(page).toHaveURL(/\/incidencias\/nueva\?contact_id=client$/)
   await expect(page.getByRole('heading', { name: 'Nueva incidencia' })).toBeVisible()
+
+  await page.goto('/pipeline?overdue=1#lista')
+  await expect(page).toHaveURL(/\/incidencias\?overdue=1#lista$/)
+  await expect(page.getByRole('heading', { name: 'Incidencias', exact: true })).toBeVisible()
+  const mainNavigation = page.getByRole('navigation', { name: 'Navegación principal' })
+  await expect(mainNavigation.getByRole('link', { name: 'Flujos de trabajo' })).toHaveCount(0)
+  await expect(mainNavigation.getByRole('link', { name: 'Proyectos', exact: true })).toHaveAttribute('href', '/themes')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileNavigation = page.getByRole('navigation', { name: 'Navegación móvil' })
+  await mobileNavigation.getByText('Más', { exact: true }).click()
+  await expect(mobileNavigation.getByRole('link', { name: 'Flujos de trabajo' })).toHaveCount(0)
+  await expect(mobileNavigation.getByRole('link', { name: 'Proyectos', exact: true })).toHaveAttribute('href', '/themes')
 
   await page.goto('/tickets/trash')
   await expect(page).toHaveURL(/\/incidencias\/papelera$/)

@@ -12,6 +12,9 @@ export interface Ticket {
   description: unknown
   description_plain: string
   status: 'open' | 'in_progress' | 'closed'
+  priority?: 'low' | 'normal' | 'high' | 'urgent'
+  due_at?: string | null
+  is_major?: boolean
   created_by: string
   closed_by: string | null
   closed_at: string | null
@@ -158,6 +161,18 @@ export async function updateTicket(
   }
   if (patch.category_id !== undefined && before.category_id !== patch.category_id) {
     events.push({ action: 'category_changed', from: before.category_id, to: patch.category_id })
+  }
+
+  // If a structured event already represents this save, avoid a second
+  // generic feed entry. Never duplicate the edited substance in the log.
+  if (events.length === 0 && (
+    before.name !== data.name
+    || JSON.stringify(before.description) !== JSON.stringify(data.description)
+    || before.priority !== data.priority
+    || before.due_at !== data.due_at
+    || before.is_major !== data.is_major
+  )) {
+    events.push({ action: 'updated', from: null, to: null })
   }
 
   if (events.length > 0) {

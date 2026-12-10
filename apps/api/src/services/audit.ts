@@ -14,6 +14,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 
 export type AuditAction =
   | 'created'
+  | 'updated'
   | 'assigned'
   | 'reassigned'
   | 'category_changed'
