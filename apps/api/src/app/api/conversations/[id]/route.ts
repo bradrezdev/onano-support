@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requirePermission } from '@/lib/auth'
 import { getQuery, parseJson } from '@/lib/validate'
+import { getConversationMessagesAround } from '@/services/conversation-search'
 import {
   getConversationDetail,
   findConversationOrThrow,
@@ -22,7 +23,8 @@ type Params = { params: Promise<{ id: string }> }
  */
 const DetailQuery = z.object({
   since: z.string().datetime({ offset: true }).optional(),
-})
+  message: z.string().uuid().optional(),
+}).refine(({ since, message }) => !since || !message)
 
 /**
  * GET /api/conversations/:id — thread detail.
@@ -62,14 +64,16 @@ export async function GET(request: Request, ctx: Params) {
       )
     }
 
-    const data = await getConversationDetail(id, parsed.data.since ?? null)
+    const data = parsed.data.message
+      ? await getConversationDetail(id, null, await getConversationMessagesAround(auth.user, id, parsed.data.message))
+      : await getConversationDetail(id, parsed.data.since ?? null)
     if (!data) {
       return NextResponse.json(
         { code: 'not_found', error: 'not_found', message: 'Conversación no encontrada' },
         { status: 404 },
       )
     }
-    return NextResponse.json({ data })
+    return NextResponse.json({ data }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {
     if (err instanceof ConversationError) {
       return NextResponse.json(

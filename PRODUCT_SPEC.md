@@ -18,6 +18,16 @@
 
 ---
 
+## Búsqueda y escritura en conversaciones (2026-12-10)
+
+| Requisito | Estado |
+|---|---|
+| Los enlaces web de los mensajes abren en una pestaña nueva. | ✅ |
+| En PC, Enter envía la respuesta y Mayús + Enter inserta una línea. No se altera la escritura en pantallas táctiles o con un editor de composición. | ✅ |
+| La bandeja busca en el texto de los mensajes enviados y recibidos de los chats accesibles. Cada coincidencia se muestra por separado y abre el mensaje exacto, incluso fuera de la primera carga del historial. | ✅ |
+
+---
+
 ## Ajustes de bandeja móvil y sesión (2026-12-09)
 
 | Requisito | Estado |

@@ -19,7 +19,9 @@ import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
 import { clearDraft, draftKey, readDraft, writeDraft } from '@/lib/drafts'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
+import { splitChatLinks } from '@/lib/chatLinks'
 import { ConversationDetailPanel } from '@/components/conversation/ConversationDetailPanel'
+import { MESSAGE_SEARCH_MAX_LENGTH, MessageSearchResults } from '@/components/conversation/MessageSearchResults'
 import {
   liveCursor,
   CONVERSATION_READ_EVENT,
@@ -68,6 +70,13 @@ export default function ConversationDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const unreadOnly = searchParams.get('unread') === '1'
+  const targetMessage = searchParams.get('message') || null
+  const detailKey = `${id}:${targetMessage ?? ''}`
+  const currentDetailKey = useRef(detailKey)
+  useLayoutEffect(() => {
+    currentDetailKey.current = detailKey
+    return () => { currentDetailKey.current = '' }
+  }, [detailKey])
   const currentId = useRef(id)
   useEffect(() => {
     currentId.current = id
@@ -141,8 +150,8 @@ export default function ConversationDetailPage() {
    * another.
    */
   const [detailScope, setDetailScope] = useState<string | null>(null)
-  if (detailScope !== id) {
-    setDetailScope(id)
+  if (detailScope !== detailKey) {
+    setDetailScope(detailKey)
     setDetail(null)
     setError(null)
     setAccessLost(false)
@@ -215,6 +224,7 @@ export default function ConversationDetailPage() {
     setAccessLost(true)
     setDetail(null)
     setDraft('')
+    setInboxSearch('')
     if (agentId) clearDraft(agentId, id)
   }
 
@@ -240,14 +250,15 @@ export default function ConversationDetailPage() {
     setLoading(true)
     setError(null)
     try {
-      const d = await api.get<{ data: ConversationDetail }>(`/api/conversations/${id}`)
-      if (currentId.current !== id) return
+      const query = targetMessage ? `?message=${encodeURIComponent(targetMessage)}` : ''
+      const d = await api.get<{ data: ConversationDetail }>(`/api/conversations/${id}${query}`)
+      if (currentDetailKey.current !== detailKey) return
       setDetail((prev) => (prev ? merge(d.data, prev) : d.data))
       // The chat is readable: the withdrawal notice of a previous chat (or a
       // previous attempt) does not follow the operator to this one.
       setAccessLost(false)
     } catch (err) {
-      if (currentId.current !== id) return
+      if (currentDetailKey.current !== detailKey) return
       if (err instanceof ApiError && err.status === 403) {
         // The chat is not readable any more: the history leaves the screen.
         withdrawAccess()
@@ -255,7 +266,7 @@ export default function ConversationDetailPage() {
       }
       setError((err as ApiError).message)
     } finally {
-      if (currentId.current === id) setLoading(false)
+      if (currentDetailKey.current === detailKey) setLoading(false)
     }
   }
 
@@ -268,15 +279,19 @@ export default function ConversationDetailPage() {
    * permisos, que es justo lo que hace segura una pantalla compartida.
    */
   async function refresh() {
-    if (!id) return
+    if (!id || (targetMessage && !detail)) return
     try {
-      const cursor = detail ? liveCursor(detail.messages) : null
+      // Keep verifying access while showing an old excerpt, without merging
+      // the live tail into that excerpt or jumping away from the chosen hit.
+      const cursor = targetMessage ? detail?.conversation.last_message_at : detail ? liveCursor(detail.messages) : null
       const query = cursor ? `?since=${encodeURIComponent(cursor)}` : ''
       const d = await api.get<{ data: ConversationDetail }>(`/api/conversations/${id}${query}`)
-      if (currentId.current !== id) return
-      setDetail((prev) => (prev ? merge(d.data, prev) : d.data))
+      if (currentDetailKey.current !== detailKey) return
+      setDetail((prev) => targetMessage
+        ? prev && { ...prev, conversation: d.data.conversation }
+        : prev ? merge(d.data, prev) : d.data)
     } catch (err) {
-      if (currentId.current !== id) return
+      if (currentDetailKey.current !== detailKey) return
       if (err instanceof ApiError && err.status === 403) {
         // El chat dejó de ser legible: el historial sale de la pantalla, igual
         // que en la carga inicial.
@@ -291,7 +306,7 @@ export default function ConversationDetailPage() {
 
   useEffect(() => {
     if (id) void load()
-  }, [id])
+  }, [detailKey])
 
   async function loadInbox() {
     const sequence = ++inboxRequest.current
@@ -315,7 +330,7 @@ export default function ConversationDetailPage() {
 
   useEffect(() => {
     const snapshot = detail?.conversation
-    if (loading || accessLost || !detail || !snapshot || snapshot.id !== id ||
+    if (targetMessage || loading || accessLost || !detail || !snapshot || snapshot.id !== id ||
         !snapshot.last_message_at || snapshot.unread_count <= 0 ||
         !detail.messages.some((message) => message.created_at === snapshot.last_message_at)) return
 
@@ -349,7 +364,7 @@ export default function ConversationDetailPage() {
     void markRead()
     document.addEventListener('visibilitychange', markRead)
     return () => document.removeEventListener('visibilitychange', markRead)
-  }, [detail, id, accessLost, loading])
+  }, [detail, id, targetMessage, accessLost, loading])
 
   // Only fetch the agent list when a control that needs it is visible.
   useEffect(() => {
@@ -512,6 +527,7 @@ export default function ConversationDetailPage() {
         error={inboxError}
         search={inboxSearch}
         onSearch={setInboxSearch}
+        targetMessage={targetMessage}
         unreadOnly={unreadOnly}
         onClearUnread={() => setSearchParams({})}
       />
@@ -526,6 +542,9 @@ export default function ConversationDetailPage() {
         ) : accessLost || error ? (
           <section className="rounded-2xl bg-white p-5" role="status">
             <p className="text-sm text-slate-700">{accessLost ? 'Ya no tienes acceso a esta conversación.' : error}</p>
+            {!accessLost && targetMessage && (
+              <Link to={`/inbox/${id}${unreadOnly ? '?unread=1' : ''}`} className="btn-ghost mt-3">Ver lo más reciente</Link>
+            )}
             <Link to={unreadOnly ? "/inbox?unread=1" : "/inbox"} className="btn-ghost mt-3">Volver a conversaciones</Link>
           </section>
         ) : loading || !conversation ? (
@@ -711,13 +730,21 @@ export default function ConversationDetailPage() {
             )}
             {attachError && <p className="shrink-0 px-4 pt-3 text-xs text-red-700" role="alert">{attachError}</p>}
 
-            <MessageHistory key={conversation.id} messages={messages} attachMode={attachMode}
-              selectedMessages={selectedMessages} onToggle={toggleMessage} />
+            {targetMessage && (
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-3">
+                <span className="text-xs font-medium text-slate-600">Resultado de búsqueda</span>
+                <Link to={`/inbox/${id}${unreadOnly ? '?unread=1' : ''}`} className="btn-ghost min-h-11 text-xs">
+                  Ver lo más reciente
+                </Link>
+              </div>
+            )}
+            <MessageHistory key={detailKey} messages={messages} attachMode={attachMode}
+              targetMessage={targetMessage} selectedMessages={selectedMessages} onToggle={toggleMessage} />
           </section>
 
           {canReply && (
             <section className="shrink-0 rounded-2xl bg-white p-3">
-              <ChatComposer value={draft} readOnly={busy} onChange={updateDraft} />
+              <ChatComposer value={draft} readOnly={busy} onChange={updateDraft} onSend={send} />
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-1 pt-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <button
@@ -812,27 +839,40 @@ export default function ConversationDetailPage() {
 const FOLLOW_DISTANCE_PX = 48
 
 function MessageHistory({
-  messages, attachMode, selectedMessages, onToggle,
+  messages, attachMode, selectedMessages, onToggle, targetMessage,
 }: {
   messages: ConversationMessage[]
   attachMode: boolean
   selectedMessages: Set<string>
   onToggle: (id: string) => void
+  targetMessage: string | null
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
-  const followingLatest = useRef(true)
+  const targetRef = useRef<HTMLLIElement>(null)
+  const followingLatest = useRef(!targetMessage)
+  const targetLoaded = targetMessage !== null && messages.some(({ id }) => id === targetMessage)
   const lastMessageId = messages.at(-1)?.id
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current
-    if (viewport && followingLatest.current) viewport.scrollTop = viewport.scrollHeight
-  }, [lastMessageId])
+    const target = targetRef.current
+    if (!viewport || !target || !targetLoaded) return
+    const bounds = target.getBoundingClientRect()
+    const offset = bounds.top - viewport.getBoundingClientRect().top
+    viewport.scrollTop += offset - Math.max(16, (viewport.clientHeight - bounds.height) / 2)
+    target.focus({ preventScroll: true })
+  }, [targetLoaded])
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (viewport && !targetMessage && followingLatest.current) viewport.scrollTop = viewport.scrollHeight
+  }, [lastMessageId, targetMessage])
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current
     const list = listRef.current
-    if (!viewport || !list || typeof ResizeObserver === 'undefined') return
+    if (!viewport || !list || targetMessage || typeof ResizeObserver === 'undefined') return
     // Attachments and viewport changes can move the bottom after rendering.
     const observer = new ResizeObserver(() => {
       if (followingLatest.current) viewport.scrollTop = viewport.scrollHeight
@@ -840,7 +880,7 @@ function MessageHistory({
     observer.observe(list)
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [])
+  }, [targetMessage])
 
   return (
     <div
@@ -864,6 +904,7 @@ function MessageHistory({
             attachMode={attachMode}
             selected={selectedMessages.has(message.id)}
             onToggle={() => onToggle(message.id)}
+            targetRef={message.id === targetMessage ? targetRef : undefined}
           />
         ))}
       </ol>
@@ -876,18 +917,24 @@ function Bubble({
   attachMode,
   selected,
   onToggle,
+  targetRef,
 }: {
   message: ConversationMessage
   attachMode?: boolean
   selected?: boolean
   onToggle?: () => void
+  targetRef?: React.Ref<HTMLLIElement>
 }) {
   const isInbound = message.direction === 'in'
   return (
     <li
+      ref={targetRef}
+      tabIndex={targetRef ? -1 : undefined}
+      data-search-target={targetRef ? message.id : undefined}
       className={clsx(
         'flex flex-col gap-1',
         isInbound ? 'items-start' : 'items-end',
+        targetRef && 'rounded-lg bg-amber-50 outline outline-2 outline-amber-400',
       )}
     >
       <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -923,7 +970,17 @@ function Bubble({
           attachMode && selected && 'ring-2 ring-brand-400',
         )}
       >
-        {message.body || (!message.media_urls?.length && '(sin contenido)')}
+        {message.body ? splitChatLinks(message.body).map(({ text, href }, index) => href ? (
+          <a
+            key={index}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium underline underline-offset-2 [overflow-wrap:anywhere]"
+          >
+            {text}<span className="sr-only"> (abre en una pestaña nueva)</span>
+          </a>
+        ) : text) : (!message.media_urls?.length && '(sin contenido)')}
         {message.media_urls?.map((_, i) => <ChatMedia key={message.id + ':' + i} messageId={message.id} index={i} />)}
       </div>
     </li>
@@ -935,11 +992,13 @@ function Bubble({
  * It grows for both line breaks and wrapped text, while the grid keeps the
  * editable field capped at four lines. Beyond that the textarea scrolls.
  */
-function ChatComposer({ value, readOnly, onChange }: {
+function ChatComposer({ value, readOnly, onChange, onSend }: {
   value: string
   readOnly: boolean
   onChange: (value: string) => void
+  onSend: () => Promise<void>
 }) {
+  const composing = useRef(false)
   const shared = 'col-start-1 row-start-1 min-h-10 min-w-0 border-0 px-2 py-2 text-base !leading-6 [overflow-wrap:break-word] lg:text-sm'
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] [grid-template-rows:fit-content(7rem)]">
@@ -955,6 +1014,15 @@ function ChatComposer({ value, readOnly, onChange }: {
         value={value}
         readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
+        onCompositionStart={() => { composing.current = true }}
+        onCompositionEnd={() => { composing.current = false }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || readOnly || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+              composing.current || event.nativeEvent.isComposing || event.keyCode === 229 ||
+              !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return
+          event.preventDefault()
+          if (!event.repeat) void onSend()
+        }}
         rows={1}
         placeholder="Escribe tu respuesta…"
         className={clsx(shared, 'block h-full max-h-28 w-full resize-none overflow-y-auto bg-transparent text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0')}
@@ -970,6 +1038,7 @@ function ConversationRail({
   error,
   search,
   onSearch,
+  targetMessage,
   unreadOnly,
   onClearUnread,
 }: {
@@ -979,16 +1048,12 @@ function ConversationRail({
   error: boolean
   search: string
   onSearch: (value: string) => void
+  targetMessage: string | null
   unreadOnly: boolean
   onClearUnread: () => void
 }) {
-  const needle = search.trim().toLocaleLowerCase()
-  const visible = items.filter((item) => {
-    const name = item.contact?.name ?? ''
-    const number = item.contact?.whatsapp_number ?? ''
-    const matchesSearch = `${name} ${number} ${item.last_message_preview ?? ''}`.toLocaleLowerCase().includes(needle)
-    return matchesSearch && (!unreadOnly || item.unread_count > 0 || item.id === activeId)
-  })
+  const query = search.trim()
+  const visible = items.filter((item) => !unreadOnly || item.unread_count > 0 || item.id === activeId)
 
   return (
     <aside className={clsx('min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white xl:flex xl:w-[260px]', activeId ? 'hidden' : 'flex w-full')}>
@@ -997,7 +1062,7 @@ function ConversationRail({
           <h2 className="text-sm font-semibold text-slate-900">Conversaciones</h2>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
         </div>
-        {unreadOnly && (
+        {unreadOnly && !query && (
           <div className="mt-3 flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-[#246c72]">Sin leer</span>
             <button type="button" onClick={onClearUnread} className="btn-ghost min-h-11">Quitar filtro</button>
@@ -1006,16 +1071,22 @@ function ConversationRail({
         <label className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-400 focus-within:ring-2 focus-within:ring-[#9ec8cb]">
           <Search size={15} />
           <input
+            type="search"
             value={search}
             onChange={(event) => onSearch(event.target.value)}
+            maxLength={MESSAGE_SEARCH_MAX_LENGTH}
             className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"
-            placeholder="Buscar conversación"
-            aria-label="Buscar conversación"
+            placeholder="Buscar mensajes"
+            aria-label="Buscar mensajes"
           />
         </label>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
-        {loading ? (
+        {query.length === 1 ? (
+          <p className="px-3 py-4 text-xs text-slate-500">Escribe al menos dos caracteres.</p>
+        ) : query ? (
+          <MessageSearchResults key={query} query={query} targetId={targetMessage} unreadOnly={unreadOnly} />
+        ) : loading ? (
           <p className="px-3 py-4 text-xs text-slate-500">Cargando conversaciones…</p>
         ) : error && items.length === 0 ? (
           <p className="px-3 py-4 text-xs text-red-700">No se pudo cargar la bandeja.</p>
