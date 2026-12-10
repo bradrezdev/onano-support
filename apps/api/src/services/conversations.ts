@@ -13,6 +13,7 @@ import { normalizePhone } from '@/lib/phone'
 export interface Conversation {
   id: string
   contact_id: string
+  channel?: string
   assigned_agent_id: string | null
   status: 'open' | 'pending' | 'closed'
   finalized_at?: string | null
@@ -527,7 +528,7 @@ export async function findConversationOrThrow(id: string): Promise<Conversation>
   const admin = createSupabaseAdminClient()
   const { data, error } = await admin
     .from('conversations')
-    .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version')
+    .select('id, contact_id, channel, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version')
     .eq('id', id)
     .maybeSingle<Conversation>()
   if (error) throw error

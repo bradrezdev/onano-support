@@ -1,7 +1,8 @@
+import { canReadConversationHistory } from '@/services/conversation-history'
 import { NextResponse } from 'next/server'
 import { requireAllPermissions } from '@/lib/auth'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
-import { canAccessConversation, ConversationError, findConversationOrThrow } from '@/services/conversations'
+import { ConversationError, findConversationOrThrow } from '@/services/conversations'
 
 export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
   const auth = await requireAllPermissions(['conversation.read', 'ticket.read'], request)
@@ -9,14 +10,15 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   const { id } = await ctx.params
   try {
     const conversation = await findConversationOrThrow(id)
-    if (!canAccessConversation(auth.user, conversation)) {
+    if (!(await canReadConversationHistory(auth.user, conversation))) {
       return NextResponse.json({ code: 'forbidden', message: 'No tienes acceso a esta atención' }, { status: 403 })
     }
-    if (conversation.status === 'closed') return NextResponse.json({ data: [] })
-    const { data, error } = await createSupabaseAdminClient().from('tickets')
+    let query = createSupabaseAdminClient().from('tickets')
       .select('id, name').eq('contact_id', conversation.contact_id)
-      .is('deleted_at', null).neq('status', 'closed')
+      .is('deleted_at', null)
       .order('updated_at', { ascending: false }).limit(50)
+    if (conversation.status !== 'closed') query = query.neq('status', 'closed')
+    const { data, error } = await query
     if (error) throw error
     return NextResponse.json({ data: data ?? [] }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {

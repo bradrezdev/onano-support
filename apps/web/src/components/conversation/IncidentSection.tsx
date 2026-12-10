@@ -81,7 +81,7 @@ export function IncidentSection({
   })
   const pending = useConversationSection<{ id: string; name: string }>({
     conversationId,
-    enabled: canRead && !archived,
+    enabled: canRead && (!archived || canLinkExisting),
     path: `/api/conversations/${conversationId}/pending-incidents`,
   })
 
@@ -186,10 +186,10 @@ export function IncidentSection({
     setLinking(true)
     setLinkError(null)
     try {
-      await api.post(`/api/conversations/${conversationId}/tickets`, { ticket_id: id })
+      await api.post(`/api/conversations/${conversationId}/tickets`, { ticket_id: id, ...(archived && { from_archive: true }) })
       setLinkTicketId('')
       section.reload()
-      toast('Incidencia vinculada.', 'success')
+      toast(archived ? 'Conversación vinculada a la incidencia.' : 'Incidencia vinculada.', 'success')
     } catch (err) {
       setLinkError((err as ApiError).message)
     } finally {
@@ -228,7 +228,7 @@ export function IncidentSection({
           {section.error}
         </p>
       ) : section.items.length === 0 ? (
-        <p className="text-sm text-slate-500">Sin incidencias abiertas</p>
+        <p className="text-sm text-slate-500">Sin incidencias vinculadas</p>
       ) : (
         <ul className="mt-2 space-y-3">
           {section.items.map((incident) => (
@@ -270,15 +270,15 @@ export function IncidentSection({
         </ul>
       )}
 
-      {!archived && !section.loading && !section.error && otherPending.length > 0 && (
+      {(!archived || canLinkExisting) && !section.loading && !section.error && otherPending.length > 0 && (
         <div className="space-y-2 pt-2">
           <p className="text-xs font-medium text-amber-800">
-            {otherPending.length === 1 ? 'El cliente tiene otra incidencia pendiente.' : `El cliente tiene ${otherPending.length} incidencias pendientes sin vincular.`}
+            {archived ? 'Vincula este hilo cerrado a una incidencia del cliente.' : otherPending.length === 1 ? 'El cliente tiene otra incidencia pendiente.' : `El cliente tiene ${otherPending.length} incidencias pendientes sin vincular.`}
           </p>
           {canLinkExisting && (
             <div className="flex items-center gap-2">
               <select
-                aria-label="Incidencia pendiente"
+                aria-label={archived ? 'Incidencia del cliente' : 'Incidencia pendiente'}
                 value={linkTicketId}
                 onChange={(e) => setLinkTicketId(e.target.value)}
                 className="input min-w-0 flex-1 text-xs"
@@ -297,6 +297,10 @@ export function IncidentSection({
             </p>
           )}
         </div>
+      )}
+
+      {archived && canLinkExisting && pending.error && (
+        <p role="alert" className="text-sm text-red-700">{pending.error}</p>
       )}
 
       {open && canCreate && (

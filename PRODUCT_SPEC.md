@@ -42,6 +42,13 @@ Ver [flujo y criterios de aceptación](docs/atenciones-whatsapp.md). El CRM mant
 
 ---
 
+### Historial dentro de la atención
+
+- El panel lateral muestra los hilos cerrados del cliente. Soporte puede abrir el historial de un cliente que tiene asignado en una atención activa, aunque otro agente cerrara el hilo anterior. Las notas internas conservan sus propios permisos; el historial no permite añadir notas ni responder.
+- Desde el hilo cerrado se puede vincular una incidencia existente del mismo cliente sin cambiar el responsable, reabrir el chat ni copiar mensajes. Se conservan los permisos de Incidencias y el primer registro del vínculo.
+
+---
+
 ## Ajustes de bandeja móvil y sesión (2026-12-09)
 
 | Requisito | Estado |

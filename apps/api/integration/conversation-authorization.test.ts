@@ -608,6 +608,38 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
 
   // ---------------------------------------------------------------- mensajes
 
+  it('el titular actual abre y vincula un hilo cerrado ajeno sin heredar notas', async () => {
+    const { data: archived, error } = await service.from('conversations')
+      .insert({ contact_id: contactId, assigned_agent_id: agent2Id, status: 'closed', finalized_at: new Date().toISOString() })
+      .select('id').single()
+    if (error) throw error
+    const old = `/api/conversations/${archived.id}`
+    const { error: messageError } = await service.from('messages').insert({
+      conversation_id: archived.id, direction: 'in', body: 'Entrega anterior',
+    })
+    if (messageError) throw messageError
+    const history = await api(agentToken, `/api/conversations/${chatId}/closed-history`)
+    expect(history.status).toBe(200)
+    expect(history.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: archived.id })]))
+    const detail = await api(agentToken, old)
+    expect(detail.status).toBe(200)
+    expect(detail.body.data.messages).toEqual(expect.arrayContaining([expect.objectContaining({ body: 'Entrega anterior' })]))
+    expect((await api(outsiderToken, old)).status).toBe(403)
+    expect((await api(agentToken, `${old}/notes`)).status).toBe(403)
+    expect((await api(agent2Token, `${old}/notes`, { method: 'POST', body: { body: 'No debe guardarse' } })).status).toBe(409)
+
+    const link = { method: 'POST', body: { ticket_id: ticketId, from_archive: true } }
+    expect((await api(outsiderToken, `${old}/tickets`, link)).status).toBe(403)
+    const saved = await api(agentToken, `${old}/tickets`, link)
+    expect(saved.status).toBe(201)
+    expect(saved.body.data).toMatchObject({ conversation_id: archived.id, ticket_id: ticketId, linked_by: agentId })
+    const retry = await api(adminToken, `${old}/tickets`, link)
+    expect(retry.body.data).toEqual(saved.body.data)
+    const linked = await api(agentToken, `${old}/incidents`)
+    expect(linked.status).toBe(200)
+    expect(linked.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: ticketId })]))
+  })
+
   it('busca mensajes individuales con acceso vigente y lleva al hallazgo exacto', async () => {
     // These search fixtures share one synthetic contact but must not compete
     // with its active WhatsApp attention or with one another.

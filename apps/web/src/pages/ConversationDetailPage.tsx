@@ -76,6 +76,7 @@ export default function ConversationDetailPage() {
   const unreadOnly = searchParams.get('unread') === '1'
   const targetMessage = searchParams.get('message') || null
   const requestedArchive = searchParams.get('estado') === 'cerradas'
+  const originId = searchParams.get('origen') || ''
   const detailKey = `${id}:${targetMessage ?? ''}`
   const currentDetailKey = useRef(detailKey)
   useLayoutEffect(() => {
@@ -810,7 +811,16 @@ export default function ConversationDetailPage() {
               targetMessage={targetMessage} selectedMessages={selectedMessages} onToggle={toggleMessage} />
           </section>
 
-          {archived && <p role="status" className="shrink-0 px-3 py-2 text-xs text-slate-600">Atención finalizada. El historial es de solo lectura.</p>}
+          {archived && (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 px-3 py-2 text-xs text-slate-600">
+              <p role="status">Atención finalizada. El historial es de solo lectura.</p>
+              {originId && originId !== id && (
+                <Link className="min-h-8 content-center font-medium text-brand-800 underline" to={`/inbox/${encodeURIComponent(originId)}`}>
+                  Volver a la atención actual
+                </Link>
+              )}
+            </div>
+          )}
           {canReply && !archived && (
             <section className="shrink-0 rounded-2xl bg-white p-3">
               <ChatComposer value={draft} readOnly={busy} onChange={updateDraft} onSend={send} />
@@ -891,7 +901,8 @@ export default function ConversationDetailPage() {
         conversationId={id}
         canReadIncidents={canReadIncidents}
         archived={archived}
-        canLinkExisting={canCreateIncidents && canSeeNotes && !archived}
+        originId={archived ? originId : id}
+        canLinkExisting={canCreateIncidents && (archived || canSeeNotes)}
         canCreateIncidents={canCreateIncidents && !archived}
         canUnlinkIncidents={canUnlinkIncidents && !archived}
         canReadNotes={canSeeNotes}
@@ -1137,12 +1148,15 @@ function ConversationRail({
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
         </div>
         {!query && (
-          <nav aria-label="Estado de las conversaciones" className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-medium">
+          <nav aria-label="Estado de las conversaciones" className="relative mt-2 grid grid-cols-2 px-1 text-xs font-medium">
+            <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 inset-y-1 rounded-full bg-slate-100 ring-1 ring-inset ring-slate-200/60" />
             {([['/inbox', 'Abiertas', !archiveView], ['/inbox?estado=cerradas', 'Cerradas', archiveView]] as const).map(([href, label, selected]) => (
               <Link key={href} to={href} aria-current={selected ? 'page' : undefined}
-                className={clsx('grid min-h-11 place-items-center rounded-lg focus-visible:outline-brand-600',
-                  selected ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-600 hover:bg-white/70')}>
-                {label}
+                className="group relative grid min-h-11 min-w-0 items-center rounded-full px-0.5 focus-visible:outline-brand-600">
+                <span className={clsx('grid min-h-7 place-items-center rounded-full px-2 text-center transition-colors',
+                  selected ? 'bg-white font-semibold text-brand-800 shadow-sm' : 'text-slate-600 group-hover:bg-white/60')}>
+                  {label}
+                </span>
               </Link>
             ))}
           </nav>

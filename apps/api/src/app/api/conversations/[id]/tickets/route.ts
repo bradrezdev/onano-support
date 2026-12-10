@@ -1,14 +1,16 @@
+import { canReadConversationHistory } from '@/services/conversation-history'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireAllPermissions } from '@/lib/auth'
 import { parseJson } from '@/lib/validate'
-import { listLinkedTickets, linkTicketToConversation, LinkError } from '@/services/conversation-links'
-import { canAccessConversation, ConversationError, findConversationOrThrow } from '@/services/conversations'
+import { listLinkedTickets, linkTicketToConversation, linkArchivedAttentionIncident, LinkError } from '@/services/conversation-links'
+import { ConversationError, findConversationOrThrow } from '@/services/conversations'
 
 type Params = { params: Promise<{ id: string }> }
 
 const LinkBody = z.object({
   ticket_id: z.string().uuid(),
+  from_archive: z.literal(true).optional(),
 })
 
 export async function GET(request: Request, ctx: Params) {
@@ -18,7 +20,7 @@ export async function GET(request: Request, ctx: Params) {
 
   try {
     const conversation = await findConversationOrThrow(id)
-    if (!canAccessConversation(auth.user, conversation)) {
+    if (!(await canReadConversationHistory(auth.user, conversation))) {
       return NextResponse.json({ code: 'forbidden', message: 'No tienes acceso a esta atención' }, { status: 403 })
     }
     const data = await listLinkedTickets(id)
@@ -45,7 +47,9 @@ export async function POST(request: Request, ctx: Params) {
   if ('error' in parsed) return parsed.error
 
   try {
-    const link = await linkTicketToConversation(id, parsed.data.ticket_id, auth.user)
+    const link = parsed.data.from_archive
+      ? await linkArchivedAttentionIncident(id, parsed.data.ticket_id, auth.user.id)
+      : await linkTicketToConversation(id, parsed.data.ticket_id, auth.user)
     return NextResponse.json({ data: link }, { status: 201 })
   } catch (err) {
     if (err instanceof LinkError) {

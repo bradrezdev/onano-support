@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import clsx from 'clsx'
 import type { Conversation } from '@/lib/conversations'
 import { IncidentSection } from './IncidentSection'
+import { ClosedConversationHistory } from './ClosedConversationHistory'
 import { NoteSection } from './NoteSection'
 
 /**
@@ -21,6 +22,7 @@ import { NoteSection } from './NoteSection'
 
 export interface ConversationDetailPanelProps {
   archived?: boolean
+  originId?: string
   canLinkExisting?: boolean
   conversation: Conversation | null
   conversationId: string
@@ -56,6 +58,7 @@ export function ConversationDetailPanel({
   canReadNotes,
   canCreateNotes,
   archived,
+  originId,
   canLinkExisting,
   open,
   onClose,
@@ -152,6 +155,8 @@ export function ConversationDetailPanel({
         <dt className="text-slate-600">Responsable</dt>
         <dd className="truncate font-medium">{responsible}</dd>
       </dl>
+
+      {contact?.id && <ClosedConversationHistory key={archived ? 'closed' : 'active'} conversationId={conversationId} originId={originId ?? ''} />}
 
       <IncidentSection
         conversationId={conversationId}

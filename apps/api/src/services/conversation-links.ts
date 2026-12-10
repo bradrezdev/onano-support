@@ -117,6 +117,24 @@ export async function linkTicketToConversation(
   return data
 }
 
+export async function linkArchivedAttentionIncident(conversationId: string, ticketId: string, actorId: string) {
+  const { error, data } = await createSupabaseAdminClient().rpc('link_archived_attention_incident', {
+    p_conversation_id: conversationId, p_ticket_id: ticketId, p_actor_id: actorId,
+  })
+  if (error) {
+    switch (error.code) {
+      case 'C0003': throw new LinkError('conversation_not_found', 'Conversación no encontrada', 404)
+      case '42501': throw new LinkError('forbidden', 'No puedes vincular incidencias a esta atención', 403)
+      case 'C0040': throw new LinkError('conversation_not_archived', 'Esta atención no está cerrada', 409)
+      case 'C0041': throw new LinkError('ticket_not_found', 'No se encontró una incidencia de este cliente', 404)
+      default: throw error
+    }
+  }
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new LinkError('db_error', 'No se pudo vincular la conversación', 500)
+  return row
+}
+
 export async function unlinkTicketFromConversation(
   conversationId: string,
   ticketId: string,
