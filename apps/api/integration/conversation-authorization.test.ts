@@ -609,10 +609,12 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
   // ---------------------------------------------------------------- mensajes
 
   it('busca mensajes individuales con acceso vigente y lleva al hallazgo exacto', async () => {
+    // These search fixtures share one synthetic contact but must not compete
+    // with its active WhatsApp attention or with one another.
     const authorizations = await service.from('conversations').insert([
-      { contact_id: contactId, assigned_agent_id: agentId, status: 'open' },
-      { contact_id: contactId, assigned_agent_id: agent2Id, status: 'open' },
-      { contact_id: contactId, assigned_agent_id: null, status: 'open' },
+      { contact_id: contactId, channel: 'synthetic-auth-search-own', assigned_agent_id: agentId, status: 'open' },
+      { contact_id: contactId, channel: 'synthetic-auth-search-other', assigned_agent_id: agent2Id, status: 'open' },
+      { contact_id: contactId, channel: 'synthetic-auth-search-queue', assigned_agent_id: null, status: 'open' },
     ]).select('id, assigned_agent_id')
     if (authorizations.error) throw authorizations.error
     const own = authorizations.data.find((chat) => chat.assigned_agent_id === agentId)!.id as string
