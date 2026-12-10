@@ -96,6 +96,9 @@ export async function POST(request: Request, ctx: Params) {
       )
     }
 
+    if (conversation.status === 'closed') {
+      return NextResponse.json({ code: 'conversation_finalized', message: 'Esta atención ya finalizó' }, { status: 409 })
+    }
     const incident = await openConversationIncident({
       conversation_id: id,
       actor_id: auth.user.id,

@@ -11,6 +11,11 @@ vi.mock('@/lib/auth', () => ({
   getCurrentUser: vi.fn(),
 }))
 
+vi.mock('@/services/conversations', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/conversations')>(),
+  findConversationOrThrow: async () => ({ status: 'open', assigned_agent_id: 'u-1' }),
+}))
+
 vi.mock('@/services/conversation-links', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/conversation-links')>()
   return {
@@ -128,7 +133,7 @@ describe('POST /api/conversations/[id]/tickets — auth + service', () => {
     expect(res.status).toBe(201)
     const body = (await res.json()) as { data: { ticket_id: string } }
     expect(body.data.ticket_id).toBe(TICKET_UUID)
-    expect(mockLink).toHaveBeenCalledWith(CONV_UUID, TICKET_UUID, 'u-actor')
+    expect(mockLink).toHaveBeenCalledWith(CONV_UUID, TICKET_UUID, expect.objectContaining({ id: 'u-actor' }))
   })
 
   it('maps LinkError 404 ticket_not_found', async () => {

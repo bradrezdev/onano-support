@@ -17,6 +17,7 @@ class QueryMock {
   }
   select(...args: unknown[]) { return this.record('select', args) }
   eq(col: string, val: unknown) { return this.record('eq', [col, val]) }
+  neq(col: string, val: unknown) { return this.record('neq', [col, val]) }
   or(filter: string) { return this.record('or', [filter]) }
   is(col: string, val: unknown) { return this.record('is', [col, val]) }
   not(col: string, op: string, val: unknown) { return this.record('not', [col, op, val]) }

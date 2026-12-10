@@ -76,7 +76,7 @@ suite('Panel de detalle · apertura de incidencias (base real)', () => {
     conversationId = randomUUID()
     otherConversationId = randomUUID()
     await client.query(
-      `insert into public.conversations (id, contact_id) values ($1, $2), ($3, $2)`,
+      `insert into public.conversations (id, contact_id, channel) values ($1, $2, 'whatsapp'), ($3, $2, 'synthetic-secondary-channel')`,
       [conversationId, contactId, otherConversationId],
     )
   })

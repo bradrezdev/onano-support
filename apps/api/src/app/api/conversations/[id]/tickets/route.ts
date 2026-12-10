@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { requirePermission } from '@/lib/auth'
+import { requireAllPermissions } from '@/lib/auth'
 import { parseJson } from '@/lib/validate'
 import { listLinkedTickets, linkTicketToConversation, LinkError } from '@/services/conversation-links'
+import { canAccessConversation, ConversationError, findConversationOrThrow } from '@/services/conversations'
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -11,14 +12,19 @@ const LinkBody = z.object({
 })
 
 export async function GET(request: Request, ctx: Params) {
-  const auth = await requirePermission(['conversation.read'], request)
+  const auth = await requireAllPermissions(['conversation.read', 'ticket.read'], request)
   if ('error' in auth) return auth.error
   const { id } = await ctx.params
 
   try {
+    const conversation = await findConversationOrThrow(id)
+    if (!canAccessConversation(auth.user, conversation)) {
+      return NextResponse.json({ code: 'forbidden', message: 'No tienes acceso a esta atención' }, { status: 403 })
+    }
     const data = await listLinkedTickets(id)
     return NextResponse.json({ data })
   } catch (err) {
+    if (err instanceof ConversationError) return NextResponse.json({ code: err.code, message: err.message }, { status: err.status })
     return NextResponse.json(
       { code: 'db_error', error: 'db_error', message: (err as Error).message },
       { status: 500 },
@@ -31,7 +37,7 @@ export async function GET(request: Request, ctx: Params) {
  * PK (conversation_id, ticket_id). Multiple tickets per conversation allowed.
  */
 export async function POST(request: Request, ctx: Params) {
-  const auth = await requirePermission(['ticket.create'], request)
+  const auth = await requireAllPermissions(['conversation.read', 'ticket.read', 'ticket.create'], request)
   if ('error' in auth) return auth.error
   const { id } = await ctx.params
 
@@ -39,7 +45,7 @@ export async function POST(request: Request, ctx: Params) {
   if ('error' in parsed) return parsed.error
 
   try {
-    const link = await linkTicketToConversation(id, parsed.data.ticket_id, auth.user.id)
+    const link = await linkTicketToConversation(id, parsed.data.ticket_id, auth.user)
     return NextResponse.json({ data: link }, { status: 201 })
   } catch (err) {
     if (err instanceof LinkError) {

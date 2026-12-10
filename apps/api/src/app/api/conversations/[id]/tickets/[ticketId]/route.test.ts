@@ -10,6 +10,11 @@ vi.mock('@/lib/auth', () => ({
   getCurrentUser: vi.fn(),
 }))
 
+vi.mock('@/services/conversations', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/conversations')>(),
+  findConversationOrThrow: async () => ({ status: 'open', assigned_agent_id: 'u-1' }),
+}))
+
 vi.mock('@/services/conversation-links', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/conversation-links')>()
   return {

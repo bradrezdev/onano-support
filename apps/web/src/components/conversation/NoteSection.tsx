@@ -125,7 +125,7 @@ export function NoteSection({ conversationId, canRead, canCreate }: NoteSectionP
         </ol>
       )}
 
-      {open && (
+      {open && canCreate && (
         <form
           className="mt-3 space-y-2"
           onSubmit={(e) => {

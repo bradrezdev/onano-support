@@ -48,6 +48,8 @@ interface ContactDetail {
     last_message_at: string | null
     last_message_preview: string | null
     unread_count: number
+    finalized_at?: string | null
+    assigned_agent?: { display_name: string | null } | null
   }>
   themes: ThemeTouch[]
   counts: {
@@ -218,7 +220,10 @@ export default function ContactDetailPage() {
                         {c.last_message_preview}
                       </div>
                     )}
-                    <div className="text-xs text-slate-500">{c.status}</div>
+                    <div className="text-xs text-slate-500">
+                      {c.status === 'closed' ? 'Atención finalizada' : 'Atención activa'}
+                      {' · '}{c.assigned_agent?.display_name ?? 'Sin responsable'}
+                    </div>
                   </div>
                   {c.unread_count > 0 && (
                     <span className="shrink-0 rounded-full bg-brand-600 px-2 py-0.5 text-xs font-medium text-white">
@@ -226,8 +231,8 @@ export default function ContactDetailPage() {
                     </span>
                   )}
                   <div className="shrink-0 text-xs text-slate-400">
-                    {c.last_message_at
-                      ? formatDistanceToNow(new Date(c.last_message_at), { addSuffix: true })
+                    {c.finalized_at || c.last_message_at
+                      ? new Date(c.finalized_at ?? c.last_message_at!).toLocaleDateString('es-MX')
                       : '—'}
                   </div>
                 </Link>

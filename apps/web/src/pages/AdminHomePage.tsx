@@ -8,7 +8,7 @@ export default function AdminHomePage() {
   const sections = [
     { to: '/users', title: 'Usuarios', description: 'Cuentas del equipo, estado y acceso.', icon: Users, permission: 'admin.viewAccounts' as const },
     { to: '/roles', title: 'Roles y permisos', description: 'Define qué acciones puede realizar cada perfil.', icon: KeyRound, permission: 'admin.manageRoles' as const },
-    { to: '/audit', title: 'Auditoría', description: 'Consulta cambios realizados por el equipo.', icon: ScrollText, permission: 'admin.viewAudit' as const },
+    { to: '/audit?scope=conversation', title: 'Auditoría', description: 'Consulta quién tomó, reasignó o finalizó una atención, y los cambios en incidencias.', icon: ScrollText, permission: 'admin.viewAudit' as const },
     { to: '/categories', title: 'Categorías', description: 'Organiza los tipos de incidencias.', icon: Settings2, permission: 'category.create' as const },
     { to: '/themes', title: 'Proyectos y etapas', description: 'Configura los flujos de trabajo.', icon: ShieldCheck, permission: 'theme.create' as const },
   ].filter((item) => canWith(profile, item.permission))

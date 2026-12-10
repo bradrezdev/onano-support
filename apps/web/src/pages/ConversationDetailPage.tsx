@@ -491,17 +491,53 @@ export default function ConversationDetailPage() {
   const messages = detail?.messages ?? []
   const role = profile?.role_key ?? profile?.role
   const elevated = role === 'admin' || role === 'supervisor'
+  const archived = conversation?.status === 'closed'
+  const canFinalize = Boolean(conversation && !searchParams.has('message') && !archived && canReply &&
+    (elevated || conversation.assigned_agent_id === profile?.id))
   const canSeeNotes = canReadNotes && (elevated || Boolean(profile && conversation?.assigned_agent_id === profile.id))
-  const isUnassigned = conversation?.assigned_agent_id === null
-  const canAttach = canWith(profile, 'ticket.reply')
-  const showTransfer = canReassign && agents.length > 0
+  const isUnassigned = !archived && conversation?.assigned_agent_id === null
+  const canAttach = !archived && canWith(profile, 'ticket.reply')
+  const showTransfer = !archived && canReassign && agents.length > 0
   const helpRecipients = agents.filter((agent) => {
     const recipientRole = agent.role_key ?? agent.role
     return recipientRole === 'supervisor' || (role !== 'soporte' && recipientRole === 'admin')
   })
 
-  const showHelp = canEscalate && !isUnassigned &&
+  const showHelp = !archived && canEscalate && !isUnassigned &&
     (elevated || conversation?.assigned_agent_id === profile?.id) && helpRecipients.length > 0
+
+  async function finalize() {
+    if (!conversation || !canFinalize || busy) return
+    if (!window.confirm('¿Finalizar esta atención? Se guardará en el historial. Las incidencias pendientes seguirán abiertas.')) return
+    setBusy(true)
+    setActionError(null)
+    try {
+      const { data } = await api.post<{ data: { finalized_at: string } }>(`/api/conversations/${id}/finalize`, {
+        expected_version: conversation.assignment_version,
+        last_message_at: conversation.last_message_at,
+      })
+      if (currentId.current !== id) return
+      setDetail((prev) => prev && ({
+        ...prev,
+        conversation: { ...prev.conversation, status: 'closed', unread_count: 0, finalized_at: data.finalized_at },
+      }))
+      setActionsOpen(false)
+      setAttachMode(false)
+      setInboxItems((previous) => previous.filter((item) => item.id !== id))
+      window.dispatchEvent(new Event(CONVERSATION_READ_EVENT))
+      toast('Atención finalizada.', 'success')
+    } catch (err) {
+      if (currentId.current !== id) return
+      if (err instanceof ApiError && err.status === 409 && err.code === 'version_conflict') {
+        await load()
+        setActionError('La atención cambió. Revisa los últimos mensajes antes de finalizar.')
+      } else {
+        setActionError((err as Error).message)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 min-w-0 gap-3 overflow-hidden">
@@ -572,7 +608,7 @@ export default function ConversationDetailPage() {
               <span className="hidden sm:inline">Detalles</span>
             </button>
 
-            {(canAttach || showTransfer || showHelp) && (
+            {(canAttach || showTransfer || showHelp || canFinalize) && (
               <div ref={actionsRef} className="relative shrink-0">
                 <button
                   type="button"
@@ -607,6 +643,11 @@ export default function ConversationDetailPage() {
                       </button>
                     )}
 
+                    {canFinalize && (
+                      <button type="button" onClick={() => void finalize()} disabled={busy} className="btn-ghost w-full justify-start text-sm">
+                        Finalizar atención
+                      </button>
+                    )}
                     {showHelp && (
                       <select
                         value=""
@@ -715,7 +756,8 @@ export default function ConversationDetailPage() {
               selectedMessages={selectedMessages} onToggle={toggleMessage} />
           </section>
 
-          {canReply && (
+          {archived && <p role="status" className="shrink-0 px-3 py-2 text-xs text-slate-600">Atención finalizada. El historial es de solo lectura.</p>}
+          {canReply && !archived && (
             <section className="shrink-0 rounded-2xl bg-white p-3">
               <ChatComposer value={draft} readOnly={busy} onChange={updateDraft} />
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-1 pt-2">
@@ -794,10 +836,12 @@ export default function ConversationDetailPage() {
         conversation={conversation}
         conversationId={id}
         canReadIncidents={canReadIncidents}
-        canCreateIncidents={canCreateIncidents}
-        canUnlinkIncidents={canUnlinkIncidents}
+        archived={archived}
+        canLinkExisting={canCreateIncidents && canSeeNotes && !archived}
+        canCreateIncidents={canCreateIncidents && !archived}
+        canUnlinkIncidents={canUnlinkIncidents && !archived}
         canReadNotes={canSeeNotes}
-        canCreateNotes={canCreateNotes && canSeeNotes}
+        canCreateNotes={canCreateNotes && canSeeNotes && !archived}
         open={panelOpen}
         onClose={() => {
           setPanelOpen(false)
@@ -1078,7 +1122,7 @@ function initialsOf(name: string | null | undefined) {
 }
 
 function statusLabel(status: Conversation['status']) {
-  return status === 'open' ? 'Abierta' : status === 'pending' ? 'Pendiente' : 'Cerrada'
+  return status === 'open' ? 'Abierta' : status === 'pending' ? 'Pendiente' : 'Finalizada'
 }
 
 function ChatMedia({messageId, index}: {messageId: string; index: number}) {

@@ -20,6 +20,8 @@ import { NoteSection } from './NoteSection'
  */
 
 export interface ConversationDetailPanelProps {
+  archived?: boolean
+  canLinkExisting?: boolean
   conversation: Conversation | null
   conversationId: string
   canReadIncidents: boolean
@@ -53,6 +55,8 @@ export function ConversationDetailPanel({
   canUnlinkIncidents,
   canReadNotes,
   canCreateNotes,
+  archived,
+  canLinkExisting,
   open,
   onClose,
 }: ConversationDetailPanelProps) {
@@ -154,6 +158,8 @@ export function ConversationDetailPanel({
         canRead={canReadIncidents}
         canCreate={canCreateIncidents}
         canUnlink={canUnlinkIncidents}
+        archived={archived}
+        canLinkExisting={canLinkExisting}
       />
 
       <NoteSection

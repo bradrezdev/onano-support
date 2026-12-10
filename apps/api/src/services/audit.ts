@@ -1,8 +1,7 @@
 /**
  * Audit trail (A1 + recommendation 4).
  *
- * Reads ticket_history — the append-only log every mutation already writes —
- * and adds the conversation side, which has no history table yet.
+ * Reads the append-only ticket and conversation logs.
  *
  * This module is READ-ONLY by construction: there is no write function here.
  * The black box works only if nobody can alter it, so writes go straight to
@@ -95,84 +94,59 @@ interface TicketHistoryJoined {
   tickets: { id: string; name: string } | null
 }
 
-/**
- * Conversations have no history table, so the audit synthesizes entries from
- * the current state: who owns it and whether an escalation is pending. It is
- * a snapshot, not a change log — the shape differs from ticket_history on
- * purpose so nobody reads it as one.
- */
+type AttentionAuditRow = {
+  id: string
+  conversation_id: string
+  actor_id: string
+  reason: string
+  action: 'assigned' | 'reassigned' | 'closed' | null
+  previous_assignee_id: string | null
+  new_assignee_id: string | null
+  created_at: string
+  conversation: { contact: { name: string | null; whatsapp_number: string } | null } | null
+}
+
 async function listConversationAudit(
   filter: { action?: AuditAction; actor_id?: string },
   page: number,
   limit: number,
 ): Promise<AuditEntry[]> {
   const admin = createSupabaseAdminClient()
-  let q = admin
-    .from('conversations')
-    .select(
-      'id, assigned_agent_id, escalated_to_id, escalated_by_id, escalated_at, created_at, ' +
-        'profiles!conversations_assigned_agent_id_fkey(id, display_name, role), ' +
-        'contacts!conversations_contact_id_fkey(whatsapp_number, name)',
-    )
-    .order('last_message_at', { ascending: false, nullsFirst: false })
+  let q = admin.from('conversation_audit_log')
+    .select('id, conversation_id, actor_id, reason, action, previous_assignee_id, new_assignee_id, created_at, conversation:conversations(contact:contacts(name, whatsapp_number))')
+    .order('created_at', { ascending: false }).order('id', { ascending: false })
     .range((page - 1) * limit, page * limit - 1)
+  if (filter.actor_id) q = q.eq('actor_id', filter.actor_id)
+  if (filter.action === 'assigned') q = q.or('action.eq.assigned,and(action.is.null,reason.eq.take)')
+  else if (filter.action === 'closed') q = q.eq('action', 'closed')
+  else if (filter.action === 'reassigned') q = q.or('action.eq.reassigned,and(action.is.null,reason.neq.take)')
+  else if (filter.action) return []
 
   const { data, error } = await q
   if (error) throw error
-
-  const rows = (data ?? []) as unknown as ConversationJoined[]
-
-  return rows.flatMap<AuditEntry>((row) => {
-    const owner = row.profiles
-    const contact = row.contacts
-    const label = contact?.name ?? contact?.whatsapp_number ?? row.id
-    const out: AuditEntry[] = []
-
-    if (owner && WATCHED_ROLES.includes(owner.role)) {
-      out.push({
-        id: `${row.id}:owned`,
-        scope: 'conversation',
-        action: 'assigned',
-        actor_id: owner.id,
-        actor_name: owner.display_name,
-        actor_role: owner.role,
-        target_id: row.id,
-        target_label: label,
-        from_value: null,
-        to_value: { assigned_agent_id: owner.id },
-        created_at: row.created_at,
-      })
+  const rows = (data ?? []) as unknown as AttentionAuditRow[]
+  if (!rows.length) return []
+  const ids = [...new Set(rows.flatMap(row => [row.actor_id, row.previous_assignee_id, row.new_assignee_id])
+    .filter((id): id is string => Boolean(id)))]
+  const { data: profiles, error: profilesError } = await admin.from('profiles')
+    .select('id, display_name, role_key').in('id', ids)
+  if (profilesError) throw profilesError
+  const typedProfiles = (profiles ?? []) as Array<{ id: string; display_name: string | null; role_key: string }>
+  const people = new Map(typedProfiles.map(p => [p.id, p]))
+  const owner = (id: string | null) => id ? people.get(id)?.display_name ?? null : null
+  return rows.map(row => {
+    const action = row.action ?? (row.reason === 'take' ? 'assigned' : 'reassigned')
+    const person = people.get(row.actor_id)
+    const contact = row.conversation?.contact
+    return {
+      id: row.id, scope: 'conversation', action,
+      actor_id: row.actor_id, actor_name: person?.display_name ?? null, actor_role: person?.role_key ?? 'unknown',
+      target_id: row.conversation_id, target_label: contact?.name ?? contact?.whatsapp_number ?? null,
+      from_value: { responsable: owner(row.previous_assignee_id) },
+      to_value: { responsable: owner(row.new_assignee_id), ...(action === 'reassigned' ? { motivo: row.reason } : {}) },
+      created_at: row.created_at,
     }
-
-    if (row.escalated_to_id) {
-      out.push({
-        id: `${row.id}:escalated`,
-        scope: 'conversation',
-        action: 'reassigned',
-        actor_id: row.escalated_by_id ?? '',
-        actor_name: null,
-        actor_role: 'soporte',
-        target_id: row.id,
-        target_label: label,
-        from_value: null,
-        to_value: { escalated_to_id: row.escalated_to_id },
-        created_at: row.escalated_at ?? row.created_at,
-      })
-    }
-
-    return out
   })
-}
-
-interface ConversationJoined {
-  id: string
-  assigned_agent_id: string | null
-  escalated_to_id: string | null
-  escalated_by_id: string | null
-  escalated_at: string | null
-  created_at: string
-  profiles: { id: string; display_name: string | null; role: string } | null
-  contacts: { whatsapp_number: string; name: string | null } | null
 }
 
 function toAuditEntry(row: TicketHistoryJoined): AuditEntry {
