@@ -14,7 +14,16 @@ interface SearchHit {
   whatsapp_number: string | null
 }
 
+interface ContactHit {
+  id: string
+  status: 'open' | 'pending' | 'closed'
+  last_message_at: string | null
+  finalized_at: string | null
+  contact: { id: string; name: string; whatsapp_number: string }
+}
+
 interface SearchPage {
+  conversations?: ContactHit[]
   items: SearchHit[]
   next_cursor: string | null
 }
@@ -22,11 +31,13 @@ interface SearchPage {
 const dateTime = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' })
 
 /** Mounted with a fresh key for each query so old results never flash for new text. */
-export function MessageSearchResults({ query, targetId, unreadOnly }: {
+export function MessageSearchResults({ query, targetId, activeId, unreadOnly }: {
   query: string
   targetId: string | null
+  activeId: string
   unreadOnly: boolean
 }) {
+  const [matches, setMatches] = useState<ContactHit[]>([])
   const [items, setItems] = useState<SearchHit[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -44,6 +55,7 @@ export function MessageSearchResults({ query, targetId, unreadOnly }: {
     try {
       const { data } = await apiFetch<{ data: SearchPage }>(`/api/conversations/search?${params}`, { signal: controller.signal })
       if (controller.signal.aborted) return
+      if (!after) setMatches(data.conversations ?? [])
       setItems((previous) => {
         if (!after) return data.items
         const known = new Set(previous.map((item) => item.id))
@@ -68,7 +80,35 @@ export function MessageSearchResults({ query, targetId, unreadOnly }: {
   }, [query])
 
   return (
-    <section aria-label="Resultados de mensajes">
+    <>
+      {matches.length > 0 && (
+        <section aria-label="Conversaciones por cliente" className="mb-3 border-b border-slate-100 pb-2">
+          <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Conversaciones por cliente</h3>
+          <ul>
+            {matches.map((item) => {
+              const closed = item.status === 'closed'
+              const at = item.finalized_at ?? item.last_message_at
+              const suffix = closed ? '?estado=cerradas' : unreadOnly ? '?unread=1' : ''
+              return (
+                <li key={item.id}>
+                  <Link to={`/inbox/${item.id}${suffix}`}
+                    aria-current={item.id === activeId && !targetId ? 'page' : undefined}
+                    className="block rounded-xl px-3 py-2.5 hover:bg-slate-50 focus-visible:outline-brand-600"
+                  >
+                    <span className="block truncate text-sm font-medium text-slate-800">{item.contact.name}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">
+                      {closed ? 'Cerrada' : 'Abierta'} · {item.contact.whatsapp_number}
+                      {at && <> · <time dateTime={at}>{dateTime.format(new Date(at))}</time></>}
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+      <section aria-label="Resultados de mensajes">
+        {items.length > 0 && <h3 className="px-3 py-2 text-xs font-semibold text-slate-500">Mensajes</h3>}
       {items.length > 0 && (
         <ul className="space-y-1">
           {items.map((item) => {
@@ -111,6 +151,7 @@ export function MessageSearchResults({ query, targetId, unreadOnly }: {
           Cargar más mensajes
         </button>
       )}
-    </section>
+      </section>
+    </>
   )
 }

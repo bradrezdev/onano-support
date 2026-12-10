@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
+  Archive,
   ArrowLeft,
+  ChevronRight,
   AlertTriangle,
   MessageSquare,
   Ticket as TicketIcon,
@@ -42,15 +44,7 @@ interface ContactDetail {
   }
   tickets: TicketRow[]
   major_incidents: TicketRow[]
-  conversations: Array<{
-    id: string
-    status: string
-    last_message_at: string | null
-    last_message_preview: string | null
-    unread_count: number
-    finalized_at?: string | null
-    assigned_agent?: { display_name: string | null } | null
-  }>
+  conversations: ContactConversation[]
   themes: ThemeTouch[]
   counts: {
     tickets_total: number
@@ -58,6 +52,16 @@ interface ContactDetail {
     major_total: number
     conversations_total: number
   }
+}
+
+interface ContactConversation {
+  id: string
+  status: string
+  last_message_at: string | null
+  last_message_preview: string | null
+  unread_count: number
+  finalized_at?: string | null
+  assigned_agent?: { display_name: string | null } | null
 }
 
 /**
@@ -109,6 +113,10 @@ export default function ContactDetailPage() {
   if (!detail) return null
 
   const { contact, tickets, major_incidents, conversations, themes, counts } = detail
+  const activeThreads = conversations.filter(({ status }) => status !== 'closed')
+  const closedThreads = conversations
+    .filter(({ status }) => status === 'closed')
+    .sort((a, b) => threadTimestamp(b) - threadTimestamp(a))
 
   return (
     <div className="space-y-5">
@@ -145,6 +153,41 @@ export default function ContactDetailPage() {
         />
         <Stat label="Conversaciones" value={counts.conversations_total} />
       </div>
+
+      {activeThreads.length > 0 && (
+        <section className="space-y-2" aria-labelledby="contact-active-conversations">
+          <h2 id="contact-active-conversations" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <span className="rounded bg-brand-50 p-1 text-brand-700">
+              <MessageSquare size={14} aria-hidden />
+            </span>
+            Conversaciones activas
+          </h2>
+          <ul className="card divide-y divide-slate-100">
+            {activeThreads.map((thread) => <ConversationListRow key={thread.id} thread={thread} />)}
+          </ul>
+        </section>
+      )}
+
+      <section className="space-y-2" aria-labelledby="contact-closed-conversations">
+        <h2 id="contact-closed-conversations" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <span className="rounded bg-slate-100 p-1 text-slate-600">
+            <Archive size={14} aria-hidden />
+          </span>
+          Conversaciones cerradas
+        </h2>
+        {closedThreads.length > 0 ? (
+          <>
+            <p className="text-sm text-slate-500">
+              Abre una conversación para consultar sus mensajes, notas e incidencias vinculadas, según tus permisos.
+            </p>
+            <ul className="card divide-y divide-slate-100">
+              {closedThreads.map((thread) => <ConversationListRow key={thread.id} thread={thread} />)}
+            </ul>
+          </>
+        ) : (
+          <p className="card px-4 py-3 text-sm text-slate-500">No hay conversaciones cerradas para mostrar.</p>
+        )}
+      </section>
 
       {major_incidents.length > 0 && (
         <section className="space-y-2">
@@ -199,55 +242,52 @@ export default function ContactDetailPage() {
         </section>
       )}
 
-      {conversations.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <span className="rounded bg-brand-50 p-1 text-brand-700">
-              <MessageSquare size={14} />
-            </span>
-            Conversaciones
-          </h2>
-          <ul className="card divide-y divide-slate-100">
-            {conversations.map((c) => (
-              <li key={c.id}>
-                <Link
-                  to={`/inbox/${c.id}`}
-                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
-                >
-                  <div className="min-w-0 flex-1">
-                    {c.last_message_preview && (
-                      <div className="truncate text-sm text-slate-700">
-                        {c.last_message_preview}
-                      </div>
-                    )}
-                    <div className="text-xs text-slate-500">
-                      {c.status === 'closed' ? 'Atención finalizada' : 'Atención activa'}
-                      {' · '}{c.assigned_agent?.display_name ?? 'Sin responsable'}
-                    </div>
-                  </div>
-                  {c.unread_count > 0 && (
-                    <span className="shrink-0 rounded-full bg-brand-600 px-2 py-0.5 text-xs font-medium text-white">
-                      {c.unread_count}
-                    </span>
-                  )}
-                  <div className="shrink-0 text-xs text-slate-400">
-                    {c.finalized_at || c.last_message_at
-                      ? new Date(c.finalized_at ?? c.last_message_at!).toLocaleDateString('es-MX')
-                      : '—'}
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {tickets.length === 0 && conversations.length === 0 && (
-        <div className="card p-6 text-sm text-slate-500">
-          Este cliente todavía no tiene incidencias ni conversaciones.
-        </div>
-      )}
     </div>
+  )
+}
+
+function threadDate(thread: ContactConversation) {
+  return (thread.status === 'closed' && thread.finalized_at) || thread.last_message_at
+}
+
+function threadTimestamp(thread: ContactConversation) {
+  const date = threadDate(thread)
+  return date ? Date.parse(date) || 0 : 0
+}
+
+const conversationDateFormat = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium' })
+
+function ConversationListRow({ thread }: { thread: ContactConversation }) {
+  const archived = thread.status === 'closed'
+  const date = threadDate(thread)
+  return (
+    <li>
+      <Link
+        to={`/inbox/${thread.id}${archived ? '?estado=cerradas' : ''}`}
+        className="flex min-h-11 items-center gap-3 rounded-lg px-4 py-3 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600"
+      >
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="truncate text-sm font-medium text-slate-800">
+            {thread.last_message_preview || (archived ? 'Ver conversación cerrada' : 'Ver conversación activa')}
+          </p>
+          <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500">
+            <span>{thread.assigned_agent?.display_name ?? 'Sin responsable'}</span>
+            {date && (
+              <span>
+                {archived && thread.finalized_at ? 'Cerrada: ' : 'Último mensaje: '}
+                <time dateTime={date}>{conversationDateFormat.format(new Date(date))}</time>
+              </span>
+            )}
+          </p>
+        </div>
+        {!archived && thread.unread_count > 0 && (
+          <span aria-label={`${thread.unread_count} sin leer`} className="shrink-0 rounded-full bg-brand-600 px-2 py-0.5 text-xs font-medium text-white">
+            {thread.unread_count}
+          </span>
+        )}
+        <ChevronRight size={16} className="shrink-0 text-slate-400" aria-hidden />
+      </Link>
+    </li>
   )
 }
 

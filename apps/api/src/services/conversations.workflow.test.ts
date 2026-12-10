@@ -277,58 +277,61 @@ describe('takeConversation', () => {
 
 describe('escalateConversation (W3)', () => {
   const support = { id: 'sop-1', role_key: 'soporte' }
+  const supervisor = { id: 'sup-1', display_name: 'Ana', suspended_at: null, deleted_at: null, role_key: 'supervisor' }
+  const openChat = { id: 'cv-1', status: 'open', assigned_agent_id: support.id }
+  const linked = () => setNextFrom({ data: { supervisor_id: supervisor.id } })
+
+  it('does not look for a fallback recipient without a team link', async () => {
+    setNextFrom({ data: null })
+    await expect(conversations.escalateConversation('cv-1', 'any', support))
+      .rejects.toMatchObject({ code: 'supervisor_not_configured', status: 409 })
+    expect(mockAdmin.from.mock.calls).toEqual([['support_supervisors']])
+  })
 
   it.each([
-    { role: 'admin', role_key: 'admin' },
-    { role: 'soporte', role_key: 'soporte' },
-    { role: 'supervisor', role_key: 'coordinacion' },
-  ])('rejects $role_key as a recipient for Soporte without writing', async (recipient) => {
-    setNextFrom({
-      data: { id: 'u-9', suspended_at: null, deleted_at: null, ...recipient },
-      error: null,
-    })
-
-    await expect(conversations.escalateConversation('cv-1', 'u-9', support))
-      .rejects.toMatchObject({ code: 'forbidden', status: 403 })
-    expect(mockAdmin.from.mock.calls).toEqual([['profiles']])
+    { role_key: 'admin' }, { role_key: 'soporte' }, { role_key: 'coordinacion' },
+    { suspended_at: '2026-01-01' }, { deleted_at: '2026-01-01' },
+  ])('rejects an inactive or non-supervisor team member: %j', async (change) => {
+    linked()
+    setNextFrom({ data: { ...supervisor, ...change } })
+    await expect(conversations.escalateConversation('cv-1', null, support))
+      .rejects.toMatchObject({ code: 'supervisor_not_configured', status: 409 })
+    expect(mockAdmin.from.mock.calls).toEqual([['support_supervisors'], ['profiles']])
   })
 
-  it('refuses an inactive target', async () => {
-    setNextFrom({ data: { id: 'u-9', suspended_at: '2026-01-01', deleted_at: null, role_key: 'supervisor' }, error: null })
-    await expect(
-      conversations.escalateConversation('cv-1', 'u-9', support),
-    ).rejects.toMatchObject({ code: 'assignee_inactive' })
+  it('ignores a client-supplied destination and preserves ownership', async () => {
+    const team = linked()
+    const profile = setNextFrom({ data: supervisor })
+    const update = setNextFrom({ data: openChat })
+    const result = await conversations.escalateConversation('cv-1', 'different-user', support)
+    expect(team.ops).toContainEqual({ op: 'eq', args: ['support_id', support.id] })
+    expect(profile.ops).toContainEqual({ op: 'eq', args: ['id', supervisor.id] })
+    expect(update.ops).toContainEqual({ op: 'eq', args: ['assigned_agent_id', support.id] })
+    expect(update.ops).toContainEqual({ op: 'is', args: ['escalated_to_id', null] })
+    expect(update.ops).toContainEqual({ op: 'neq', args: ['status', 'closed'] })
+    expect(update.ops.find((op) => op.op === 'update')?.args[0]).toEqual({
+      escalated_to_id: supervisor.id, escalated_by_id: support.id, escalated_at: expect.any(String),
+    })
+    expect(result).toEqual({ conversation: openChat, escalated_to: supervisor.id, supervisor_name: 'Ana' })
   })
 
-  it('records the ask without transferring ownership', async () => {
-    setNextFrom({ data: { id: 'sup-1', suspended_at: null, deleted_at: null, role: 'soporte', role_key: 'supervisor' }, error: null })
-    const updateQ = setNextFrom({
-      data: {
-        id: 'cv-1',
-        contact_id: 'ct-1',
-        assigned_agent_id: 'sop-1',
-        status: 'open',
-        last_message_at: null,
-        last_message_preview: null,
-        unread_count: 0,
-        created_at: '2026-01-01',
-      },
-      error: null,
-    })
+  it.each([
+    [openChat, 'support_request_pending'],
+    [{ ...openChat, assigned_agent_id: 'new-holder' }, 'forbidden'],
+    [{ ...openChat, status: 'closed' }, 'conversation_finalized'],
+  ] as const)('does not overwrite when update preconditions fail', async (latest, code) => {
+    linked()
+    setNextFrom({ data: supervisor })
+    setNextFrom({ data: null })
+    setNextFrom({ data: latest })
+    await expect(conversations.escalateConversation('cv-1', null, support)).rejects.toMatchObject({ code })
+  })
 
-    const { conversation, escalated_to } = await conversations.escalateConversation(
-      'cv-1',
-      'sup-1',
-      support,
-    )
-
-    const written = updateQ.ops.find((o) => o.op === 'update')?.args[0] as Record<string, unknown>
-    expect(written.escalated_to_id).toBe('sup-1')
-    expect(written.escalated_by_id).toBe('sop-1')
-    expect(written.escalated_at).toEqual(expect.any(String))
-    // Ownership is untouched — an ask is not a handover.
-    expect(written.assigned_agent_id).toBeUndefined()
-    expect(conversation.assigned_agent_id).toBe('sop-1')
-    expect(escalated_to).toBe('sup-1')
+  it('preserves a privileged role’s explicitly granted recipient workflow', async () => {
+    setNextFrom({ data: supervisor })
+    setNextFrom({ data: openChat })
+    await expect(conversations.escalateConversation('cv-1', supervisor.id, { id: 'admin', role_key: 'admin' }))
+      .resolves.toMatchObject({ escalated_to: supervisor.id })
+    expect(mockAdmin.from.mock.calls).toEqual([['profiles'], ['conversations']])
   })
 })

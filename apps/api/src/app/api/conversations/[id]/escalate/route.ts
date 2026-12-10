@@ -13,7 +13,7 @@ const EscalateBody = z.object({
 /**
  * POST /api/conversations/:id/escalate — W3, "pedir apoyo".
  *
- * Soporte asks an active supervisor for help. Ownership does NOT transfer: the
+ * Soporte asks their assigned active supervisor for help. Ownership does NOT transfer: the
  * escalation is a request, and the UI shows a banner until it is answered.
  */
 export async function POST(request: Request, ctx: Params) {
@@ -30,11 +30,14 @@ export async function POST(request: Request, ctx: Params) {
     return NextResponse.json({ code: 'db_error', message: (err as Error).message }, { status: 500 })
   }
 
-  const parsed = await parseJson(request, EscalateBody)
-  if ('error' in parsed) return parsed.error
-
   try {
-    const result = await escalateConversation(id, parsed.data.to_user_id, auth.user)
+    let recipient: string | null = null
+    if (auth.user.role_key !== 'soporte') {
+      const parsed = await parseJson(request, EscalateBody)
+      if ('error' in parsed) return parsed.error
+      recipient = parsed.data.to_user_id
+    }
+    const result = await escalateConversation(id, recipient, auth.user)
     return NextResponse.json({ data: result })
   } catch (err) {
     if (err instanceof ConversationError) {

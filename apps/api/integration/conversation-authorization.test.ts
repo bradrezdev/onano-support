@@ -660,6 +660,15 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
     expect(located.status).toBe(200)
     expect(located.body.data.messages.some((message: { id: string }) => message.id === anchor)).toBe(true)
     expect((await api(agent2Token, path)).status).toBe(403)
+    // Searching the contact name is distinct from searching message content.
+    const contactSearch = await api(agentToken, `/api/conversations/search?q=${encodeURIComponent('CLIENTE DE CONTROLES')}`)
+    expect(contactSearch.status).toBe(200)
+    const byContact = contactSearch.body.data.conversations as Array<{ id: string; contact: { id: string } }>
+    const found = byContact.filter((item) => item.contact.id === contactId).map((item) => item.id)
+    expect(found).toContain(own)
+    expect(found).toContain(queue)
+    expect(found).not.toContain(other)
+
     const wrongConversation = await api(agent2Token, `/api/conversations/${other}?message=${anchor}`)
     expect(wrongConversation.status).toBe(404)
     expect(wrongConversation.body.code).toBe('message_not_found')

@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { permission, rpc } = vi.hoisted(() => ({ permission: vi.fn(), rpc: vi.fn() }))
+const { permission, rpc, from } = vi.hoisted(() => ({ permission: vi.fn(), rpc: vi.fn(), from: vi.fn() }))
 
 vi.mock('@/lib/auth', () => ({ requirePermission: permission }))
-vi.mock('@/lib/supabase/admin', () => ({ createSupabaseAdminClient: () => ({ rpc }) }))
+vi.mock('@/lib/supabase/admin', () => ({ createSupabaseAdminClient: () => ({ rpc, from }) }))
 
 const { GET } = await import('./route')
 
 const actorId = 'aaaaaaa1-0000-4000-8000-000000000000'
+const contactQuery = {
+  select: vi.fn(), filter: vi.fn(), order: vi.fn(), limit: vi.fn(), or: vi.fn(),
+  then: (resolve: (value: unknown) => void) => { resolve({ data: [{ id: 'customer-thread' }], error: null }) },
+}
 const firstCursorDate = '2026-01-01T12:00:00.123456+00:00'
 
 function search(q: string, cursor?: string) {
@@ -21,6 +25,12 @@ beforeEach(() => {
   vi.resetAllMocks()
   permission.mockResolvedValue({ user: { id: actorId, role: 'admin', role_key: 'custom_role' } })
   rpc.mockResolvedValue({ data: [], error: null })
+  from.mockReturnValue(contactQuery)
+  contactQuery.select.mockReturnThis()
+  contactQuery.filter.mockReturnThis()
+  contactQuery.order.mockReturnThis()
+  contactQuery.limit.mockReturnThis()
+  contactQuery.or.mockReturnThis()
 })
 
 describe('GET /api/conversations/search', () => {
@@ -52,6 +62,16 @@ describe('GET /api/conversations/search', () => {
     permission.mockResolvedValue({ user: { id: actorId, role: 'soporte', role_key: 'supervisor' } })
     await search('hola')
     expect(rpc).toHaveBeenLastCalledWith('search_conversation_messages', expect.objectContaining({ p_privileged: true }))
+  })
+
+  it('matches contact names literally in readable conversations on the first page', async () => {
+    const response = await search('Alejandra (MX).*')
+    expect((await response.json()).data.conversations).toEqual([{ id: 'customer-thread' }])
+    expect(from).toHaveBeenCalledWith('conversations')
+    expect(contactQuery.select).toHaveBeenCalledWith(expect.stringContaining('contacts!inner'))
+    expect(contactQuery.filter).toHaveBeenCalledWith('contact.name', 'imatch', 'Alejandra \\(MX\\)\\.\\*')
+    expect(contactQuery.or).toHaveBeenCalledWith(`assigned_agent_id.eq.${actorId},and(assigned_agent_id.is.null,status.neq.closed)`)
+    expect(contactQuery.limit).toHaveBeenCalledWith(20)
   })
 
   it('paginates by timestamp and message id, preserving microseconds', async () => {

@@ -228,6 +228,7 @@ describe('ConversationDetailPage — reassign', () => {
     await renderLoaded()
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
+    fireEvent.click(screen.getByRole('button', { name: 'Reasignar' }))
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
     })
@@ -247,6 +248,7 @@ describe('ConversationDetailPage — reassign', () => {
     await renderLoaded()
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
+    fireEvent.click(screen.getByRole('button', { name: 'Reasignar' }))
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
     })
@@ -273,6 +275,7 @@ describe('ConversationDetailPage — reassign', () => {
     await renderLoaded()
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
+    fireEvent.click(screen.getByRole('button', { name: 'Reasignar' }))
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
     })
@@ -540,23 +543,31 @@ describe('ConversationDetailPage — el chat se actualiza solo', () => {
 
 
 describe('ConversationDetailPage — pedir apoyo como Soporte', () => {
-  it('offers only supervisors and sends the request to the selected supervisor', async () => {
+  it('sends directly to the assigned supervisor, without offering a picker', async () => {
     store.profile = {
-      id: 'agent-1',
-      role: 'soporte',
-      role_key: 'soporte',
+      id: 'agent-1', role: 'soporte', role_key: 'soporte',
       permissions: ['conversation.escalate'],
     }
-    mockedApi.post.mockResolvedValue({ data: {} })
+    mockedApi.post.mockResolvedValue({ data: { supervisor_name: 'María' } })
     await renderLoaded()
 
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
-    const picker = await screen.findByRole('combobox', { name: 'Solicitar apoyo de supervisión' })
-    const options = Array.from((picker as HTMLSelectElement).options, (option) => option.value)
-    expect(options).toEqual(['', 'agent-2'])
+    expect(screen.queryByRole('combobox')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitar apoyo' }))
+    expect(mockedApi.post).toHaveBeenCalledWith('/api/conversations/conv-1/escalate', {})
+    expect(mockedApi.get).not.toHaveBeenCalledWith('/api/users/assignable')
+  })
 
-    fireEvent.change(picker, { target: { value: 'agent-2' } })
-    expect(mockedApi.post).toHaveBeenCalledWith('/api/conversations/conv-1/escalate', { to_user_id: 'agent-2' })
+  it('shows the missing supervisor error in the menu without choosing anyone else', async () => {
+    store.profile = {
+      id: 'agent-1', role: 'soporte', role_key: 'soporte',
+      permissions: ['conversation.escalate'],
+    }
+    mockedApi.post.mockRejectedValue(new ApiError(409, 'supervisor_not_configured', 'No tienes un supervisor activo asignado.'))
+    await renderLoaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitar apoyo' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('No tienes un supervisor activo asignado.')
   })
 })
 

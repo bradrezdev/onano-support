@@ -16,6 +16,7 @@ export interface Conversation {
   assigned_agent_id: string | null
   status: 'open' | 'pending' | 'closed'
   finalized_at?: string | null
+  escalated_to_id?: string | null
   last_message_at: string | null
   last_message_preview: string | null
   unread_count: number
@@ -28,6 +29,7 @@ export interface Conversation {
 }
 
 export interface ConversationWithContact extends Conversation {
+  assigned_agent?: { id: string; display_name: string | null } | null
   contact: {
     id: string
     whatsapp_number: string
@@ -173,8 +175,11 @@ export async function listConversations(filter: {
     // The embed is ALIASED as `contact`: without the alias PostgREST returns
     // it under the table name (`contacts`), and every consumer of this
     // contract reads `contact`.
-    .select('id, contact_id, assigned_agent_id, status, finalized_at, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name)')
+    .select('id, contact_id, assigned_agent_id, status, finalized_at, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name), assigned_agent:profiles!conversations_assigned_agent_id_fkey(id, display_name)')
+  if (filter.status === 'closed') q = q.order('finalized_at', { ascending: false, nullsFirst: false })
+  q = q
     .order('last_message_at', { ascending: false, nullsFirst: false })
+    .order('id')
     .limit(filter.limit ?? 100)
 
   if (filter.contact_id) q = q.eq('contact_id', filter.contact_id)
@@ -441,7 +446,7 @@ export async function getConversationDetail(
   const [{ data: conv, error: cErr }, { data: msgs, error: mErr }] = await Promise.all([
     admin
       .from('conversations')
-      .select('id, contact_id, assigned_agent_id, status, finalized_at, last_message_at, last_message_preview, unread_count, created_at, assignment_version, contact:contacts(id, whatsapp_number, name, country)')
+      .select('id, contact_id, assigned_agent_id, status, finalized_at, last_message_at, last_message_preview, unread_count, created_at, assignment_version, escalated_to_id, contact:contacts(id, whatsapp_number, name, country)')
       .eq('id', id)
       .maybeSingle<ConversationDetailRow>(),
     anchoredMessages === undefined ? messagesQuery : Promise.resolve({ data: anchoredMessages, error: null }),
@@ -620,37 +625,45 @@ export async function finalizeConversation(id: string, actorId: string, version:
  */
 export async function escalateConversation(
   id: string,
-  toUserId: string,
+  toUserId: string | null,
   actor: { id: string; role_key: string },
-): Promise<{ conversation: Conversation; escalated_to: string }> {
+): Promise<{ conversation: Conversation; escalated_to: string; supervisor_name: string | null }> {
   const admin = createSupabaseAdminClient()
+  const support = actor.role_key === 'soporte'
+  const noSupervisor = () => new ConversationError('supervisor_not_configured', 'No tienes un supervisor activo asignado. Pide a Administración que revise tu equipo.', 409)
+  let recipient = toUserId
+  if (support) {
+    const { data: team, error } = await admin.from('support_supervisors')
+      .select('supervisor_id').eq('support_id', actor.id).maybeSingle<{ supervisor_id: string }>()
+    if (error) throw error
+    if (!team) throw noSupervisor()
+    recipient = team.supervisor_id
+  }
+  if (!recipient) throw new ConversationError('assignee_not_found', 'El usuario no existe', 400)
 
-  const { data: target, error: tErr } = await admin
-    .from('profiles')
-    .select('id, suspended_at, deleted_at, role_key, role')
-    .eq('id', toUserId)
-    .maybeSingle<{ id: string; suspended_at: string | null; deleted_at: string | null; role_key: string | null; role: string }>()
+  const { data: target, error: tErr } = await admin.from('profiles')
+    .select('id, display_name, suspended_at, deleted_at, role_key, role')
+    .eq('id', recipient)
+    .maybeSingle<{ id: string; display_name: string | null; suspended_at: string | null; deleted_at: string | null; role_key: string | null; role: string }>()
   if (tErr) throw tErr
-  if (!target) {
-    throw new ConversationError('assignee_not_found', 'El usuario no existe', 400)
-  }
-  if (target.suspended_at || target.deleted_at) {
-    throw new ConversationError('assignee_inactive', 'El usuario está inactivo', 400)
-  }
+  if (support && (!target || target.suspended_at || target.deleted_at || (target.role_key ?? target.role) !== 'supervisor')) throw noSupervisor()
+  if (!target) throw new ConversationError('assignee_not_found', 'El usuario no existe', 400)
+  if (target.suspended_at || target.deleted_at) throw new ConversationError('assignee_inactive', 'El usuario está inactivo', 400)
 
-  if (actor.role_key === 'soporte' && (target.role_key ?? target.role) !== 'supervisor') {
-    throw new ConversationError('forbidden', 'Soporte solo puede solicitar apoyo a supervisores.', 403)
-  }
-
-  // The asker keeps ownership; the escalation is a request, not a handover.
-  const { data, error } = await admin
-    .from('conversations')
-    .update({ escalated_to_id: toUserId, escalated_by_id: actor.id, escalated_at: new Date().toISOString() })
-    .eq('id', id)
-    .neq('status', 'closed')
-    .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version')
+  // Recheck ownership atomically and never overwrite an outstanding request.
+  const update = admin.from('conversations')
+    .update({ escalated_to_id: recipient, escalated_by_id: actor.id, escalated_at: new Date().toISOString() })
+    .eq('id', id).neq('status', 'closed').is('escalated_to_id', null)
+  if (!isPrivileged(actor)) update.eq('assigned_agent_id', actor.id)
+  const { data, error } = await update
+    .select('id, contact_id, assigned_agent_id, status, last_message_at, last_message_preview, unread_count, created_at, assignment_version, escalated_to_id')
     .maybeSingle<Conversation>()
   if (error) throw error
-  if (!data) throw conversationRuleError('conversation_finalized')
-  return { conversation: data, escalated_to: toUserId }
+  if (!data) {
+    const latest = await findConversationOrThrow(id)
+    if (!canWriteConversation(actor, latest)) throw new ConversationError('forbidden', 'Solo el titular puede solicitar apoyo para esta conversación.', 403)
+    if (latest.status === 'closed') throw conversationRuleError('conversation_finalized')
+    throw new ConversationError('support_request_pending', 'Ya hay una solicitud de apoyo pendiente para esta conversación.', 409)
+  }
+  return { conversation: data, escalated_to: recipient, supervisor_name: target.display_name }
 }

@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     // queue so they can claim one. `mine=true` narrows to their own only.
     const scope =
       !isPrivileged(auth.user)
-        ? { ...filter, assigned_agent_id: auth.user.id, include_unassigned: !filter.mine }
+        ? { ...filter, assigned_agent_id: auth.user.id, include_unassigned: !filter.mine && filter.status !== 'closed' }
         : filter
 
     const data = await listConversations(scope)
