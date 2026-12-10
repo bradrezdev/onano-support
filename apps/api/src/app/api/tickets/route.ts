@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth'
 import { parseJson, getQuery } from '@/lib/validate'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createTicket, TicketValidationError } from '@/services/tickets'
+import { buildTicketSummary, TICKET_SUMMARY_SELECT, type TicketSummaryJoin } from '@/services/ticket-summaries'
 
 const TicketCreateBody = z.object({
   contact_id: z.string().uuid(),
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
   const admin = createSupabaseAdminClient()
   let query = admin
     .from('tickets')
-    .select('id, contact_id, category_id, assigned_to, theme_id, flow_id, name, status, priority, due_at, created_at, updated_at, closed_at, deleted_at')
+    .select(TICKET_SUMMARY_SELECT)
     .order('updated_at', { ascending: false })
     .range((page - 1) * limit, page * limit - 1)
 
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
       { status: 500 },
     )
   }
-  return NextResponse.json({ data: data ?? [] })
+  return NextResponse.json({ data: ((data ?? []) as unknown as TicketSummaryJoin[]).map(buildTicketSummary) })
 }
 
 export async function POST(request: Request) {
