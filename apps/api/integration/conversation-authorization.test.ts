@@ -662,6 +662,40 @@ suite('PR2 · autorización de conversaciones y adjuntos', () => {
     expect(wrongConversation.body.code).toBe('message_not_found')
   })
 
+  it('lista y busca incidencias con nombres de categoría, proyecto, proceso y responsable', async () => {
+    const projectName = `Logística sintética ${RUN}`
+    const project = await service.from('themes').insert({ name: projectName, created_by: adminId }).select('id').single()
+    if (project.error) throw project.error
+
+    const stageName = 'Preparación sintética'
+    const stage = await service.from('flows').insert({ theme_id: project.data.id, name: stageName }).select('id').single()
+    if (stage.error) throw stage.error
+
+    const category = await service.from('categories').select('name').eq('id', categoryId).single()
+    if (category.error) throw category.error
+    const owner = await service.from('profiles').select('display_name').eq('id', agentId).single()
+    if (owner.error) throw owner.error
+    const name = `metadatos-${RUN}`
+    const created = await service.from('tickets').insert({
+      contact_id: contactId, category_id: categoryId, assigned_to: agentId,
+      theme_id: project.data.id, flow_id: stage.data.id, name,
+      description: { type: 'doc', content: [] }, description_plain: 'Fixture sintética',
+      priority: 'high', is_major: true, created_by: adminId,
+    }).select('id').single()
+    if (created.error) throw created.error
+
+    const listed = await api(agentToken, `/api/tickets?assigned_to=me&theme_id=${project.data.id}`)
+    const searched = await api(agentToken, `/api/tickets/search?q=${name}`)
+    const metadata = {
+      id: created.data.id, category_name: category.data.name, project_name: projectName,
+      stage_name: stageName, assigned_name: owner.data.display_name, priority: 'high', due_at: null, is_major: true,
+    }
+    for (const response of [listed, searched]) {
+      expect(response.status, JSON.stringify(response.body)).toBe(200)
+      expect(response.body.data).toEqual([expect.objectContaining(metadata)])
+    }
+  })
+
   it('el titular puede responder en su chat y el mensaje queda guardado', async () => {
     const body = `Respuesta del titular ${Date.now()}`
     const res = await sendOutboundReply({

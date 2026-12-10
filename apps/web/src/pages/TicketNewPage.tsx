@@ -1,15 +1,14 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Plus, Search } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
-import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, Search } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
-import { RichTextEditor } from '@/components/ui/RichTextEditor'
+import { canWith } from '@/lib/permissions'
+import { useAuthStore } from '@/stores/auth'
 
 interface Category {
   id: string
-  parent_id: string | null
   name: string
-  description: string | null
   children: Category[]
 }
 
@@ -18,7 +17,6 @@ interface Contact {
   whatsapp_number: string
   name: string
   email: string | null
-  country: string | null
 }
 
 interface Agent {
@@ -30,480 +28,391 @@ interface Agent {
 interface Project {
   id: string
   name: string
-  color: string
   flows: { id: string; name: string }[]
 }
 
-const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] }
+const emptyContact = { whatsapp_number: '', name: '', email: '' }
+const fieldClass = 'input mt-1 min-h-11 rounded-xl text-base sm:text-sm'
+const labelClass = 'text-sm font-medium text-slate-800'
 
-/**
- * New ticket, with inline contact creation (T3).
- *
- * "Buscar cliente o crearlo ahí mismo si no existe" — when the search comes
- * up empty, the same screen offers to create the contact rather than sending
- * the user to another page and losing the ticket they were writing.
- *
- * Duplicate protection (recommendation 15): the button is disabled once the
- * typed phone matches an existing contact, because two records for one person
- * split their history.
- */
+function descriptionDoc(value: string) {
+  return {
+    type: 'doc',
+    content: value.trim().split(/\r?\n/).map((line) => ({
+      type: 'paragraph',
+      ...(line ? { content: [{ type: 'text', text: line }] } : {}),
+    })),
+  }
+}
+
+function contactProblem(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.code === 'duplicate') return 'Ya existe un cliente con ese WhatsApp. Búscalo por número y selecciónalo.'
+    if (error.code === 'invalid_phone') return 'Escribe un número de WhatsApp válido con código de país.'
+    if (error.status === 403) return 'No tienes permiso para crear clientes.'
+  }
+  return 'No se pudo crear el cliente. Revisa los datos e inténtalo de nuevo.'
+}
+
 export default function TicketNewPage() {
   const toast = useToast()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const presetContactId = searchParams.get('contact_id')
+  const profile = useAuthStore((state) => state.profile)
+  const canAssign = canWith(profile, 'ticket.assign')
+  const canBrowseProjects = canWith(profile, 'conversation.read')
+  const canCreateContact = profile?.permissions?.some((key: string) => key === 'contact.create') ?? false
+
   const [name, setName] = useState('')
-  const [description, setDescription] = useState<unknown>(EMPTY_DOC)
-  const [contactId, setContactId] = useState<string>('')
-  const [categoryId, setCategoryId] = useState<string>('')
-  const [contacts, setContacts] = useState<Contact[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
-  // Assignment at creation (issues 3, 5 and 9): who takes it, and which
-  // project lane it enters. A ticket created with no project never shows up on
-  // the board, because the pipeline filters on theme_id != null — so choosing
-  // here is the difference between a ticket that exists and a ticket anyone
-  // can find.
-  const [agents, setAgents] = useState<Agent[]>([])
-  const [projects, setProjects] = useState<Project[]>([])
-  const [assignedTo, setAssignedTo] = useState<string>('')
-  const [projectId, setProjectId] = useState<string>('')
-  const [flowId, setFlowId] = useState<string>('')
-  // True when the optional pickers could not be loaded. Distinguishes "you
-  // have no projects" from "we could not ask", which look identical otherwise.
-  const [pickersUnavailable, setPickersUnavailable] = useState(false)
-  const [pickersLoading, setPickersLoading] = useState(true)
+  const [description, setDescription] = useState('')
+  const [contact, setContact] = useState<Contact | null>(null)
   const [contactSearch, setContactSearch] = useState('')
+  const [contactResults, setContactResults] = useState<{ query: string; rows: Contact[] | null } | null>(null)
+  const [presetStatus, setPresetStatus] = useState<{ id: string; failed: boolean } | null>(null)
+  const [categories, setCategories] = useState<Category[] | null>(null)
+  const [categoryFailed, setCategoryFailed] = useState(false)
+  const [categoryId, setCategoryId] = useState('')
+  const [agents, setAgents] = useState<Agent[] | null>(null)
+  const [projects, setProjects] = useState<Project[] | null>(null)
+  const [optionalFailed, setOptionalFailed] = useState(false)
+  const [assignedTo, setAssignedTo] = useState('')
+  const [projectId, setProjectId] = useState('')
+  const [flowId, setFlowId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  // T3 / C2: the ficha links here with a contact already chosen.
   const [showNewContact, setShowNewContact] = useState(false)
-  const [newContact, setNewContact] = useState({ whatsapp_number: '', name: '', email: '' })
+  const [newContact, setNewContact] = useState(emptyContact)
   const [creatingContact, setCreatingContact] = useState(false)
   const [contactError, setContactError] = useState<string | null>(null)
+  const saving = useRef(false)
+  const titleInput = useRef<HTMLInputElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const categoryInput = useRef<HTMLSelectElement>(null)
+  const descriptionInput = useRef<HTMLTextAreaElement>(null)
 
-  const searchTerm = contactSearch.trim().toLowerCase()
-  const existingMatches = searchTerm
-    ? contacts.filter((c) =>
-        `${c.name} ${c.whatsapp_number} ${c.email ?? ''}`.toLowerCase().includes(searchTerm),
-      )
-    : []
-
-  // A phone that already belongs to someone is not a new contact.
-  const phoneAlreadyExists = contacts.some(
-    (c) =>
-      c.whatsapp_number.replace(/\D/g, '').length > 6 &&
-      newContact.whatsapp_number.replace(/\D/g, '') === c.whatsapp_number.replace(/\D/g, ''),
-  )
+  const term = contactSearch.trim()
+  const results = contactResults?.query === term ? contactResults : null
+  const presetLoading = Boolean(presetContactId && presetStatus?.id !== presetContactId)
+  const presetFailed = Boolean(presetContactId && presetStatus?.id === presetContactId && presetStatus.failed)
+  const selectedProject = projects?.find((p) => p.id === projectId) ?? null
+  const formBusy = submitting || creatingContact
+  const optionalFields = canAssign || canBrowseProjects
 
   useEffect(() => {
-    void (async () => {
-      // Two independent groups, deliberately.
-      //
-      // The form is unusable without clients and categories, so those two fail
-      // together. Assignment and project are optional extras, and they are not
-      // guaranteed to be readable: GET /api/themes needs `conversation.read`,
-      // which a custom role holding only `ticket.create` does not have. One
-      // Promise.all over all four meant that 403 also took the client list and
-      // the category list down with it — a role configured legitimately could
-      // not open the form at all.
-      try {
-        const [c, cat] = await Promise.all([
-          api.get<{ data: Contact[] }>('/api/contacts'),
-          api.get<{ data: Category[] }>('/api/categories'),
-        ])
-        setContacts(c.data)
-        setCategories(cat.data)
-      } catch (err) {
-        setError('No se pudieron cargar los clientes y categorías.')
-        // eslint-disable-next-line no-console
-        console.warn('[ticket-new] core lookups failed', err)
-      }
+    if (!presetContactId) return
+    let cancelled = false
+    void api.get<{ data: Contact }>(`/api/contacts/${encodeURIComponent(presetContactId)}`)
+      .then(({ data }) => {
+        if (cancelled) return
+        if (data?.id === presetContactId) {
+          setContact(data)
+          setPresetStatus({ id: presetContactId, failed: false })
+        } else {
+          setPresetStatus({ id: presetContactId, failed: true })
+        }
+      })
+      .catch(() => { if (!cancelled) setPresetStatus({ id: presetContactId, failed: true }) })
+    return () => { cancelled = true }
+  }, [presetContactId])
 
-      try {
-        const [ag, proj] = await Promise.all([
-          api.get<{ data: Agent[] }>('/api/users/assignable'),
-          api.get<{ data: Project[] }>('/api/themes'),
-        ])
-        setAgents(ag.data)
-        setProjects(proj.data)
-      } catch (err) {
-        setPickersLoading(false)
-        // Non-fatal: the ticket is still creatable, just unassigned and off the
-        // board. Saying so beats rendering two permanently-empty selects.
-        setPickersUnavailable(true)
-        // eslint-disable-next-line no-console
-        console.warn('[ticket-new] assignment lookups failed', err)
-      }
+  useEffect(() => {
+    if (contact || presetLoading || showNewContact) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ limit: '12' })
+      if (term) params.set('q', term)
+      void api.get<{ data: Contact[] }>(`/api/contacts?${params}`)
+        .then(({ data }) => { if (!cancelled) setContactResults({ query: term, rows: data }) })
+        .catch(() => { if (!cancelled) setContactResults({ query: term, rows: null }) })
+    }, term ? 220 : 0)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [contact, presetLoading, showNewContact, term])
 
-      // The client ficha links here with the contact already chosen.
-      const preset = searchParams.get('contact_id')
-      if (preset) setContactId(preset)
-      setPickersLoading(false)
-    })()
-  }, [searchParams])
+  useEffect(() => {
+    let cancelled = false
+    void api.get<{ data: Category[] }>('/api/categories')
+      .then(({ data }) => { if (!cancelled) setCategories(data) })
+      .catch(() => { if (!cancelled) setCategoryFailed(true) })
+    return () => { cancelled = true }
+  }, [])
 
-  // Stages belong to a project. Switching project clears the stage rather than
-  // leaving a flow from the previous one selected, which would save a
-  // theme_id/flow_id pair that do not belong together.
-  const selectedProject = projects.find((p) => p.id === projectId) ?? null
-  function chooseProject(id: string) {
-    setProjectId(id)
-    setFlowId('')
+  useEffect(() => {
+    let cancelled = false
+    if (canAssign) {
+      void api.get<{ data: Agent[] }>('/api/users/assignable')
+        .then(({ data }) => { if (!cancelled) setAgents(data) })
+        .catch(() => { if (!cancelled) setOptionalFailed(true) })
+    }
+    if (canBrowseProjects) {
+      void api.get<{ data: Project[] }>('/api/themes')
+        .then(({ data }) => { if (!cancelled) setProjects(data) })
+        .catch(() => { if (!cancelled) setOptionalFailed(true) })
+    }
+    return () => { cancelled = true }
+  }, [canAssign, canBrowseProjects])
+
+  function selectContact(value: Contact) {
+    setContact(value)
+    setContactSearch('')
+    setShowNewContact(false)
+    setContactError(null)
+    setError(null)
   }
 
-  const filteredContacts = searchTerm
-    ? existingMatches
-    : contacts
+  function openNewContact() {
+    const isPhone = /^[+\d()\s.-]+$/.test(term) && term.replace(/\D/g, '').length >= 8
+    setNewContact(isPhone ? { ...emptyContact, whatsapp_number: term } : emptyContact)
+    setContactError(null)
+    setShowNewContact(true)
+  }
 
   async function createContact() {
-    if (!newContact.name.trim() || !newContact.whatsapp_number.trim()) return
+    if (!canCreateContact || saving.current) return
+    const phone = newContact.whatsapp_number.trim()
+    const email = newContact.email.trim()
+    if (!newContact.name.trim() || phone.length < 8 || phone.length > 20) {
+      setContactError('Escribe el nombre y un número válido con código de país.')
+      return
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setContactError('Escribe un correo válido o deja ese campo vacío.')
+      return
+    }
+    const digits = phone.replace(/\D/g, '')
+    const existing = results?.rows?.find((entry) => entry.whatsapp_number.replace(/\D/g, '') === digits)
+    if (existing) {
+      setContactError('Ya existe un cliente con ese WhatsApp. Cancela el registro y selecciónalo en la lista.')
+      return
+    }
+
+    saving.current = true
     setCreatingContact(true)
     setContactError(null)
     try {
-      const res = await api.post<{ data: Contact }>('/api/contacts', {
-        whatsapp_number: newContact.whatsapp_number.trim(),
+      const { data } = await api.post<{ data: Contact }>('/api/contacts', {
+        whatsapp_number: phone,
         name: newContact.name.trim(),
-        email: newContact.email.trim() || undefined,
+        email: email || undefined,
       })
-      // Select it immediately: the user came here to write a ticket, not to
-      // manage the contact registry.
-      setContacts((prev) => [...prev, res.data])
-      setContactId(res.data.id)
-      setShowNewContact(false)
-      setContactSearch('')
-      setNewContact({ whatsapp_number: '', name: '', email: '' })
+      selectContact(data)
+      setNewContact(emptyContact)
     } catch (err) {
-      setContactError((err as ApiError).message)
+      setContactError(contactProblem(err))
     } finally {
+      saving.current = false
       setCreatingContact(false)
     }
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!name.trim() || !contactId || !categoryId) return
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving.current || presetLoading) return
+    const missing = !name.trim() ? ['Escribe un título para la incidencia.', titleInput.current] as const
+      : !contact ? ['Selecciona el cliente de esta incidencia.', searchInput.current] as const
+      : !categoryId ? ['Selecciona una categoría.', categoryInput.current] as const
+      : !description.trim() ? ['Describe qué pasó y qué necesita el cliente.', descriptionInput.current] as const
+      : null
+    if (missing) {
+      setError(missing[0])
+      missing[1]?.focus()
+      return
+    }
+    if (!contact) return
+
+    saving.current = true
     setSubmitting(true)
     setError(null)
     try {
-      const res = await api.post<{ data: { id: string } }>('/api/tickets', {
-        contact_id: contactId,
+      const { data } = await api.post<{ data: { id: string } }>('/api/tickets', {
+        contact_id: contact.id,
         category_id: categoryId,
         name: name.trim(),
-        description,
-        // Null, never undefined: `undefined` would be dropped by JSON.stringify
-        // and the column would keep its default, which is not the same as
-        // "explicitly unassigned".
-        assigned_to: assignedTo || null,
-        theme_id: projectId || null,
-        flow_id: flowId || null,
+        description: descriptionDoc(description),
+        assigned_to: canAssign ? assignedTo || null : null,
+        theme_id: canBrowseProjects ? projectId || null : null,
+        flow_id: canBrowseProjects ? flowId || null : null,
       })
       toast('Incidencia creada.', 'success')
-      navigate(`/incidencias/${res.data.id}`)
+      navigate(`/incidencias/${data.id}`)
     } catch (err) {
-      setError((err as ApiError).message)
+      if (err instanceof ApiError && err.code === 'invalid_fk') {
+        setError('El cliente o la categoría ya no están disponibles. Revisa la selección e inténtalo de nuevo.')
+      } else if (err instanceof ApiError && err.status === 403) {
+        setError('No tienes permiso para crear incidencias.')
+      } else {
+        setError('No se pudo crear la incidencia. Tus datos siguen aquí; intenta guardarla de nuevo.')
+      }
     } finally {
+      saving.current = false
       setSubmitting(false)
     }
   }
 
+  const cancelTo = presetContactId && !presetFailed
+    ? `/contacts/${encodeURIComponent(presetContactId)}`
+    : '/incidencias'
+
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="text-2xl font-semibold text-slate-900">Nueva incidencia</h1>
+    <div className="mx-auto w-full max-w-3xl space-y-3 sm:space-y-4">
+      <header className="rounded-2xl bg-white px-4 py-4 ring-1 ring-slate-200/80 sm:px-6">
+        <Link to={cancelTo} className="inline-flex min-h-11 items-center gap-2 rounded-lg pr-2 text-sm font-medium text-slate-600 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-500">
+          <ArrowLeft size={16} aria-hidden="true" />
+          {presetContactId && !presetFailed ? 'Volver al cliente' : 'Volver a incidencias'}
+        </Link>
+        <h1 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">Nueva incidencia</h1>
+        <p className="mt-1 text-sm text-slate-600">Registra lo ocurrido y lo que el cliente necesita resolver.</p>
+      </header>
 
-      <form className="space-y-4" onSubmit={submit}>
-        <div>
-          <label className="text-xs font-medium text-slate-600">Nombre</label>
-          <input
-            type="text"
-            required
-            maxLength={200}
-            className="input mt-1"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
+      <form onSubmit={submit} noValidate className="space-y-3 sm:space-y-4">
+        <fieldset disabled={formBusy} className="min-w-0 space-y-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200/80 sm:p-6">
+          <legend className="sr-only">Datos de la incidencia</legend>
+          <div>
+            <label htmlFor="incident-title" className={labelClass}>Título</label>
+            <input id="incident-title" ref={titleInput} type="text" required maxLength={200} className={fieldClass} value={name}
+              onChange={(event) => setName(event.target.value)} placeholder="Ej. Pedido entregado incompleto" />
+          </div>
 
-        <div>
-          <label className="text-xs font-medium text-slate-600">Cliente</label>
-          {contacts.length === 0 ? (
-            <div className="mt-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              Aún no hay clientes. Puedes crear el primero acá mismo.
-            </div>
-          ) : (
-            <div className="card mt-1 max-h-48 overflow-y-auto">
-              <div className="sticky top-0 border-b border-slate-100 bg-white px-3 py-2">
-                <div className="relative">
-                  <Search
-                    size={14}
-                    className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
-                  <input
-                    type="search"
-                    placeholder="Filtrar por nombre, teléfono o email…"
-                    className="input pl-7 text-sm"
-                    value={contactSearch}
-                    onChange={(e) => setContactSearch(e.target.value)}
-                  />
+          <div className="space-y-2">
+            <h2 className={labelClass}>Cliente</h2>
+            {presetLoading ? (
+              <p className="text-sm text-slate-500" role="status">Cargando cliente…</p>
+            ) : contact ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-1.5 ring-1 ring-slate-200/80">
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-medium text-slate-900">{contact.name}</p>
+                  <p className="break-words text-xs text-slate-600">{contact.whatsapp_number}</p>
+                </div>
+                <button type="button" className="btn-ghost min-h-11 shrink-0" onClick={() => setContact(null)}>Cambiar</button>
+              </div>
+            ) : showNewContact ? (
+              <div className="min-w-0 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80">
+                <h3 className={labelClass}>Nuevo cliente</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className={labelClass}>Nombre completo
+                    <input type="text" autoComplete="off" maxLength={200} className={fieldClass} value={newContact.name}
+                      onChange={(event) => setNewContact({ ...newContact, name: event.target.value })} />
+                  </label>
+                  <label className={labelClass}>WhatsApp
+                    <input type="tel" autoComplete="off" placeholder="+52…" maxLength={20} className={fieldClass} value={newContact.whatsapp_number}
+                      onChange={(event) => setNewContact({ ...newContact, whatsapp_number: event.target.value })} />
+                  </label>
+                </div>
+                <label className={`block ${labelClass}`}>Correo electrónico <span className="font-normal text-slate-500">(opcional)</span>
+                  <input type="email" autoComplete="off" className={fieldClass} value={newContact.email}
+                    onChange={(event) => setNewContact({ ...newContact, email: event.target.value })} />
+                </label>
+                {contactError && <p className="text-sm text-red-700" role="alert">{contactError}</p>}
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button type="button" className="btn-ghost min-h-11" onClick={() => { setShowNewContact(false); setContactError(null) }}>Volver a la búsqueda</button>
+                  <button type="button" className="btn-primary min-h-11" onClick={() => void createContact()}>{creatingContact ? 'Guardando…' : 'Guardar y seleccionar'}</button>
                 </div>
               </div>
-              {searchTerm && existingMatches.length === 0 && (
-                <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-sm text-slate-600">
-                  Sin resultados para «{contactSearch}».
-                </div>
-              )}
-              <ul className="divide-y divide-slate-100">
-                {filteredContacts.map((c) => (
-                  <li key={c.id}>
-                    <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-slate-50">
-                      <input
-                        type="radio"
-                        name="contact"
-                        checked={contactId === c.id}
-                        onChange={() => setContactId(c.id)}
-                        className="accent-brand-600"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium text-slate-900">{c.name}</div>
-                        <div className="truncate text-xs text-slate-500">
-                          {c.whatsapp_number}
-                          {c.country ? ` · ${c.country}` : ''}
-                        </div>
-                      </div>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* T3: offer to create the contact right here instead of sending
-              the user to another page and losing the ticket they were writing. */}
-          <div className="mt-2">
-            {!showNewContact ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNewContact(true)
-                  // Carry the search term into the phone field: if they typed
-                  // a number looking for someone, that number is the answer.
-                  if (!newContact.whatsapp_number && /\d{6,}/.test(searchTerm)) {
-                    setNewContact((n) => ({ ...n, whatsapp_number: contactSearch.trim() }))
-                  }
-                }}
-                className="btn-ghost w-full justify-center text-sm"
-              >
-                <Plus size={14} />
-                {contacts.length === 0
-                  ? 'Crear cliente'
-                  : 'No es ninguno — crear cliente'}
-              </button>
             ) : (
-              <div className="space-y-2 rounded-md border border-slate-200 p-3">
-                <p className="text-xs font-medium text-slate-600">Nuevo cliente</p>
-                <input
-                  type="tel"
-                  placeholder="WhatsApp (E.164)"
-                  className="input text-sm"
-                  value={newContact.whatsapp_number}
-                  onChange={(e) =>
-                    setNewContact({ ...newContact, whatsapp_number: e.target.value })
-                  }
-                />
-                <input
-                  type="text"
-                  placeholder="Nombre"
-                  className="input text-sm"
-                  value={newContact.name}
-                  onChange={(e) => setNewContact({ ...newContact, name: e.target.value })}
-                />
-                <input
-                  type="email"
-                  placeholder="Email (opcional)"
-                  className="input text-sm"
-                  value={newContact.email}
-                  onChange={(e) => setNewContact({ ...newContact, email: e.target.value })}
-                />
-
-                {phoneAlreadyExists && (
-                  <p className="text-xs text-amber-700">
-                    Ese teléfono ya existe entre tus clientes. Buscalo en la lista
-                    para no duplicar su historial.
-                  </p>
-                )}
-                {contactError && <p className="text-xs text-red-700">{contactError}</p>}
-
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    className="btn-ghost text-sm"
-                    onClick={() => setShowNewContact(false)}
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-primary text-sm"
-                    disabled={
-                      creatingContact ||
-                      phoneAlreadyExists ||
-                      !newContact.name.trim() ||
-                      !newContact.whatsapp_number.trim()
-                    }
-                    onClick={() => void createContact()}
-                  >
-                    {creatingContact ? 'Creando…' : 'Crear y usar'}
-                  </button>
+              <>
+                {presetFailed && <p className="text-sm text-slate-600">No se pudo recuperar el cliente del enlace. Búscalo aquí.</p>}
+                <div className="relative">
+                  <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input ref={searchInput} type="search" aria-label="Buscar cliente" autoComplete="off" className={`${fieldClass} pl-9`}
+                    value={contactSearch} onChange={(event) => setContactSearch(event.target.value)} placeholder="Nombre, WhatsApp o correo" />
                 </div>
-              </div>
+                {!results ? <p role="status" className="text-sm text-slate-500">{term ? 'Buscando…' : 'Cargando clientes…'}</p>
+                  : results.rows === null ? <p role="status" className="text-sm text-amber-800">No se pudo consultar la lista. Ajusta la búsqueda e inténtalo de nuevo.</p>
+                  : results.rows.length === 0 ? <p role="status" className="text-sm text-slate-600">{term ? 'No encontramos clientes con esa búsqueda.' : 'Aún no hay clientes registrados.'}</p>
+                  : (
+                    <ul aria-label={term ? 'Resultados de clientes' : 'Clientes recientes'} className="max-h-36 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+                      {results.rows.map((entry) => (
+                        <li key={entry.id}>
+                          <button type="button" className="flex min-h-11 w-full flex-col justify-center gap-0.5 px-3 py-1.5 text-left hover:bg-slate-50 focus-visible:bg-slate-50"
+                            onClick={() => selectContact(entry)}>
+                            <span className="break-words text-sm font-medium text-slate-900">{entry.name}</span>
+                            <span className="break-words text-xs text-slate-600">{entry.whatsapp_number}{entry.email ? ` · ${entry.email}` : ''}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                {canCreateContact && (
+                  <button type="button" className="btn-ghost min-h-11 px-2" onClick={openNewContact}>
+                    <Plus size={16} aria-hidden="true" /> Crear cliente
+                  </button>
+                )}
+              </>
             )}
           </div>
-        </div>
 
-        <div>
-          <label className="text-xs font-medium text-slate-600">Categoría</label>
-          {categories.length === 0 ? (
-            <div className="mt-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              Aún no hay categorías. Pide a un admin que las cree en{' '}
-              <a href="/categories" className="font-medium underline">
-                /categories
-              </a>
-              .
-            </div>
-          ) : (
-            <select
-              required
-              className="input mt-1"
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-            >
-              <option value="">— Selecciona —</option>
-              {categories.map((root) => (
-                <optgroup key={root.id} label={root.name}>
-                  <option value={root.id}>{root.name}</option>
-                  {root.children.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      {'  '}- {sub.name}
-                    </option>
-                  ))}
+          <div>
+            <label htmlFor="incident-category" className={labelClass}>Categoría</label>
+            <select id="incident-category" ref={categoryInput} required value={categoryId} className={fieldClass} disabled={!categories?.length}
+              onChange={(event) => setCategoryId(event.target.value)}>
+              <option value="">{categories?.length ? 'Selecciona una categoría' : categoryFailed || categories ? 'Sin categorías disponibles' : 'Cargando categorías…'}</option>
+              {categories?.map((entry) => (
+                <optgroup key={entry.id} label={entry.name}>
+                  <option value={entry.id}>{entry.name}</option>
+                  {entry.children.map((child) => <option key={child.id} value={child.id}>{entry.name} › {child.name}</option>)}
                 </optgroup>
               ))}
             </select>
-          )}
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="text-xs font-medium text-slate-600" htmlFor="new-assignee">
-              Asignar a
-            </label>
-            <select
-              id="new-assignee"
-              className="input mt-1"
-              // Disabled while loading: a select showing only its placeholder
-              // reads as "there is nobody to assign to", which is a different
-              // and wrong answer from "we have not asked yet".
-              disabled={pickersLoading || pickersUnavailable}
-              value={assignedTo}
-              onChange={(e) => setAssignedTo(e.target.value)}
-            >
-              <option value="">— Sin asignar —</option>
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.display_name?.trim() || a.role_key}
-                </option>
-              ))}
-            </select>
+            {categoryFailed ? <p role="status" className="mt-1 text-sm text-red-700">No se pudieron cargar las categorías.</p>
+              : categories?.length === 0 && <p className="mt-1 text-sm text-slate-600">Pide a Administración que cree una categoría para poder continuar.</p>}
           </div>
 
           <div>
-            <label className="text-xs font-medium text-slate-600" htmlFor="new-project">
-              Proyecto
-            </label>
-            <select
-              id="new-project"
-              className="input mt-1"
-              disabled={pickersLoading || pickersUnavailable}
-              value={projectId}
-              onChange={(e) => chooseProject(e.target.value)}
-            >
-              <option value="">— Sin proyecto —</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <label htmlFor="incident-description" className={labelClass}>Descripción</label>
+            <p id="incident-description-help" className="mt-1 text-sm text-slate-600">Explica qué pasó y qué necesita el cliente. Incluye el número de pedido si aplica.</p>
+            <textarea id="incident-description" ref={descriptionInput} aria-describedby="incident-description-help" required rows={4}
+              className={`${fieldClass} resize-y`} value={description} onChange={(event) => setDescription(event.target.value)} />
           </div>
-        </div>
+        </fieldset>
 
-        {pickersUnavailable && (
-          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            No se pudo cargar la lista de personas y proyectos. Puedes crear la
-            incidencia y asignarla después desde su detalle.
-          </p>
+        {optionalFields && (
+          <fieldset disabled={formBusy} className="min-w-0 space-y-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200/80 sm:p-6">
+            <legend className="sr-only">Seguimiento opcional</legend>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Seguimiento <span className="font-normal text-slate-500">(opcional)</span></h2>
+              <p className="mt-1 text-sm text-slate-600">También puedes completarlo desde el detalle de la incidencia.</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {canAssign && (
+                <div>
+                  <label htmlFor="new-assignee" className={labelClass}>Asignar a</label>
+                  <select id="new-assignee" className={fieldClass} value={assignedTo} disabled={!agents?.length}
+                    onChange={(event) => setAssignedTo(event.target.value)}>
+                    <option value="">Sin asignar</option>
+                    {agents?.map((agent) => <option key={agent.id} value={agent.id}>{agent.display_name?.trim() || agent.role_key}</option>)}
+                  </select>
+                </div>
+              )}
+              {canBrowseProjects && (
+                <div>
+                  <label htmlFor="new-project" className={labelClass}>Proyecto</label>
+                  <select id="new-project" className={fieldClass} value={projectId} disabled={!projects?.length}
+                    onChange={(event) => { setProjectId(event.target.value); setFlowId('') }}>
+                    <option value="">Sin proyecto</option>
+                    {projects?.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                  </select>
+                </div>
+              )}
+              {selectedProject && (
+                <div>
+                  <label htmlFor="new-flow" className={labelClass}>Fase</label>
+                  <select id="new-flow" className={fieldClass} value={flowId} disabled={!selectedProject.flows.length}
+                    onChange={(event) => setFlowId(event.target.value)}>
+                    <option value="">Sin fase</option>
+                    {selectedProject.flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
+                  </select>
+                </div>
+              )}
+            </div>
+            {optionalFailed && <p role="status" className="text-sm text-amber-800">No se pudieron cargar todas las opciones. Puedes guardar la incidencia sin ellas.</p>}
+          </fieldset>
         )}
 
-        {selectedProject && (
-          <div>
-            <label className="text-xs font-medium text-slate-600" htmlFor="new-flow">
-              Fase
-            </label>
-            {selectedProject.flows.length === 0 ? (
-              <p className="mt-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                «{selectedProject.name}» todavía no tiene fases. Puedes crearlas en
-                Proyectos.
-              </p>
-            ) : (
-              <select
-                id="new-flow"
-                className="input mt-1"
-                value={flowId}
-                onChange={(e) => setFlowId(e.target.value)}
-              >
-                <option value="">— Primera fase —</option>
-                {selectedProject.flows.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <p className="mt-1 text-xs text-slate-500">
-              Sin proyecto, la incidencia solo aparece en la lista.
-            </p>
-          </div>
-        )}
-
-        <div>
-          <label className="text-xs font-medium text-slate-600">Descripción</label>
-          <div className="mt-1">
-            <RichTextEditor
-              value={description}
-              onChange={setDescription}
-              placeholder="Describe el problema o solicitud…"
-            />
-          </div>
-        </div>
-
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-ghost" onClick={() => navigate(-1)}>
-            Cancelar
-          </button>
-          <button type="submit" disabled={submitting} className="btn-primary">
-            {submitting ? (
-              <>Creando…</>
-            ) : (
-              <>
-                <Plus size={16} />
-                Crear incidencia
-              </>
-            )}
+        {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+        <div className="flex flex-col-reverse items-stretch gap-2 sm:flex-row sm:justify-end">
+          <Link to={cancelTo} className="btn-ghost min-h-11">Cancelar</Link>
+          <button type="submit" className="btn-primary min-h-11 rounded-xl" disabled={formBusy || presetLoading || Boolean(categories && !categories.length) || categoryFailed}>
+            {submitting ? 'Guardando…' : 'Crear incidencia'}
           </button>
         </div>
       </form>

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowUpRight, Clock3, LayoutGrid, List, Plus, Search } from 'lucide-react'
+import { ArrowUpRight, Clock3, Columns3, List, Plus, Search } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
 import { api, ApiError } from '@/lib/api'
-import { formatDistanceToNow } from 'date-fns'
+import { formatDistanceToNow, isPast } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { IncidentActivityRail } from '@/components/incidents/IncidentActivityRail'
 
@@ -20,6 +20,13 @@ interface TicketSummary {
   created_at: string
   updated_at: string
   closed_at: string | null
+  category_name?: string | null
+  project_name?: string | null
+  stage_name?: string | null
+  assigned_name?: string | null
+  priority?: 'low' | 'normal' | 'high' | 'urgent'
+  due_at?: string | null
+  is_major?: boolean
 }
 
 interface TicketSearchHit extends TicketSummary {
@@ -38,6 +45,57 @@ const STATUS_COLOR: Record<TicketSummary['status'], string> = {
   open: 'bg-emerald-50 text-emerald-800',
   in_progress: 'bg-amber-50 text-amber-900',
   closed: 'bg-slate-100 text-slate-700',
+}
+
+const LANES = [
+  { status: 'open', title: 'Abiertas', dot: 'bg-emerald-500' },
+  { status: 'in_progress', title: 'En curso', dot: 'bg-amber-500' },
+  { status: 'closed', title: 'Cerradas', dot: 'bg-slate-500' },
+] as const
+
+const categoryLabel = (ticket: TicketSummary) => ticket.category_name || 'Sin categoría'
+
+function assigneeLabel(ticket: TicketSummary, userId: string) {
+  if (!ticket.assigned_to) return 'Sin asignar'
+  return ticket.assigned_to === userId ? 'Tú' : ticket.assigned_name || 'Asignada'
+}
+
+function IncidentCard({ ticket, userId, client }: { ticket: TicketSummary; userId: string; client?: string }) {
+  const overdue = ticket.status !== 'closed' && ticket.due_at && isPast(new Date(ticket.due_at))
+  return (
+    <Link
+      to={`/incidencias/${ticket.id}`}
+      aria-labelledby={`incident-card-${ticket.id}`}
+      className="group flex h-full flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-slate-900 transition-colors hover:border-indigo-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <h3 id={`incident-card-${ticket.id}`} className="break-words text-sm font-semibold group-hover:text-indigo-800 [overflow-wrap:anywhere]">{ticket.name}</h3>
+        <ArrowUpRight size={15} aria-hidden="true" className="shrink-0 text-slate-400 group-hover:text-indigo-700" />
+      </div>
+      {(overdue || ticket.is_major || ticket.priority === 'high' || ticket.priority === 'urgent') && (
+        <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
+          {overdue && <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-800">Vencida</span>}
+          {ticket.priority === 'urgent' && <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-800">Urgente</span>}
+          {ticket.priority === 'high' && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-900">Prioridad alta</span>}
+          {ticket.is_major && <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-800">Incidencia mayor</span>}
+        </div>
+      )}
+      <dl className="space-y-1 text-xs">
+        {[
+          ['Categoría', categoryLabel(ticket)],
+          ['Responsable', assigneeLabel(ticket, userId)],
+          ['Proyecto', ticket.project_name || 'Sin proyecto'],
+          ['Etapa', ticket.stage_name || 'Sin etapa'],
+          ...(client ? [['Cliente', client]] : []),
+        ].map(([label, value]) => (
+          <div key={label} className="flex items-baseline justify-between gap-2">
+            <dt className="shrink-0 text-slate-500">{label}</dt>
+            <dd className="break-words text-right font-medium text-slate-700 [overflow-wrap:anywhere]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Link>
+  )
 }
 
 type IncidentView = 'list' | 'grid'
@@ -159,7 +217,7 @@ export default function TicketsPage() {
       const hit = ticket as TicketSearchHit
       return hit.contact_name ?? hit.contact_email ?? hit.contact_country ?? '—'
     }
-    return ticket.assigned_to === userId ? 'Tú' : ticket.assigned_to ? 'Asignada' : 'Sin asignar'
+    return assigneeLabel(ticket, userId)
   }
 
   return (
@@ -202,7 +260,7 @@ export default function TicketsPage() {
             <div role="group" aria-label="Vista de incidencias" className="inline-flex shrink-0 rounded-xl bg-slate-100 p-1">
               {([
                 ['list', 'Lista', List],
-                ['grid', 'Cuadrícula', LayoutGrid],
+                ['grid', 'Columnas', Columns3],
               ] as const).map(([id, label, Icon]) => (
                 <button
                   key={id}
@@ -255,6 +313,7 @@ export default function TicketsPage() {
                   <tr>
                     <th scope="col" className="px-3 py-3.5 sm:px-4">Incidencia</th>
                     <th scope="col" className="px-3 py-3.5 sm:px-4">Estado</th>
+                    <th scope="col" className="hidden px-4 py-3.5 sm:table-cell">Categoría</th>
                     <th scope="col" className="hidden px-4 py-3.5 md:table-cell">{showingHits ? 'Cliente' : 'Asignación'}</th>
                     <th scope="col" className="hidden px-4 py-3.5 lg:table-cell">Actualización</th>
                   </tr>
@@ -264,10 +323,12 @@ export default function TicketsPage() {
                     <tr key={ticket.id} className="transition-colors hover:bg-slate-50 focus-within:bg-slate-50">
                       <td className="break-words px-3 py-3.5 sm:px-4 [overflow-wrap:anywhere]">
                         <Link to={`/incidencias/${ticket.id}`} className="font-semibold text-slate-900 hover:text-indigo-800 hover:underline">{ticket.name}</Link>
+                        <p className="mt-1 text-xs text-slate-600 sm:hidden">{categoryLabel(ticket)}</p>
                         <p className="mt-1 text-xs text-slate-600 md:hidden">{ticketSubtitle(ticket)}</p>
                         <p className="mt-1 lg:hidden"><UpdatedAt value={ticket.updated_at} /></p>
                       </td>
                       <td className="px-3 py-3.5 sm:px-4"><StatusTag status={ticket.status} /></td>
+                      <td className="hidden break-words px-4 py-3.5 text-slate-600 sm:table-cell [overflow-wrap:anywhere]">{categoryLabel(ticket)}</td>
                       <td className="hidden break-words px-4 py-3.5 text-slate-600 md:table-cell [overflow-wrap:anywhere]">{ticketSubtitle(ticket)}</td>
                       <td className="hidden px-4 py-3.5 lg:table-cell"><UpdatedAt value={ticket.updated_at} /></td>
                     </tr>
@@ -276,26 +337,29 @@ export default function TicketsPage() {
               </table>
             </div>
           ) : (
-            <ul aria-label="Cuadrícula de incidencias" className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-              {visibleTickets.map((ticket) => (
-                <li key={ticket.id} className="min-w-0">
-                  <Link
-                    to={`/incidencias/${ticket.id}`}
-                    className="group flex h-full min-h-36 flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-slate-900 transition-colors hover:border-indigo-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <h2 className="break-words text-sm font-semibold group-hover:text-indigo-800 [overflow-wrap:anywhere]">{ticket.name}</h2>
-                      <ArrowUpRight size={16} aria-hidden="true" className="shrink-0 text-slate-400 group-hover:text-indigo-700" />
-                    </div>
-                    <p className="break-words text-sm text-slate-600 [overflow-wrap:anywhere]">{ticketSubtitle(ticket)}</p>
-                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
-                      <StatusTag status={ticket.status} />
-                      <UpdatedAt value={ticket.updated_at} />
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div role="group" aria-label="Columnas de incidencias" className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
+              {LANES.filter(({ status }) => showingHits || statusFilter === 'all' || statusFilter === status).map((lane) => {
+                const cases = visibleTickets.filter((ticket) => ticket.status === lane.status)
+                return (
+                  <section key={lane.status} aria-labelledby={`incidents-${lane.status}`} className="min-w-0 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-3">
+                    <header className="mb-3 flex items-center justify-between gap-2 px-0.5">
+                      <h2 id={`incidents-${lane.status}`} className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${lane.dot}`} />
+                        {lane.title}
+                      </h2>
+                      <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium tabular-nums text-slate-600">{cases.length}</span>
+                    </header>
+                    {cases.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-slate-300 px-3 py-4 text-xs text-slate-600">No hay incidencias en este estado.</p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {cases.map((ticket) => <li key={ticket.id} className="min-w-0"><IncidentCard ticket={ticket} userId={userId} client={showingHits ? ticketSubtitle(ticket) : undefined} /></li>)}
+                      </ul>
+                    )}
+                  </section>
+                )
+              })}
+            </div>
           )}
         </div>
 

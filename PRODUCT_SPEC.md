@@ -47,6 +47,13 @@
 - Las relaciones de equipo se configuran por Administradores en **Usuarios → Soporte → Supervisor**. No se presume una relación porque dos personas tengan roles de Soporte y Supervisión.
 - La página independiente **Flujos de trabajo** deja de existir; `/pipeline` lleva a Incidencias. Los proyectos, sus fases y los datos existentes se conservan.
 
+### Ajuste 20.1: clasificación y captura
+
+- **Lista:** separar la categoría del título de la incidencia. Una categoría explica qué problema se está atendiendo, no en qué etapa está.
+- **Columnas:** agrupar por estado general y mostrar proyecto y etapa en cada tarjeta, además de la categoría, el responsable y las señales de urgencia o vencimiento. No mover incidencias al hacer clic; se abren para revisarlas. Se conservan filtros, preferencia de vista y actividad reciente.
+- **Nueva incidencia:** capturar primero lo necesario para entender y resolver el caso (título, cliente, categoría y descripción). Mostrar los controles de coordinación sin convertirlos en pasos obligatorios; la etapa depende del proyecto elegido y los permisos siguen vigentes.
+- **Orden de entrega:** validar el ajuste 20.1 sobre el PR #20 antes de integrar «Finalizar atención» del PR #21.
+
 ---
 
 ## Panel de detalle del chat (2026-11-28)
