@@ -590,6 +590,6 @@ CLAUDE.md                   # guía de trabajo para agentes y personas
 - **El service-role key es un superusuario de la base.** Trátalo como tal. Nunca debe llegar al navegador — por eso vive solo en `apps/api/.env` y `SUPABASE_SECRET_KEY` no tiene prefijo público.
 - **`next dev` reinyecta `apps/api/AGENTS.md`** en cada arranque; no lo borres a mano.
 - **Instancias de dev zombis.** `pnpm -r --parallel` no mata una instancia anterior. Antes de arrancar: `lsof -nP -iTCP:3000 -sTCP:LISTEN`. Matar solo la API no alcanza — la mitad web revienta igual con `EADDRINUSE`.
-- **La ruta de un ticket nuevo sin `theme_id` no aparece en el tablero.** El pipeline filtra `theme_id != null`. Asignar un proyecto no es una feature separada: es lo que hace un ticket visible.
+- **Incidencias admite casos con o sin proyecto.** La vista independiente de Flujos de trabajo se retiró; los proyectos y sus fases siguen disponibles para configurar y clasificar incidencias.
 - **La cuenta y el perfil se crean en UNA transaccion** (`crm_identity.create_account`). No hay trigger de signup: `handle_new_user` se retiro en `20261130000000_private_identity_cutover_hardening.sql`.
 - **Nomenclatura del producto:** "Proyectos" (antes "Temas") y "Clientes" (antes "Contactos"). Los clientes no inician sesión; los usuarios sí. No son sinónimos.

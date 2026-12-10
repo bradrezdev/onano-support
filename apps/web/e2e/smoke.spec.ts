@@ -18,7 +18,6 @@ const PROTECTED_ROUTES = [
   '/categories',
   '/contacts',
   '/themes',
-  '/pipeline',
   '/users',
 ]
 

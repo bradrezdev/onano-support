@@ -1,0 +1,91 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const inboxLink = 'http://127.0.0.1:4177/orden?q=2&ref=3'
+const conversation = {
+  id: 'chat-1', status: 'open', assigned_agent_id: 'operator', unread_count: 0, assignment_version: 1,
+  contact: { name: 'Cliente de prueba', whatsapp_number: '+52000000000' },
+}
+
+async function openChat(page: Page) {
+  const sent: string[] = []
+  await page.route((url) => url.pathname.startsWith('/api/'), (route) => {
+    const path = new URL(route.request().url()).pathname
+    const data = path === '/api/me'
+      ? { id: 'operator', display_name: 'Operador de prueba', email: 'operador@example.test', role: 'soporte', role_key: 'soporte', permissions: ['conversation.read', 'conversation.assign'] }
+      : path === '/api/conversations' ? [conversation]
+      : path === '/api/conversations/chat-1' ? {
+        conversation,
+        messages: [{
+          id: 'message-1', conversation_id: conversation.id, direction: 'in',
+          body: `Pedido: (${inboxLink}).\nwww.ejemplo.test/entrega\njavascript:alert(1)`,
+          created_at: '2026-12-10T12:00:00.000Z',
+        }],
+      } : []
+    if (path === '/api/conversations/chat-1/messages' && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON().body as string
+      sent.push(body)
+      return route.fulfill({ json: { data: {
+        id: `sent-${sent.length}`, conversation_id: conversation.id, direction: 'out', body,
+        created_at: '2026-12-10T12:00:01.000Z',
+      } } })
+    }
+    return route.fulfill({ json: { data } })
+  })
+  await page.goto('/inbox/chat-1')
+  return sent
+}
+
+test('abre enlaces del chat en otra pestaña, sin cambiar el hilo', async ({ page, context }) => {
+  await context.route((url) => url.href === inboxLink, (route) => route.fulfill({ body: 'Destino de prueba' }))
+  await openChat(page)
+  const history = page.getByRole('list', { name: 'Historial de mensajes' })
+  const link = history.getByRole('link', { name: `${inboxLink} (abre en una pestaña nueva)`, exact: true })
+  await expect(link).toHaveAttribute('href', inboxLink)
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  await expect(history.getByRole('link', { name: /www.ejemplo.test\/entrega/ })).toHaveAttribute('href', 'https://www.ejemplo.test/entrega')
+  await expect(history.getByRole('link', { name: /javascript/ })).toHaveCount(0)
+
+  const popupReady = context.waitForEvent('page')
+  await link.click()
+  const popup = await popupReady
+  await expect(popup).toHaveURL(inboxLink)
+  await expect(page).toHaveURL(/\/inbox\/chat-1$/)
+  expect(await popup.evaluate(() => window.opener === null)).toBe(true)
+})
+
+test('en PC, Shift+Enter agrega una línea y Enter envía una sola vez', async ({ page }) => {
+  const sent = await openChat(page)
+  const composer = page.getByRole('textbox', { name: 'Escribe tu respuesta' })
+  await composer.fill('Primera línea')
+  await composer.press('Shift+Enter')
+  await composer.press('S')
+  await expect(composer).toHaveValue('Primera línea\nS')
+  expect(sent).toHaveLength(0)
+
+  await composer.dispatchEvent('compositionstart', { data: '文' })
+  await composer.dispatchEvent('keydown', { key: 'Enter', isComposing: true, keyCode: 229 })
+  await composer.dispatchEvent('compositionend', { data: '文' })
+  expect(sent).toHaveLength(0)
+
+  await composer.press('Enter')
+  await expect.poll(() => sent).toEqual(['Primera línea\nS'])
+  await expect(composer).toHaveValue('')
+  await composer.press('Enter')
+  expect(sent).toHaveLength(1)
+})
+
+test.describe('teclado móvil', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('Enter conserva el salto de línea y solo el botón envía', async ({ page }) => {
+    const sent = await openChat(page)
+    const composer = page.getByRole('textbox', { name: 'Escribe tu respuesta' })
+    await composer.fill('Primera línea')
+    await composer.press('Enter')
+    await composer.press('S')
+    await expect(composer).toHaveValue('Primera línea\nS')
+    expect(sent).toHaveLength(0)
+    await page.getByRole('button', { name: 'Enviar' }).click()
+    await expect.poll(() => sent).toEqual(['Primera línea\nS'])
+  })
+})

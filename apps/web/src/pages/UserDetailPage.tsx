@@ -166,7 +166,8 @@ export default function UserDetailPage() {
 
   const initial = (user.display_name ?? user.email ?? '?').charAt(0).toUpperCase()
   const suspended = user.suspended_at !== null
-  const showAdminPanel = !isSelf && (canAssignRole || canSuspend || canChangePassword)
+  const canAssignSupervisor = !isSelf && profile?.role_key === 'admin' && canAssignRole && canWith(profile, 'admin.viewAccounts') && user.role_key === 'soporte'
+  const showAdminPanel = !isSelf && (canAssignRole || canSuspend || canChangePassword || canAssignSupervisor)
   const roleName = roles.find((role) => role.key === user.role_key)?.name ?? user.role_key
 
   return (
@@ -239,6 +240,7 @@ export default function UserDetailPage() {
               onSelect={changeRole}
             />
           )}
+          {canAssignSupervisor && <SupervisorAssignment key={user.id} userId={user.id} suspended={suspended} disabled={busy || cpBusy} />}
           <div className="flex flex-wrap items-center gap-3">
             {canSuspend && (
               <button
@@ -340,6 +342,90 @@ export default function UserDetailPage() {
         </div>
       </dialog>
     </div>
+  )
+}
+
+type SupervisorAssignmentResponse = { data: { supervisor_id: string | null } }
+type AssignableUser = { id: string; role_key: string; display_name: string | null }
+
+function SupervisorAssignment({ userId, suspended, disabled }: { userId: string; suspended: boolean; disabled: boolean }) {
+  const fieldId = useId()
+  const toast = useToast()
+  const [supervisors, setSupervisors] = useState<AssignableUser[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [current, setCurrent] = useState('')
+  const [selected, setSelected] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const path = `/api/users/${userId}/supervisor`
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      api.get<SupervisorAssignmentResponse>(path),
+      api.get<{ data: AssignableUser[] }>('/api/users/assignable'),
+    ]).then(([assignment, roster]) => {
+      if (!active) return
+      const supervisorId = assignment.data.supervisor_id ?? ''
+      setSupervisors(roster.data.filter((agent) => agent.role_key === 'supervisor'))
+      setCurrent(supervisorId)
+      setSelected(supervisorId)
+      setLoaded(true)
+    }).catch((err: unknown) => {
+      if (active) setError(err instanceof ApiError ? err.message : 'No se pudo cargar el supervisor.')
+    })
+    return () => { active = false }
+  }, [path])
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!loaded || disabled || saving || selected === current || (suspended && selected)) return
+    setError(null)
+    setSaving(true)
+    try {
+      const result = await api.patch<SupervisorAssignmentResponse>(path, { supervisor_id: selected || null })
+      const supervisorId = result.data.supervisor_id ?? ''
+      setCurrent(supervisorId)
+      setSelected(supervisorId)
+      toast(supervisorId ? 'Supervisor actualizado.' : 'Supervisor retirado.', 'success')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo guardar el supervisor.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const unavailable = current && !supervisors.some((supervisor) => supervisor.id === current)
+
+  return (
+    <form onSubmit={save} className="max-w-sm space-y-2">
+      <label htmlFor={fieldId} className="block text-sm font-medium text-slate-700">Supervisor</label>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <select
+          id={fieldId}
+          value={selected}
+          onChange={(event) => setSelected(event.target.value)}
+          disabled={!loaded || disabled || saving}
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-base text-slate-900 sm:text-sm"
+        >
+          {!loaded ? (
+            <option value="">{error ? 'No disponible' : 'Cargando…'}</option>
+          ) : (
+            <>
+              <option value="">Sin supervisor</option>
+              {unavailable && <option value={current} disabled>Supervisor actual no disponible</option>}
+              {supervisors.map((supervisor) => (
+                <option key={supervisor.id} value={supervisor.id} disabled={suspended}>{supervisor.display_name ?? 'Supervisor sin nombre'}</option>
+              ))}
+            </>
+          )}
+        </select>
+        <button type="submit" className="btn-primary" disabled={!loaded || disabled || saving || selected === current || Boolean(suspended && selected)}>
+          {saving ? 'Guardando…' : 'Guardar supervisor'}
+        </button>
+      </div>
+    </form>
   )
 }
 

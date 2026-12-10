@@ -69,6 +69,7 @@ export async function GET(request: Request) {
 function isAuditAction(v: string): v is AuditAction {
   return [
     'created',
+    'updated',
     'assigned',
     'reassigned',
     'category_changed',

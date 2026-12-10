@@ -15,7 +15,6 @@ import TicketDetailPage from '@/pages/TicketDetailPage'
 import { NotFoundPage, ForbiddenPage } from '@/pages/NotFoundPage'
 import ThemesPage from '@/pages/ThemesPage'
 import FlowEditorPage from '@/pages/FlowEditorPage'
-import PipelinePage from '@/pages/PipelinePage'
 import UsersPage from '@/pages/UsersPage'
 import UserDetailPage from '@/pages/UserDetailPage'
 import AuditPage from '@/pages/AuditPage'
@@ -65,7 +64,7 @@ export const router = createBrowserRouter(
             { path: '/tickets/new', element: <LegacyIncidentRedirect destination="/incidencias/nueva" /> },
             { path: '/tickets/trash', element: <LegacyIncidentRedirect destination="/incidencias/papelera" /> },
             { path: '/tickets/:id?', element: <LegacyIncidentRedirect /> },
-            { path: '/pipeline', element: <PipelinePage /> },
+            { path: '/pipeline', element: <LegacyIncidentRedirect destination="/incidencias" /> },
             { path: '/users', element: <UsersPage /> },
             { path: '/users/:id', element: <UserDetailPage /> },
             {
