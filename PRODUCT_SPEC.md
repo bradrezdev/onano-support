@@ -262,6 +262,7 @@ Reportado por el operador como "no puedo hacer X desde la UI". La causa no era s
 | Prioridad/severidad | Should | ✅ 2026-10-21 (`ticket.priority` + triaje en el detalle) |
 | SLA o fecha límite (`due_at`) | Should | ✅ 2026-10-21 (`tickets.due_at` + tile «Vencidos») |
 | Etiquetas | Later | — |
+| Multimedia en Conversaciones | Should | Envío de PDF (hasta 4 MB, sin pie de texto) y descarga de imágenes, videos, audios y documentos admitidos, con los mismos permisos del historial. |
 | Adjuntos (Storage propio, no solo `media_urls` Twilio) | Should | ✅ 2026-10-21 (W1: adjuntar mensajes al ticket; bucket `whatsapp-media`, los sirve la API) |
 | Menciones `@` y notificaciones | Later | ❌ |
 | Respuestas rápidas | Later | — |

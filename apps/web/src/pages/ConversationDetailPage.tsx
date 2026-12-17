@@ -7,6 +7,7 @@ import {
   ArrowRightLeft,
   ChevronDown,
   CircleCheck,
+  Download,
   LifeBuoy,
   MessageCircle,
   MoreHorizontal,
@@ -18,7 +19,7 @@ import {
 import { formatDistanceToNow } from 'date-fns'
 import { es } from 'date-fns/locale'
 import clsx from 'clsx'
-import { apiFetch, api, ApiError } from '@/lib/api'
+import { apiFetch, apiFetchRaw, api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { canWith } from '@/lib/permissions'
 import { clearDraft, draftKey, readDraft, writeDraft } from '@/lib/drafts'
@@ -461,6 +462,9 @@ export default function ConversationDetailPage() {
     }
   }
 
+  const sendingPdf = Boolean(file && (file.type === 'application/pdf' ||
+    ((!file.type || file.type === 'application/octet-stream') && /\.pdf$/i.test(file.name))))
+
   async function send() {
     if (sendInFlight.current || (!draft.trim() && !file)) return
     sendInFlight.current = true
@@ -468,15 +472,15 @@ export default function ConversationDetailPage() {
     setSendError(null)
     try {
       const form = new FormData()
-      if (file) { form.append('file', file); form.append('body', draft.trim()) }
+      if (file) { form.append('file', file); form.append('body', sendingPdf ? '' : draft.trim()) }
       const res = file ? await apiFetch<{ data: ConversationMessage }>(`/api/conversations/${id}/messages`, { method: 'POST', body: form }) : await api.post<{ data: ConversationMessage }>(
         `/api/conversations/${id}/messages`,
         { body: draft.trim() },
       )
-      if (agentId) clearDraft(agentId, id)
+      if (!sendingPdf && agentId) clearDraft(agentId, id)
       if (currentId.current !== id) return
       setSelection(null)
-      setDraft('')
+      if (!sendingPdf) setDraft('')
       setDetail((prev) =>
         prev?.conversation.id === id
           ? {
@@ -503,8 +507,8 @@ export default function ConversationDetailPage() {
         )
         await load()
       } else if (err instanceof ApiError && err.code === 'send_unrecorded') {
-        if (agentId) clearDraft(agentId, id)
-        setDraft('')
+        if (!sendingPdf && agentId) clearDraft(agentId, id)
+        if (!sendingPdf) setDraft('')
         setSelection(null)
         setSendError(err.message)
       } else {
@@ -831,8 +835,8 @@ export default function ConversationDetailPage() {
                     onClick={() => fileInputRef.current?.click()}
                     disabled={busy}
                     className="btn-ghost text-xs text-slate-600"
-                    aria-label="Adjuntar imagen, video o audio"
-                    title="Adjuntar imagen, video o audio (máximo 4 MB)"
+                    aria-label="Adjuntar imagen, video, audio o PDF"
+                    title="Adjuntar imagen, video, audio o PDF (máximo 4 MB)"
                     aria-describedby="conversation-attachment-limit"
                   >
                     <Paperclip size={15} /> Adjuntar
@@ -842,7 +846,7 @@ export default function ConversationDetailPage() {
                     ref={fileInputRef}
                     className="hidden"
                     type="file"
-                    accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr"
+                    accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr,application/pdf,.pdf"
                     disabled={busy}
                     onChange={(event) => {
                       const selected = event.target.files?.[0]
@@ -875,9 +879,12 @@ export default function ConversationDetailPage() {
                   disabled={busy || (!draft.trim() && !file)}
                   className="btn-primary min-h-11 rounded-xl bg-[#2f7f85] text-sm hover:bg-[#246c72]"
                 >
-                  <Send size={14} /> {sendInFlight.current ? 'Enviando…' : 'Enviar'}
+                  <Send size={14} /> {sendInFlight.current ? 'Enviando…' : sendingPdf ? 'Enviar PDF' : 'Enviar'}
                 </button>
               </div>
+              {sendingPdf && draft.trim() && (
+                <p className="mt-2 px-2 text-xs text-slate-600">El PDF se envía por separado. Tu texto quedará en el campo.</p>
+              )}
               {sendError && (
                 <p className="mt-2 px-2 text-sm text-red-700" aria-live="polite">
                   {sendError}
@@ -1252,21 +1259,41 @@ function statusLabel(status: Conversation['status']) {
   return status === 'open' ? 'Abierta' : status === 'pending' ? 'Pendiente' : 'Finalizada'
 }
 
-function ChatMedia({messageId, index}: {messageId: string; index: number}) {
-  const [asset, setAsset] = useState<{url: string; type: string} | null>(null)
+function ChatMedia({ messageId, index }: { messageId: string; index: number }) {
+  const [asset, setAsset] = useState<{ url: string; type: string; name: string } | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
     let url = ''
-    api.getRaw(`/api/messages/${messageId}/media/${index}`).then(({blob}) => {
-      if (!active) return
-      url = URL.createObjectURL(blob)
-      setAsset({url, type: blob.type})
-    }).catch(() => { if (active) setFailed(true) })
-    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+    apiFetchRaw(`/api/messages/${messageId}/media/${index}`, { signal: controller.signal })
+      .then(({ blob, contentType, contentDisposition }) => {
+        if (controller.signal.aborted) return
+        url = URL.createObjectURL(blob)
+        const type = contentType.split(';')[0]?.trim() ?? ''
+        const subtype = type.split('/')[1] ?? ''
+        const fallbackExtension = subtype === 'jpeg' ? 'jpg' : subtype === 'mpeg' ? 'mp3'
+          : /^[a-z0-9]{2,5}$/.test(subtype) ? subtype : 'bin'
+        const name = /filename="([a-zA-Z0-9._-]+)"/.exec(contentDisposition ?? '')?.[1]
+          ?? `adjunto-${index + 1}.${fallbackExtension}`
+        setAsset({ url, type, name })
+      }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => { controller.abort(); if (url) URL.revokeObjectURL(url) }
   }, [messageId, index])
   if (!asset) return <span>{failed ? 'Archivo no disponible' : 'Cargando archivo…'}</span>
-  if (asset.type.startsWith('image/')) return <img className="max-h-72 rounded-lg" src={asset.url} alt="Imagen de la conversación" />
-  if (asset.type.startsWith('video/')) return <video className="max-h-72 max-w-full" src={asset.url} controls />
-  return <audio className="max-w-full" src={asset.url} controls />
+  const preview = asset.type.startsWith('image/')
+    ? <img className="max-h-72 rounded-lg" src={asset.url} alt="Imagen de la conversación" />
+    : asset.type.startsWith('video/')
+      ? <video className="max-h-72 max-w-full" src={asset.url} controls />
+      : asset.type.startsWith('audio/')
+        ? <audio className="max-w-full" src={asset.url} controls />
+        : <span>{asset.type === 'application/pdf' ? 'Documento PDF' : 'Archivo adjunto'}</span>
+  return (
+    <div className="mt-1 flex flex-col items-start gap-1">
+      {preview}
+      <a className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-md px-1 text-xs font-medium underline underline-offset-2"
+        href={asset.url} download={asset.name} aria-label={`Descargar ${asset.name}`}>
+        <Download size={15} aria-hidden="true" /> Descargar
+      </a>
+    </div>
+  )
 }

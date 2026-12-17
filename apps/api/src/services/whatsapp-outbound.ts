@@ -18,7 +18,7 @@
  * agente que perdió el chat igual habría mandando el mensaje al cliente.
  */
 
-import { storeChatFile } from './chat-media'
+import { isChatPdf, storeChatFile } from './chat-media'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import {
   appendOutboundMessage,
@@ -269,6 +269,10 @@ export async function sendOutboundReply(input: {
 
   // 2 · El registro valida la asignación del chat en la misma transacción:
   // si el agente ya no es el titular, esto falla y no se envía nada.
+  // Twilio no admite texto en el mismo mensaje de WhatsApp que un PDF.
+  if (input.file && isChatPdf(input.file) && input.body.trim()) {
+    throw new WhatsappOutboundError('pdf_caption_unsupported', 'Envía el PDF y el texto por separado.', 400)
+  }
   const attachment = input.file ? await storeChatFile(input.conversation_id, input.file) : null
   const message = await appendOutboundMessage({
     conversation_id: input.conversation_id,

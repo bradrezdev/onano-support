@@ -46,6 +46,10 @@ const updates: { table: string; rows: unknown }[] = []
 const rpcCalls: { fn: string; args: unknown }[] = []
 
 const mockAdmin: any = {
+  storage: { from: () => ({
+    upload: async () => ({ error: null }),
+    createSignedUrl: async () => ({ data: { signedUrl: 'https://example.invalid/guia.pdf' } }),
+  }) },
   from: vi.fn((table: string) => new QueryMock(tables[table] ?? { data: null }, (rows) => updates.push({ table, rows }))),
   rpc: vi.fn((fn: string, args: unknown) => {
     rpcCalls.push({ fn, args })
@@ -140,6 +144,19 @@ describe('envío saliente a WhatsApp', () => {
     // Y el MessageSid queda en la fila.
     const marked = updates.find((u) => u.table === 'messages' && (u.rows as { twilio_sid?: string }).twilio_sid)
     expect(marked?.rows).toMatchObject({ twilio_sid: 'SM123', twilio_status: 'queued' })
+  })
+
+  it('envía un PDF usando MediaUrl, sin Body', async () => {
+    tables.messages = { data: [{ created_at: '2026-12-02T11:00:00Z' }] }
+    tables.conversations = { data: [{ assigned_agent_id: 'agent-1', contact: { whatsapp_number: '+525551234567' } }] }
+    const file = new File(['%PDF-1.7'], 'guia.pdf', { type: 'application/pdf' })
+    const input = { conversation_id: 'conv-1', sent_by_id: 'agent-1', actor_role: 'soporte', file } as const
+    await expect(sendOutboundReply({ ...input, body: 'Texto' })).rejects.toMatchObject({ code: 'pdf_caption_unsupported' })
+    expect(rpcCalls).toHaveLength(0)
+    expect(mockCreate).not.toHaveBeenCalled()
+    await sendOutboundReply({ ...input, body: '' })
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ mediaUrl: ['https://example.invalid/guia.pdf'] }))
+    expect(mockCreate.mock.calls[0][0]).not.toHaveProperty('body')
   })
 
   it('fuera de la ventana de 24 h no escribe ni envía', async () => {

@@ -4,6 +4,23 @@ import { canReadConversationHistory } from '@/services/conversation-history'
 import type { Conversation } from '@/services/conversations'
 import { readChatFile } from '@/services/chat-media'
 
+// Only render media that the browser can preview safely. Document bytes use
+// attachment disposition even if someone opens the API URL directly.
+const mediaExtensions = new Map<string, string>(Object.entries({
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+  'video/mp4': 'mp4', 'video/3gpp': '3gp',
+  'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac',
+  'audio/amr': 'amr', 'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/3gpp': '3gp',
+}))
+
+const documentExtensions = new Map<string, string>(Object.entries({
+  'application/pdf': 'pdf', 'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'text/vcard': 'vcf', 'text/x-vcard': 'vcf', 'application/octet-stream': 'bin',
+}))
+
 export async function GET(request: Request, ctx: {params: Promise<{id:string; index:string}>}) {
   const auth = await requirePermission(['conversation.read'],request)
   if ('error' in auth) return auth.error
@@ -21,6 +38,15 @@ export async function GET(request: Request, ctx: {params: Promise<{id:string; in
   const file = await readChatFile(ref)
   if (!file) return new Response(null,{status:404})
   const type = file.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() ?? ''
-  if (!/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp)|audio\/(mpeg|mp4|aac|amr|ogg|opus|3gpp))$/.test(type)) return new Response(null,{status:415})
-  return new Response(file.body,{headers:{'Content-Type':type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
+  const previewExtension = mediaExtensions.get(type)
+  const extension = previewExtension ?? documentExtensions.get(type)
+  if (!extension) return new Response(null,{status:415})
+
+  const download = !previewExtension || new URL(request.url).searchParams.get('download') === '1'
+  return new Response(file.body, {headers: {
+    'Content-Type': type,
+    'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="adjunto-${Number(index) + 1}.${extension}"`,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+  }})
 }

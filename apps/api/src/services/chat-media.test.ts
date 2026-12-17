@@ -27,6 +27,21 @@ describe('archivos privados del chat', () => {
     expect(storage.createSignedUrl).toHaveBeenCalledWith(result.path,3600)
   })
 
+  it.each(['application/pdf', 'application/octet-stream', ''])('sube PDF validado con MIME correcto (%s)', async (type) => {
+    storage.upload.mockResolvedValue({ error: null })
+    storage.createSignedUrl.mockResolvedValue({ data: { signedUrl: 'https://example.invalid/pdf' } })
+    const pdf = new File(['%PDF-1.7\n%%EOF'], 'guia.PDF', { type })
+    const result = await storeChatFile('chat', pdf)
+    expect(result.path).toMatch(/\.pdf$/)
+    expect(storage.upload).toHaveBeenCalledWith(result.path, expect.any(Buffer), { contentType: 'application/pdf' })
+  })
+
+  it('rechaza un archivo falso con nombre y tipo de PDF', async () => {
+    const file = new File(['<html>'], 'falso.pdf', { type: 'application/pdf' })
+    await expect(storeChatFile('chat', file)).rejects.toThrow('formato')
+    expect(storage.upload).not.toHaveBeenCalled()
+  })
+
   it('descarta las referencias externas que no pertenecen a Twilio', async () => {
     await expect(readChatFile('https://example.invalid/foto')).resolves.toBeNull()
   })
