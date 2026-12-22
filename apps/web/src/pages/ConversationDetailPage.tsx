@@ -2,7 +2,10 @@ import { useToast } from '@/components/ui/Toast'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
-  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUp,
+  Plus,
   Hand,
   ArrowRightLeft,
   ChevronDown,
@@ -13,7 +16,6 @@ import {
   MoreHorizontal,
   Paperclip,
   Search,
-  Send,
   UserRound,
 } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
@@ -124,7 +126,6 @@ export default function ConversationDetailPage() {
   const [draft, setDraft] = useState('')
   /** The panel is an overlay on narrow screens and a column on desktop. */
   const [panelOpen, setPanelOpen] = useState(false)
-  const panelButtonRef = useRef<HTMLButtonElement>(null)
   /**
    * The draft belongs to ONE (agent, chat) pair. The agent id comes from the
    * resolved profile (the API decides who the agent is, never the browser),
@@ -572,6 +573,10 @@ export default function ConversationDetailPage() {
     }
   }
 
+  const contactName = conversation?.contact?.name?.trim() || conversation?.contact?.whatsapp_number || 'Conversación'
+  const contactId = conversation?.contact?.id || conversation?.contact_id
+  const canOpenProfile = Boolean(contactId && canWith(profile, 'contact.read'))
+  const hasChatActions = canAttach || showTransfer || showHelp || canFinalize
   const inboxHref = archiveView ? '/inbox?estado=cerradas' : unreadOnly ? '/inbox?unread=1' : '/inbox'
 
   return (
@@ -589,7 +594,7 @@ export default function ConversationDetailPage() {
         onClearUnread={() => setSearchParams({})}
       />
 
-      <div className={clsx("min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden", id ? "flex" : "hidden xl:flex")}>
+      <div className={clsx("min-h-0 min-w-0 flex-1 flex-col overflow-hidden", id ? "flex bg-white sm:rounded-2xl" : "hidden xl:flex")}>
         {!id ? (
           <div className="hidden flex-1 place-content-center rounded-2xl bg-white p-6 text-center xl:grid">
             <MessageCircle size={25} className="mx-auto mb-3 text-[#286f76]" />
@@ -608,48 +613,35 @@ export default function ConversationDetailPage() {
           <div className="flex-1 rounded-2xl bg-white p-6 text-sm text-slate-500">Cargando conversación…</div>
         ) : (
           <>
-          <header className="flex shrink-0 items-center gap-1 rounded-2xl bg-white px-2 py-1.5 sm:gap-3 sm:px-3">
-            <Link to={inboxHref} className="btn-ghost min-h-11 min-w-11 justify-center p-2 xl:hidden" aria-label="Volver a conversaciones">
-              <ArrowLeft size={16} />
-            </Link>
-            <span
-              aria-hidden="true"
-              className="hidden h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e7f2f2] text-sm font-semibold text-[#286f76] sm:grid"
-            >
-              {initialsOf(conversation.contact?.name ?? conversation.contact?.whatsapp_number)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <h1 className="truncate text-base font-semibold text-slate-900">
-                {conversation.contact?.name ?? conversation.contact?.whatsapp_number ?? 'Conversación'}
+          <header className="chat-header relative z-10 grid shrink-0 grid-cols-[44px_minmax(0,1fr)_44px] items-start gap-2 px-4 pb-2 pt-3 sm:px-5">
+            <div className="flex justify-start">
+              <Link to={inboxHref} className="chat-icon-button xl:hidden" aria-label="Volver a conversaciones">
+                <ChevronLeft size={25} aria-hidden="true" />
+              </Link>
+            </div>
+            <div className="flex min-w-0 flex-col items-center text-center">
+              <span aria-hidden="true" className="chat-contact-avatar">
+                {initialsOf(contactName)}
+              </span>
+              <h1 className="relative -mt-1.5 max-w-full text-base font-semibold text-slate-950">
+                {canOpenProfile ? (
+                  <Link to={`/contacts/${encodeURIComponent(contactId!)}`} className="chat-name-pill" title="Ver perfil del cliente">
+                    <span className="truncate">{contactName}</span>
+                    <ChevronRight size={16} className="shrink-0 text-slate-400" aria-hidden="true" />
+                  </Link>
+                ) : <span className="chat-name-pill"><span className="truncate">{contactName}</span></span>}
               </h1>
-              <p className="truncate text-xs text-slate-500">
-                {conversation.contact?.whatsapp_number ?? 'WhatsApp'}
-                {conversation.status !== 'open' && ` · ${statusLabel(conversation.status)}`}
+              <p className="mt-1 max-w-full truncate text-[11px] text-slate-500">
+                {conversation.status !== 'open' ? statusLabel(conversation.status) : conversation.contact?.whatsapp_number ?? 'WhatsApp'}
                 {conversation.assigned_agent?.display_name && ` · ${conversation.assigned_agent.display_name}`}
               </p>
+              {isUnassigned && (
+                <button type="button" onClick={take} disabled={busy} className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-full bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50">
+                  <Hand size={14} aria-hidden="true" /> Tomar
+                </button>
+              )}
             </div>
-
-            {isUnassigned && (
-              <button type="button" onClick={take} disabled={busy} className="btn-primary min-h-11 px-2 text-sm sm:px-3">
-                <Hand size={14} className="hidden sm:block" />
-                Tomar
-              </button>
-            )}
-
-            <button
-              type="button"
-              ref={panelButtonRef}
-              onClick={() => setPanelOpen(true)}
-              aria-label="Detalles"
-              title="Detalles del contacto"
-              className="btn-ghost min-h-11 min-w-11 px-2 xl:hidden"
-            >
-              <UserRound size={16} aria-hidden="true" />
-              <span className="hidden sm:inline">Detalles</span>
-            </button>
-
-            {(canAttach || showTransfer || showHelp || canFinalize) && (
-              <div ref={actionsRef} className="relative shrink-0">
+              <div ref={actionsRef} className={clsx("relative flex justify-end", !hasChatActions && "xl:hidden")}>
                 <button
                   type="button"
                   ref={actionsButtonRef}
@@ -661,7 +653,7 @@ export default function ConversationDetailPage() {
                     if (!actionsOpen) setExpandedAction(null)
                     setActionsOpen((previous) => !previous)
                   }}
-                  className="btn-ghost h-11 w-11 p-0"
+                  className="chat-icon-button"
                 >
                   <MoreHorizontal size={20} aria-hidden="true" />
                 </button>
@@ -670,10 +662,15 @@ export default function ConversationDetailPage() {
                     id="conversation-actions"
                     role="group"
                     aria-label="Acciones disponibles"
-                    className="absolute right-0 top-full z-20 mt-2 max-h-[min(65dvh,calc(var(--chat-visible-height,100dvh)-5rem))] w-72 max-w-[calc(100vw-3rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg"
+                    className="absolute right-0 top-full z-20 mt-2 max-h-[min(60dvh,calc(var(--chat-visible-height,100dvh)-7rem))] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-[24px] border border-slate-200/70 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl"
                   >
-                    <p className="px-3 py-2 text-xs font-semibold text-slate-500">Gestionar atención</p>
                     <div className="space-y-0.5">
+                      <button type="button" aria-label="Detalles" onClick={() => {
+                        setActionsOpen(false)
+                        setPanelOpen(true)
+                      }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-brand-600 xl:hidden">
+                        <UserRound size={17} className="shrink-0 text-brand-700" aria-hidden="true" /> Detalles del contacto
+                      </button>
                       {showHelp && (
                         <button type="button" disabled={busy || supportPending}
                           aria-label={supportPending ? 'Apoyo solicitado' : 'Solicitar apoyo'}
@@ -743,7 +740,7 @@ export default function ConversationDetailPage() {
                         }} disabled={attachMode || messages.length === 0}
                           className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium hover:bg-slate-50 focus-visible:outline-brand-600 disabled:opacity-55">
                           <Paperclip size={17} className="shrink-0 text-brand-700" aria-hidden="true" />
-                          Adjuntar a la incidencia
+                          Adjuntar incidencia
                         </button>
                       )}
                     </div>
@@ -763,10 +760,9 @@ export default function ConversationDetailPage() {
                   </div>
                 )}
               </div>
-            )}
           </header>
 
-          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-white">
+          <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
             {attachMode && (
               <div className="flex shrink-0 flex-wrap items-center gap-2 bg-[#f3f7f8] px-4 py-3">
                 <span className="text-xs font-medium text-brand-800">
@@ -826,61 +822,60 @@ export default function ConversationDetailPage() {
             </div>
           )}
           {canReply && !archived && (
-            <section className="shrink-0 rounded-2xl bg-white p-3">
-              <ChatComposer value={draft} readOnly={busy} onChange={updateDraft} onSend={send} />
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-1 pt-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={busy}
-                    className="btn-ghost text-xs text-slate-600"
-                    aria-label="Adjuntar imagen, video, audio o PDF"
-                    title="Adjuntar imagen, video, audio o PDF (máximo 4 MB)"
-                    aria-describedby="conversation-attachment-limit"
-                  >
-                    <Paperclip size={15} /> Adjuntar
-                  </button>
-                  <span id="conversation-attachment-limit" className="shrink-0 text-xs text-slate-500">Máx. 4 MB</span>
-                  <input
-                    ref={fileInputRef}
-                    className="hidden"
-                    type="file"
-                    accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr,application/pdf,.pdf"
-                    disabled={busy}
-                    onChange={(event) => {
-                      const selected = event.target.files?.[0]
-                      event.target.value = ''
-                      if (!selected || !agentId) return
-                      if (selected.size > 4000000) {
-                        setSendError('El máximo por archivo es 4 MB.')
-                        return
-                      }
-                      setSelection({ chat: id, agent: agentId, file: selected })
-                      setSendError(null)
-                    }}
-                  />
-                  {file && (
-                    <span className="flex max-w-44 items-center gap-1 truncate rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-                      <span className="truncate">{file.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelection(null)}
-                        className="shrink-0 font-semibold text-slate-700"
-                      >
-                        Quitar
-                      </button>
-                    </span>
-                  )}
+            <section className="shrink-0 bg-white px-3 pb-3 pt-2 sm:px-5">
+              {file && (
+                <div className="mb-2 ml-14 flex min-w-0 items-center gap-2 rounded-2xl bg-slate-100 px-3 py-2 text-xs text-slate-600">
+                  <Paperclip size={15} className="shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                  <button type="button" onClick={() => setSelection(null)} className="shrink-0 font-semibold text-slate-700">Quitar</button>
                 </div>
+              )}
+              <div className="flex min-w-0 items-end gap-2">
                 <button
                   type="button"
-                  onClick={send}
-                  disabled={busy || (!draft.trim() && !file)}
-                  className="btn-primary min-h-11 rounded-xl bg-[#2f7f85] text-sm hover:bg-[#246c72]"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy}
+                  className="chat-icon-button shrink-0"
+                  aria-label="Adjuntar imagen, video, audio o PDF"
+                  title="Adjuntar imagen, video, audio o PDF (máximo 4 MB)"
+                  aria-describedby="conversation-attachment-limit"
                 >
-                  <Send size={14} /> {sendInFlight.current ? 'Enviando…' : sendingPdf ? 'Enviar PDF' : 'Enviar'}
+                  <Plus size={25} aria-hidden="true" />
                 </button>
+                <span id="conversation-attachment-limit" className="sr-only">Máximo 4 MB por archivo</span>
+                <input
+                  ref={fileInputRef}
+                  className="hidden"
+                  type="file"
+                  accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr,application/pdf,.pdf"
+                  disabled={busy}
+                  onChange={(event) => {
+                    const selected = event.target.files?.[0]
+                    event.target.value = ''
+                    if (!selected || !agentId) return
+                    if (selected.size > 4000000) {
+                      setSendError('El máximo por archivo es 4 MB.')
+                      return
+                    }
+                    setSelection({ chat: id, agent: agentId, file: selected })
+                    setSendError(null)
+                  }}
+                />
+                <div className="chat-composer-shell flex min-w-0 flex-1 items-end gap-1 rounded-[24px] border border-slate-200 bg-white pl-2 pr-1">
+                  <div className="min-w-0 flex-1">
+                    <ChatComposer value={draft} readOnly={busy} onChange={updateDraft} onSend={send} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={send}
+                    disabled={busy || (!draft.trim() && !file)}
+                    aria-label={sendInFlight.current ? 'Enviando…' : sendingPdf ? 'Enviar PDF' : 'Enviar'}
+                    title={sendingPdf ? 'Enviar PDF' : 'Enviar mensaje'}
+                    className="mb-1 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#0875dc] text-white transition-colors hover:bg-[#0062c6] focus-visible:outline-brand-600 disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <ArrowUp size={23} strokeWidth={2.5} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
               {sendingPdf && draft.trim() && (
                 <p className="mt-2 px-2 text-xs text-slate-600">El PDF se envía por separado. Tu texto quedará en el campo.</p>
@@ -917,8 +912,8 @@ export default function ConversationDetailPage() {
         open={panelOpen}
         onClose={() => {
           setPanelOpen(false)
-          // The focus goes back to the button that opened the panel.
-          panelButtonRef.current?.focus()
+          // The menu remains the stable focus target when the panel closes.
+          actionsButtonRef.current?.focus()
         }}
       />}
     </div>
@@ -979,17 +974,19 @@ function MessageHistory({
       }}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
-      <ol ref={listRef} aria-label="Historial de mensajes" className="flex min-h-full flex-col space-y-3 px-5 py-4">
+      <ol ref={listRef} aria-label="Historial de mensajes" className="flex min-h-full flex-col px-4 pb-4 pt-2 sm:px-5">
         {messages.length === 0 ? (
           <li className="m-auto text-center text-sm text-slate-500">
             Aún no hay mensajes.
             <br />
             Cuando llegue uno, aparecerá aquí.
           </li>
-        ) : messages.map((message) => (
+        ) : messages.map((message, index) => (
           <Bubble
             key={message.id}
             message={message}
+            startsGroup={!sameMessageGroup(messages[index - 1], message)}
+            endsGroup={!sameMessageGroup(message, messages[index + 1])}
             attachMode={attachMode}
             selected={selectedMessages.has(message.id)}
             onToggle={() => onToggle(message.id)}
@@ -1001,14 +998,27 @@ function MessageHistory({
   )
 }
 
+// Adjacent messages of the same speaker within five minutes share a visual group.
+function sameMessageGroup(previous: ConversationMessage | undefined, next: ConversationMessage | undefined): boolean {
+  if (!previous || !next || previous.direction !== next.direction) return false
+  const gap = new Date(next.created_at).getTime() - new Date(previous.created_at).getTime()
+  return gap >= 0 && gap <= 5 * 60_000
+}
+
+const deliveryLabels = { queued: 'En cola', sent: 'Enviado', delivered: 'Entregado', read: 'Leído', failed: 'No enviado' }
+
 function Bubble({
   message,
+  startsGroup,
+  endsGroup,
   attachMode,
   selected,
   onToggle,
   targetRef,
 }: {
   message: ConversationMessage
+  startsGroup: boolean
+  endsGroup: boolean
   attachMode?: boolean
   selected?: boolean
   onToggle?: () => void
@@ -1021,41 +1031,25 @@ function Bubble({
       tabIndex={targetRef ? -1 : undefined}
       data-search-target={targetRef ? message.id : undefined}
       className={clsx(
-        'flex flex-col gap-1',
+        'flex flex-col gap-0.5',
+        startsGroup ? 'mt-4 first:mt-auto' : 'mt-1',
         isInbound ? 'items-start' : 'items-end',
         targetRef && 'rounded-lg bg-amber-50 outline outline-2 outline-amber-400',
       )}
     >
-      <div className="flex items-center gap-2 text-xs text-slate-500">
-        {attachMode && (
-          <label className="inline-flex items-center gap-1 text-brand-700">
-            <input
-              type="checkbox"
-              checked={Boolean(selected)}
-              onChange={onToggle}
-              className="accent-brand-600"
-              aria-label="Seleccionar mensaje para adjuntar"
-            />
-          </label>
-        )}
-        <span className="font-medium text-slate-700">
-          {isInbound ? 'Cliente' : 'Nosotros'}
-        </span>
-        <span>·</span>
-        <span>{formatDistanceToNow(new Date(message.created_at), { addSuffix: true, locale: es })}</span>
-        {message.twilio_status && (
-          <>
-            <span>·</span>
-            <span className="italic">{message.twilio_status}</span>
-          </>
-        )}
-      </div>
+      {attachMode && (
+        <label className="inline-flex min-h-7 items-center gap-1 text-xs text-brand-700">
+          <input type="checkbox" checked={Boolean(selected)} onChange={onToggle}
+            className="accent-brand-600" aria-label="Seleccionar mensaje para adjuntar" />
+          Seleccionar
+        </label>
+      )}
+      <span className="sr-only">{isInbound ? 'Cliente' : 'Nosotros'}</span>
       <div
         className={clsx(
-          'max-w-[82%] break-words rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap shadow-sm',
-          isInbound
-            ? 'rounded-bl-md bg-[#f1f4f7] text-slate-800'
-            : 'rounded-br-md bg-[#2f7f85] text-white',
+          'chat-bubble relative min-w-0 max-w-[82%] rounded-[22px] px-3.5 py-2 text-base leading-[1.4] whitespace-pre-wrap [overflow-wrap:anywhere]',
+          isInbound ? 'chat-incoming' : 'chat-outgoing',
+          endsGroup && 'chat-bubble-tail',
           attachMode && selected && 'ring-2 ring-brand-400',
         )}
       >
@@ -1071,6 +1065,16 @@ function Bubble({
           </a>
         ) : text) : (!message.media_urls?.length && '(sin contenido)')}
         {message.media_urls?.map((_, i) => <ChatMedia key={message.id + ':' + i} messageId={message.id} index={i} />)}
+      </div>
+      <div className={clsx(
+        'max-w-[82%] px-1 text-[11px] text-slate-500',
+        !endsGroup && message.twilio_status !== 'failed' && 'sr-only',
+      )}>
+        {message.twilio_status && <span className={clsx('font-medium', message.twilio_status === 'failed' && 'text-red-700')}>
+          {deliveryLabels[message.twilio_status]} · </span>}
+        <time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString('es-MX')}>
+          {formatDistanceToNow(new Date(message.created_at), { addSuffix: true, locale: es })}
+        </time>
       </div>
     </li>
   )
@@ -1088,7 +1092,7 @@ function ChatComposer({ value, readOnly, onChange, onSend }: {
   onSend: () => Promise<void>
 }) {
   const composing = useRef(false)
-  const shared = 'col-start-1 row-start-1 min-h-10 min-w-0 border-0 px-2 py-2 text-base !leading-6 [overflow-wrap:break-word] lg:text-sm'
+  const shared = 'col-start-1 row-start-1 min-h-10 min-w-0 border-0 px-2 py-2 text-base !leading-6 [overflow-wrap:break-word]'
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] [grid-template-rows:fit-content(7rem)]">
       <div

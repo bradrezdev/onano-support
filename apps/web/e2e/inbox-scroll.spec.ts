@@ -85,7 +85,7 @@ test.describe('Conversaciones en móvil', () => {
     await page.goto('/inbox/chat-1')
     const composer = page.getByRole('textbox', { name: 'Escribe tu respuesta' })
     const more = page.getByRole('button', { name: 'Acciones de la conversación' })
-    const attach = page.getByRole('button', { name: 'Adjuntar a la incidencia' })
+    const attach = page.getByRole('button', { name: 'Adjuntar incidencia' })
     const history = page.getByRole('list', { name: 'Historial de mensajes' }).locator('..')
 
     await expect(more).toBeVisible()
