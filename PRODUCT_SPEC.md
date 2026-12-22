@@ -49,6 +49,11 @@ Ver [flujo y criterios de aceptación](docs/atenciones-whatsapp.md). El CRM mant
 
 ---
 
+## Chat con diseño de Mensajes de iOS (2026-12-22)
+
+- ✅ El chat comparte en móvil, tablet y escritorio un encabezado centrado con iniciales, acceso al perfil desde el nombre (si cuenta con permiso), burbujas azules y grises agrupadas y un compositor redondeado con el botón «+» para adjuntar.
+- ✅ El menú «…» concentra Solicitar apoyo, Adjuntar incidencia y Finalizar atención según permisos; conserva Reasignar para quien puede hacerlo y Detalles del contacto en pantallas estrechas. La asignación, el archivo, la selección de evidencia, los permisos, la descarga y la escritura de hasta cuatro renglones no cambian.
+
 ## Ajustes de bandeja móvil y sesión (2026-12-09)
 
 | Requisito | Estado |

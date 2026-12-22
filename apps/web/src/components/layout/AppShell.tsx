@@ -48,7 +48,7 @@ export function AppShell() {
         <Sidebar hasUnread={hasUnread} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className={chatOpen ? 'hidden shrink-0 lg:block' : 'shrink-0'}><Topbar /></div>
-          <main className={`min-h-0 min-w-0 flex-1 bg-[#f4f6f7] p-2 sm:p-4 ${chatOpen ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+          <main className={`min-h-0 min-w-0 flex-1 ${chatOpen ? 'overflow-hidden bg-white p-0 sm:bg-[#f4f6f7] sm:p-4' : 'overflow-y-auto bg-[#f4f6f7] p-2 sm:p-4'}`}>
             <Outlet />
           </main>
           <Sidebar mobile hasUnread={hasUnread} />

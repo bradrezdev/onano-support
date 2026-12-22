@@ -21,8 +21,8 @@ let currentConversationId = 'conv-1'
 vi.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
   useParams: vi.fn(() => ({ id: currentConversationId })),
-  Link: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-    <a {...props}>{children}</a>
+  Link: ({ children, to, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) => (
+    <a href={to} {...props}>{children}</a>
   ),
 }))
 
@@ -370,8 +370,9 @@ describe('ConversationDetailPage — el panel de detalle', () => {
   it('se abre desde «Detalles» y vuelve al chat con el foco', async () => {
     await renderLoaded()
 
-    const trigger = screen.getByRole('button', { name: /^detalles$/i })
+    const trigger = screen.getByRole('button', { name: 'Acciones de la conversación' })
     fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('button', { name: /^detalles$/i }))
 
     // The panel is open: it offers the way back and takes the focus.
     const back = await screen.findByRole('button', { name: /volver al chat/i })
@@ -391,6 +392,7 @@ describe('ConversationDetailPage — el panel de detalle', () => {
 
     fireEvent.change(draftBox(), { target: { value: 'Respuesta a medias' } })
 
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
     fireEvent.click(screen.getByRole('button', { name: /^detalles$/i }))
     await screen.findByRole('button', { name: /volver al chat/i })
 
@@ -601,5 +603,29 @@ describe('unread messages', () => {
     render(<ConversationDetailPage />)
     await screen.findByRole('heading', { level: 1, name: 'Juan' })
     expect(mockedApi.post).not.toHaveBeenCalled()
+  })
+})
+
+describe('ConversationDetailPage — diseño de chat', () => {
+  it('el nombre abre el perfil del contacto y el botón de adjuntar conserva el selector', async () => {
+    store.profile = { ...adminProfile, permissions: [...adminProfile.permissions, 'contact.read'] }
+    await renderLoaded()
+    const heading = screen.getByRole('heading', { name: 'Juan', level: 1 })
+    expect(heading.querySelector('a')?.getAttribute('href')).toBe('/contacts/contact-1')
+    const button = screen.getByRole('button', { name: 'Adjuntar imagen, video, audio o PDF' })
+    const chooser = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const click = vi.spyOn(chooser, 'click').mockImplementation(() => {})
+    fireEvent.click(button)
+    expect(click).toHaveBeenCalledOnce()
+    expect(chooser.accept).toContain('application/pdf')
+    expect(screen.queryByRole('button', { name: 'Adjuntar incidencia' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
+    expect(screen.getByRole('button', { name: 'Adjuntar incidencia' })).toBeTruthy()
+    click.mockRestore()
+  })
+
+  it('no ofrece un enlace de perfil si el rol no puede consultar clientes', async () => {
+    await renderLoaded()
+    expect(screen.getByRole('heading', { name: 'Juan', level: 1 }).querySelector('a')).toBeNull()
   })
 })

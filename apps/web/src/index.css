@@ -82,3 +82,75 @@ body {
   position: absolute;
   pointer-events: none;
 }
+
+/* Conversation: a single, calm iOS-style surface; no floating controls that
+   would obscure the history or move when the keyboard opens. */
+.chat-header {
+  background: rgba(255, 255, 255, .92);
+  border-bottom: 1px solid rgba(226, 232, 240, .65);
+  backdrop-filter: blur(16px);
+}
+.chat-icon-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 9999px;
+  border: 1px solid #e2e4e8;
+  background: linear-gradient(160deg, #fff, #f8f9fb);
+  color: #15202b;
+  box-shadow: 0 2px 7px rgb(15 23 42 / .05);
+}
+.chat-icon-button:hover { background: #f0f2f5; }
+.chat-icon-button:disabled { opacity: .45; }
+.chat-icon-button:focus-visible, .chat-name-pill:focus-visible {
+  outline: 2px solid #0875dc;
+  outline-offset: 2px;
+}
+.chat-contact-avatar {
+  display: grid;
+  width: 54px;
+  height: 54px;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(155deg, #b7cce8, #7887b5);
+  color: white;
+  font-size: 22px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.chat-name-pill {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 31px;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 11px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9999px;
+  background: rgba(255,255,255,.94);
+  box-shadow: 0 1px 5px rgb(15 23 42 / .06);
+}
+.chat-name-pill:hover { background: #f8fafc; }
+.chat-incoming { --chat-bubble-color: #e9e9eb; background: var(--chat-bubble-color); color: #141416; }
+.chat-outgoing { --chat-bubble-color: #006edc; background: var(--chat-bubble-color); color: #fff; }
+.chat-bubble-tail::after {
+  position: absolute;
+  bottom: -1px;
+  width: 12px;
+  height: 13px;
+  background: var(--chat-bubble-color);
+  content: '';
+  pointer-events: none;
+}
+.chat-incoming.chat-bubble-tail::after {
+  left: -3px;
+  clip-path: path('M 12 0 L 12 4 C 8 10 3 13 0 13 C 6 8 4 5 3 0 Z');
+}
+.chat-outgoing.chat-bubble-tail::after {
+  right: -3px;
+  transform: scaleX(-1);
+  clip-path: path('M 12 0 L 12 4 C 8 10 3 13 0 13 C 6 8 4 5 3 0 Z');
+}
+.chat-composer-shell { box-shadow: 0 1px 7px rgb(15 23 42 / .05); }
+.chat-composer-shell:focus-within { border-color: #b9cde3; }
