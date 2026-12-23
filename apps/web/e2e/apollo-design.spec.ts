@@ -3,7 +3,9 @@ import { expect, test } from '@playwright/test'
 test('login Apollo: progressive reveal, 16px on phone, error toast and retry without signup', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   let loginAttempts = 0
-  await page.route('**/api/**', route => {
+  // Match HTTP API paths only: Vite serves the shared password policy from
+  // /@fs/.../apps/api/src/..., which is a JavaScript module, not an endpoint.
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/identity/login') {
       loginAttempts++
@@ -36,13 +38,14 @@ test('login Apollo: progressive reveal, 16px on phone, error toast and retry wit
   await expect(password).toHaveValue('synthetic-invalid-password')
   await expect(page.getByRole('link', { name: /crear cuenta|registr/i })).toHaveCount(0)
   await page.getByRole('link', { name: '¿Olvidaste tu contraseña?' }).click()
+  await expect(page).toHaveURL(/\/recuperar-clave$/)
   await expect(page.getByRole('heading', { name: 'Recuperar contraseña' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Enviar enlace' })).toHaveCSS('background-color', 'rgb(6, 42, 99)')
 })
 
 test('successful login toast survives redirect and shared style excludes inbox', async ({ page }) => {
   let loggedIn = false
-  await page.route('**/api/**', route => {
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/identity/login') {
       loggedIn = true
