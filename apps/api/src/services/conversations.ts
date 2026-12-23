@@ -447,7 +447,7 @@ export async function getConversationDetail(
   const [{ data: conv, error: cErr }, { data: msgs, error: mErr }] = await Promise.all([
     admin
       .from('conversations')
-      .select('id, contact_id, assigned_agent_id, status, finalized_at, last_message_at, last_message_preview, unread_count, created_at, assignment_version, escalated_to_id, contact:contacts(id, whatsapp_number, name, country)')
+      .select('id, contact_id, assigned_agent_id, status, finalized_at, last_message_at, last_message_preview, unread_count, created_at, assignment_version, escalated_to_id, contact:contacts(id, whatsapp_number, name, country), assigned_agent:profiles!conversations_assigned_agent_id_fkey(id, display_name)')
       .eq('id', id)
       .maybeSingle<ConversationDetailRow>(),
     anchoredMessages === undefined ? messagesQuery : Promise.resolve({ data: anchoredMessages, error: null }),
@@ -456,20 +456,8 @@ export async function getConversationDetail(
   if (mErr) throw mErr
   if (!conv) return null
 
-  // The name of the person in charge: one extra round trip, and only when
-  // there IS somebody in charge.
-  let assignedAgent: { id: string; display_name: string | null } | null = null
-  if (conv.assigned_agent_id) {
-    const { data: agent } = await admin
-      .from('profiles')
-      .select('id, display_name')
-      .eq('id', conv.assigned_agent_id)
-      .maybeSingle<{ id: string; display_name: string | null }>()
-    assignedAgent = agent ?? null
-  }
-
   return {
-    conversation: { ...conv, assigned_agent: assignedAgent },
+    conversation: { ...conv, assigned_agent: conv.assigned_agent ?? null },
     messages: (msgs ?? []) as unknown as MessageRow[],
   }
 }

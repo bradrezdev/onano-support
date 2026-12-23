@@ -1,5 +1,6 @@
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { useToast } from '@/components/ui/Toast'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ChevronLeft,
@@ -55,10 +56,10 @@ interface AssignableAgent {
  * con su estado de entrega actualizado lo traiga.
  */
 function merge(incoming: ConversationDetail, prev: ConversationDetail): ConversationDetail {
-  return {
-    conversation: incoming.conversation,
-    messages: mergeConversationMessages(prev.messages, incoming.messages),
-  }
+  const messages = mergeConversationMessages(prev.messages, incoming.messages)
+  const conversation = JSON.stringify(incoming.conversation) === JSON.stringify(prev.conversation)
+    ? prev.conversation : incoming.conversation
+  return messages === prev.messages && conversation === prev.conversation ? prev : { conversation, messages }
 }
 
 /**
@@ -141,6 +142,8 @@ export default function ConversationDetailPage() {
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const [agents, setAgents] = useState<AssignableAgent[]>([])
+  const [agentsLoading, setAgentsLoading] = useState(false)
+  const [agentsError, setAgentsError] = useState(false)
   const [actionsOpen, setActionsOpen] = useState(false)
   const [expandedAction, setExpandedAction] = useState<'help' | 'transfer' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -200,14 +203,14 @@ export default function ConversationDetailPage() {
     }
   }, [actionsOpen])
 
-  function toggleMessage(messageId: string) {
+  const toggleMessage = useCallback((messageId: string) => {
     setSelectedMessages((prev) => {
       const next = new Set(prev)
       if (next.has(messageId)) next.delete(messageId)
       else next.add(messageId)
       return next
     })
-  }
+  }, [])
 
   /**
    * Changing chat (or agent) leaves the previous draft behind: the draft of
@@ -292,7 +295,7 @@ export default function ConversationDetailPage() {
    * permisos, que es justo lo que hace segura una pantalla compartida.
    */
   async function refresh() {
-    if (!id || (targetMessage && !detail)) return
+    if (!id || loading || !detail) return
     try {
       // Keep verifying access while showing an old excerpt, without merging
       // the live tail into that excerpt or jumping away from the chosen hit.
@@ -315,7 +318,7 @@ export default function ConversationDetailPage() {
     }
   }
 
-  useLiveRefresh(refresh, { intervalMs: 3000, enabled: Boolean(id) && !accessLost })
+  useLiveRefresh(refresh, { intervalMs: 3000, enabled: Boolean(id) && !accessLost && !loading })
 
   useEffect(() => {
     if (id) void load()
@@ -326,7 +329,7 @@ export default function ConversationDetailPage() {
     try {
       const response = await api.get<{ data: Conversation[] }>(archiveView ? '/api/conversations?status=closed' : '/api/conversations')
       if (sequence !== inboxRequest.current) return
-      setInboxItems(response.data)
+      setInboxItems((prev) => JSON.stringify(prev) === JSON.stringify(response.data) ? prev : response.data)
       setLoadedArchive(archiveView)
       setFailedArchive(null)
     } catch (error) {
@@ -338,7 +341,7 @@ export default function ConversationDetailPage() {
   useEffect(() => {
     void loadInbox().catch(() => {})
   }, [loadInbox])
-  useLiveRefresh(loadInbox, { intervalMs: 10000 })
+  useLiveRefresh(loadInbox, { intervalMs: 10000, enabled: loadedArchive === archiveView || failedArchive === archiveView })
 
   useEffect(() => {
     const snapshot = detail?.conversation
@@ -378,18 +381,26 @@ export default function ConversationDetailPage() {
     return () => document.removeEventListener('visibilitychange', markRead)
   }, [detail, id, targetMessage, accessLost, loading])
 
-  // Only fetch the agent list when a control that needs it is visible.
+  // The picker is not part of opening a chat. Fetch when the picker is expanded, and
+  // ignore any response once the menu or conversation has changed.
   useEffect(() => {
-    if (!canReassign && !(canEscalate && !directHelp)) return
+    if (!id || !actionsOpen || !expandedAction || (!canReassign && !(canEscalate && !directHelp))) return
+    let current = true
+    setAgentsLoading(true)
+    setAgentsError(false)
+    setAgents([])
     void (async () => {
       try {
         const res = await api.get<{ data: AssignableAgent[] }>('/api/users/assignable')
-        setAgents(res.data)
+        if (current) setAgents(res.data)
       } catch {
-        // Non-fatal: the pickers just stay empty.
+        if (current) setAgentsError(true)
+      } finally {
+        if (current) setAgentsLoading(false)
       }
     })()
-  }, [canReassign, canEscalate, directHelp])
+    return () => { current = false }
+  }, [id, actionsOpen, expandedAction, canReassign, canEscalate, directHelp])
 
   async function take() {
     setBusy(true)
@@ -610,7 +621,7 @@ export default function ConversationDetailPage() {
             <Link to={inboxHref} className="btn-ghost mt-3">Volver a conversaciones</Link>
           </section>
         ) : loading || !conversation ? (
-          <div className="flex-1 rounded-2xl bg-white p-6 text-sm text-slate-500">Cargando conversación…</div>
+          <LoadingSkeleton label="Cargando conversación…" variant="chat" />
         ) : (
           <>
           <header className="chat-header relative z-10 grid shrink-0 grid-cols-[44px_minmax(0,1fr)_44px] items-start gap-2 px-4 pb-2 pt-3 sm:px-5">
@@ -687,6 +698,8 @@ export default function ConversationDetailPage() {
                       )}
                       {showHelp && !directHelp && expandedAction === 'help' && (
                         <div className="space-y-1 px-2 pb-1">
+                          {agentsLoading && <p role="status" className="px-2 py-1 text-xs text-slate-500">Cargando equipo…</p>}
+                          {agentsError && <p role="status" className="px-2 py-1 text-xs text-red-700">No se pudo cargar el equipo. Cierra y vuelve a abrir esta opción.</p>}
                           {helpRecipients.map((agent) => (
                             <button key={agent.id} type="button" disabled={busy} onClick={() => void askForHelp(agent.id)}
                               className="btn-ghost min-h-11 w-full justify-start text-sm">
@@ -714,6 +727,8 @@ export default function ConversationDetailPage() {
                             if (ownerChoice === '__unassign__') void reassign(null)
                             else if (ownerChoice) void reassign(ownerChoice)
                           }}>
+                          {agentsLoading && <p role="status" className="text-xs text-slate-500">Cargando equipo…</p>}
+                          {agentsError && <p role="status" className="text-xs text-red-700">No se pudo cargar el equipo. Cierra y vuelve a abrir esta opción.</p>}
                           <select value={ownerChoice} onChange={(e) => setOwnerChoice(e.target.value)} disabled={busy}
                             className="input min-h-11" aria-label="Reasignar conversación">
                             <option value="">Elige responsable…</option>
@@ -922,7 +937,7 @@ export default function ConversationDetailPage() {
 
 const FOLLOW_DISTANCE_PX = 48
 
-function MessageHistory({
+const MessageHistory = memo(function MessageHistory({
   messages, attachMode, selectedMessages, onToggle, targetMessage,
 }: {
   messages: ConversationMessage[]
@@ -996,7 +1011,7 @@ function MessageHistory({
       </ol>
     </div>
   )
-}
+})
 
 // Adjacent messages of the same speaker within five minutes share a visual group.
 function sameMessageGroup(previous: ConversationMessage | undefined, next: ConversationMessage | undefined): boolean {
@@ -1197,7 +1212,7 @@ function ConversationRail({
         ) : query ? (
           <MessageSearchResults key={query} query={query} activeId={activeId} targetId={targetMessage} unreadOnly={unreadOnly} />
         ) : loading ? (
-          <p className="px-3 py-4 text-xs text-slate-500">Cargando conversaciones…</p>
+          <LoadingSkeleton label="Cargando conversaciones…" variant="list" />
         ) : error && items.length === 0 ? (
           <p className="px-3 py-4 text-xs text-red-700">No se pudo cargar la bandeja.</p>
         ) : visible.length === 0 ? (

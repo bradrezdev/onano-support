@@ -432,6 +432,21 @@ describe('ConversationDetailPanel — móvil', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('no solicita historial, notas e incidencias hasta abrir el panel en móvil', async () => {
+    const media = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    vi.stubGlobal('matchMedia', vi.fn(() => media))
+    try {
+      const result = renderPanel({ open: false })
+      expect(mockedApi.get).not.toHaveBeenCalled()
+      result.rerender(<MemoryRouter><ConversationDetailPanel
+        conversation={conversation} conversationId="conv-1" canReadIncidents canCreateIncidents
+        canUnlinkIncidents canReadNotes canCreateNotes open onClose={vi.fn()} /></MemoryRouter>)
+      await waitFor(() => expect(mockedApi.get).toHaveBeenCalledWith('/api/conversations/conv-1/notes'))
+      expect(mockedApi.get).toHaveBeenCalledWith('/api/conversations/conv-1/incidents')
+      expect(mockedApi.get).toHaveBeenCalledWith('/api/conversations/conv-1/closed-history')
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('cerrado, no ofrece «Volver al chat»', async () => {
     renderPanel({ open: false })
     await waitFor(() => expect(screen.getByText('Detalle del contacto')).toBeTruthy())

@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowUpRight, Clock3, Columns3, List, Plus, Search } from 'lucide-react'
@@ -301,7 +302,7 @@ export default function TicketsPage() {
           ) : showingHits && !pending && searchError ? (
             <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">No se pudo buscar incidencias.</p>
           ) : pending ? (
-            <p role="status" className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">Cargando incidencias…</p>
+            <LoadingSkeleton label="Cargando incidencias…" variant="list" />
           ) : visibleTickets.length === 0 ? (
             <p role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
               {showingHits ? `Sin resultados para “${query.trim()}”.` : 'No hay incidencias con estos filtros.'}

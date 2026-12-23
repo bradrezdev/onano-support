@@ -129,7 +129,14 @@ export function mergeConversationMessages(
 ): ConversationMessage[] {
   if (incoming.length === 0) return prev
   const byId = new Map(prev.map((m) => [m.id, m]))
-  for (const m of incoming) byId.set(m.id, m)
+  let changed = false
+  for (const m of incoming) {
+    const previous = byId.get(m.id)
+    if (previous && JSON.stringify(previous) === JSON.stringify(m)) continue
+    byId.set(m.id, m)
+    changed = true
+  }
+  if (!changed) return prev
   return [...byId.values()].sort(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
   )

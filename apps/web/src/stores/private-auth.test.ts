@@ -12,3 +12,17 @@ it('logs in, reloads profile and logs out with cookies',async()=>{
   await useAuthStore.getState().signOut()
   expect(useAuthStore.getState().session).toBeNull()
 })
+
+it('coalesces simultaneous hydration without caching a session response', async () => {
+  let finish!: (response: Response) => void
+  const fetch = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve }))
+  vi.stubGlobal('fetch', fetch)
+  const { useAuthStore } = await import('./auth')
+  const one = useAuthStore.getState().hydrate()
+  const two = useAuthStore.getState().hydrate()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  finish(Response.json({ data: { id: 'test', email: 't@example.test', permissions: [], role: 'soporte' } }))
+  await Promise.all([one, two])
+  expect(useAuthStore.getState().initialized).toBe(true)
+  expect(useAuthStore.getState().user?.id).toBe('test')
+})

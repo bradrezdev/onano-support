@@ -40,10 +40,11 @@ export function useLiveRefresh(
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
+    let running = false
     let timer: ReturnType<typeof setTimeout> | undefined
 
     async function tick() {
-      if (cancelled) return
+      if (cancelled || running) return
       if (document.hidden) {
         // La pestaña no está a la vista: la vuelta a la vista dispara el
         // refresco, así que aquí solo se espera.
@@ -51,19 +52,22 @@ export function useLiveRefresh(
         return
       }
       let wait = intervalMs
+      running = true
       try {
         await refreshRef.current()
       } catch {
         // Un fallo no corta el refresco: solo se aleja, porque lo que se está
         // mirando sigue siendo verdad y va a volver.
         wait = errorIntervalMs
+      } finally {
+        running = false
       }
       if (cancelled) return
       timer = setTimeout(tick, wait)
     }
 
     function onVisibility() {
-      if (document.hidden) return
+      if (document.hidden || running) return
       // Volvió a la vista: lo que pasó mientras tanto no se sabe, así que se
       // pide de una vez y no se espera al próximo turno.
       if (timer) clearTimeout(timer)

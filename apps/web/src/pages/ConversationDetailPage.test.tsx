@@ -226,9 +226,11 @@ describe('ConversationDetailPage — send', () => {
 describe('ConversationDetailPage — reassign', () => {
   it('does not call the API when the reason is empty and shows the reason warning', async () => {
     await renderLoaded()
+    expect(mockedApi.get).not.toHaveBeenCalledWith('/api/users/assignable')
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Reasignar' }))
+    await waitFor(() => expect((screen.getByLabelText('Reasignar conversación') as HTMLSelectElement).querySelector('option[value=agent-2]')).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
     })
@@ -249,6 +251,7 @@ describe('ConversationDetailPage — reassign', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Reasignar' }))
+    await waitFor(() => expect((screen.getByLabelText('Reasignar conversación') as HTMLSelectElement).querySelector('option[value=agent-2]')).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
     })
@@ -276,6 +279,7 @@ describe('ConversationDetailPage — reassign', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Acciones de la conversación' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Reasignar' }))
+    await waitFor(() => expect((screen.getByLabelText('Reasignar conversación') as HTMLSelectElement).querySelector('option[value=agent-2]')).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Reasignar conversación'), {
       target: { value: 'agent-2' },
     })
