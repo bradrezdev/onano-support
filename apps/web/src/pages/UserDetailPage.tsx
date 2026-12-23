@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { UserWithCounts } from '@/lib/users'
 import type { Role } from '@/lib/roles'
 import { useToast } from '@/components/ui/Toast'
+import { useAppConfirm } from '@/components/ui/ConfirmDialog'
 
 type RoleOption = Pick<Role, 'key' | 'name'>
 
@@ -29,6 +30,7 @@ export default function UserDetailPage() {
   const canSuspend = canWith(profile, 'admin.suspendUser')
   const canChangePassword = canWith(profile, 'admin.changePassword')
   const toast = useToast()
+  const confirmAction = useAppConfirm()
   const isSelf = profile?.id === id
 
   const [user, setUser] = useState<UserWithCounts | null>(null)
@@ -100,31 +102,22 @@ export default function UserDetailPage() {
     }
   }
 
-  function changeRole(next: string) {
+  async function changeRole(next: string) {
     if (!canAssignRole || !user || next === user.role_key) return
     const label = roles.find((r) => r.key === next)?.name ?? next
-    if (
-      !confirm(
-        `¿Cambiar el rol de ${user.display_name ?? user.email} a «${label}»?`,
-      )
-    ) {
-      return
-    }
+    if (!(await confirmAction({ title: '¿Cambiar el rol?', description: `Cambiar el rol de ${user.display_name ?? user.email} a «${label}».`, confirmLabel: 'Cambiar rol' }))) return
     void patchUser({ role: next })
   }
 
-  function toggleSuspend() {
+  async function toggleSuspend() {
     if (!canSuspend || !user) return
     const willSuspend = user.suspended_at === null
-    if (
-      !confirm(
-        willSuspend
-          ? `Suspender a ${user.display_name ?? user.email}? No podrá iniciar sesión.`
-          : `Reactivar a ${user.display_name ?? user.email}?`,
-      )
-    ) {
-      return
-    }
+    if (!(await confirmAction({
+      title: willSuspend ? '¿Suspender la cuenta?' : '¿Reactivar la cuenta?',
+      description: willSuspend ? `${user.display_name ?? user.email} no podrá iniciar sesión.` : `${user.display_name ?? user.email} podrá iniciar sesión de nuevo.`,
+      confirmLabel: willSuspend ? 'Suspender' : 'Reactivar',
+      destructive: willSuspend,
+    }))) return
     void patchUser({ suspend: willSuspend })
   }
 
@@ -279,7 +272,7 @@ export default function UserDetailPage() {
               <li key={t.id} className="px-4 py-3">
                 <Link
                   to={`/incidencias/${t.id}`}
-                  className="flex items-center justify-between gap-3 hover:text-indigo-700"
+                  className="flex items-center justify-between gap-3 hover:text-[#062a63]"
                 >
                   <span className="truncate font-medium text-slate-900">
                     {t.name}
@@ -295,9 +288,9 @@ export default function UserDetailPage() {
       <dialog
         ref={dialogRef}
         onCancel={() => setCpOpen(false)}
-        className="fixed inset-0 z-50 open:flex items-center justify-center"
+        className="apollo-existing-dialog fixed inset-0 z-50 open:flex items-center justify-center"
       >
-        <div className="bg-white rounded-2xl p-6 shadow-xl w-full max-w-sm border border-slate-200">
+        <div className="apollo-modal-panel bg-white rounded-2xl p-6 shadow-xl w-full max-w-sm border border-slate-200">
           <h3 className="mb-1 text-lg font-semibold text-slate-900">
             Cambiar contraseña
           </h3>
@@ -479,7 +472,7 @@ function RolePicker({ roles, currentKey, currentName, disabled, onSelect }: {
         id={panelId}
         aria-label="Roles disponibles"
         hidden={!expanded}
-        className="mt-1 space-y-1 rounded-xl border border-slate-200 bg-white p-1"
+        className="apollo-menu mt-1 space-y-1 p-1"
       >
         {roles.map((role) => {
           const selected = role.key === currentKey
@@ -494,7 +487,7 @@ function RolePicker({ roles, currentKey, currentName, disabled, onSelect }: {
                   if (!selected) onSelect(role.key)
                 }}
                 className={clsx(
-                  'flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-900 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600',
+                  'flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm text-slate-900 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600',
                   selected && 'bg-slate-100 font-semibold',
                 )}
               >

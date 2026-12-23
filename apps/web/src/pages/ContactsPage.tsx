@@ -192,10 +192,10 @@ function ContactFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
+      className="apollo-modal-backdrop fixed inset-0 z-50 flex items-center justify-center px-4"
       onClick={onClose}
     >
-      <div className="card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+      <div className="apollo-modal-panel card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-900">Nuevo cliente</h2>
           <button type="button" className="btn-ghost px-2 py-1" onClick={onClose}>

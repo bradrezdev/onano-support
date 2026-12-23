@@ -122,5 +122,5 @@ export default function SupervisionPage() {
     </>}
   </div>
 }
-function Summary({icon: Icon,label,value}:{icon:typeof Users;label:string;value:number}) { return <div className="flex items-center gap-3 rounded-2xl bg-white p-4"><span className="rounded-xl bg-[#e7f2f2] p-2 text-[#246c72]"><Icon size={18}/></span><div><p className="text-2xl font-semibold">{value}</p><p className="text-xs text-slate-500">{label}</p></div></div> }
+function Summary({icon: Icon,label,value}:{icon:typeof Users;label:string;value:number}) { return <div className="flex items-center gap-3 rounded-2xl bg-white p-4"><span className="rounded-xl bg-[#062a63]/10 p-2 text-[#062a63]"><Icon size={18}/></span><div><p className="text-2xl font-semibold">{value}</p><p className="text-xs text-slate-500">{label}</p></div></div> }
 function Empty({children}:{children:React.ReactNode}) { return <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">{children}</p> }

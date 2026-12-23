@@ -143,7 +143,7 @@ export function Sidebar({ mobile = false, hasUnread = false }: { mobile?: boolea
             <MoreHorizontal size={18} />
             Más
           </summary>
-          <div className="absolute inset-x-2 bottom-full mb-2 max-h-[60dvh] overflow-y-auto rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200">
+          <div className="apollo-nav-menu absolute inset-x-2 bottom-full mb-2 max-h-[60dvh] overflow-y-auto rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200">
             <NavLink to="/" end className={navLinkClass}>
               <LayoutDashboard size={16} />
               Pendientes

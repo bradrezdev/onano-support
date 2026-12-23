@@ -4,7 +4,6 @@ import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { useChatVisualViewport } from './useChatVisualViewport'
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
-import { ToastProvider } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
 import { canWith } from '@/lib/permissions'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
@@ -44,8 +43,7 @@ export function AppShell() {
   const hasUnread = mayRead && unread?.agentId === agentId && unread?.value === true
 
   return (
-    <ToastProvider chatOpen={chatOpen}>
-      <div ref={shellRef} data-chat-open={chatOpen || undefined} className="app-shell flex h-dvh min-h-0 overflow-hidden">
+      <div ref={shellRef} data-chat-open={chatOpen || undefined} data-appearance={/^\/inbox(?:\/|$)/.test(pathname) ? 'chat' : 'apollo'} className="app-shell flex h-dvh min-h-0 overflow-hidden">
         <Sidebar hasUnread={hasUnread} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className={chatOpen ? 'hidden shrink-0 lg:block' : 'shrink-0'}><Topbar /></div>
@@ -55,6 +53,5 @@ export function AppShell() {
           <Sidebar mobile hasUnread={hasUnread} />
         </div>
       </div>
-    </ToastProvider>
   )
 }

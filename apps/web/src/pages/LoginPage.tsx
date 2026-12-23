@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Navigate, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
+import { AuthLayout, AuthSubmit } from '@/components/auth/AuthLayout'
+import { useToast } from '@/components/ui/Toast'
 
 interface LocationState {
   redirect?: string
@@ -11,84 +13,96 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const redirect = (location.state as LocationState | null)?.redirect ?? '/'
+  const toast = useToast()
 
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const [revealed, setRevealed] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [invalid, setInvalid] = useState(false)
+  const [fieldError, setFieldError] = useState<{ field: 'email' | 'password'; message: string } | null>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
+  const busy = useRef(false)
 
   if (session) return <Navigate to={redirect} replace />
 
-  async function onSubmit(e: FormEvent) {
+  function reveal(value: string) {
+    if (value.includes('@')) setRevealed(true)
+    if (invalid) setInvalid(false)
+    if (fieldError?.field === 'email') setFieldError(null)
+  }
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    // Read the actual controls, including credentials supplied by autofill.
+    const email = emailRef.current?.value ?? ''
+    const password = passwordRef.current?.value ?? ''
+    if (busy.current) return
+    if (!email.trim() || !emailRef.current?.validity.valid) {
+      setFieldError({ field: 'email', message: 'Ingresa un correo electrónico válido.' })
+      emailRef.current?.focus()
+      return
+    }
+    if (!password) {
+      setRevealed(true)
+      setFieldError({ field: 'password', message: 'Ingresa tu contraseña.' })
+      requestAnimationFrame(() => passwordRef.current?.focus())
+      return
+    }
+    setFieldError(null)
+    busy.current = true
     setSubmitting(true)
-    setError(null)
+    setInvalid(false)
     try {
-      await signIn(email, password)
+      await signIn(email.trim(), password)
+      toast('Inicio de sesión exitoso', 'success')
       navigate(redirect, { replace: true })
     } catch (err) {
-      setError((err as Error).message)
+      setInvalid(true)
+      toast((err as Error).message, 'error')
     } finally {
+      busy.current = false
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
-      <div className="card w-full max-w-sm p-6">
-        <h1 className="mb-1 text-xl font-semibold text-slate-900">
-          WhatsApp CRM
-        </h1>
-        <p className="mb-5 text-sm text-slate-500">Iniciar sesión</p>
-
-        <form className="space-y-3" onSubmit={onSubmit}>
-          <label htmlFor="login-email" className="sr-only">
-            Correo
-          </label>
-          <input
-            id="login-email"
-            type="email"
-            required
-            placeholder="Correo"
-            className="input"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="username"
-            spellCheck={false}
-          />
-          <label htmlFor="login-password" className="sr-only">
-            Contraseña
-          </label>
-          <input
-            id="login-password"
-            type="password"
-            required
-            placeholder="Contraseña"
-            className="input"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-          />
-          {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
+    <AuthLayout>
+      <form className="flex flex-col gap-5" onSubmit={onSubmit} noValidate>
+        <div>
+          <header className="mb-4">
+            <h1 className="apollo-auth-title">Inicia sesión</h1>
+            <p className="apollo-auth-description">
+              Ingresa tu correo electrónico y contraseña para acceder a ONANO Soporte.
+            </p>
+          </header>
+          <div className="apollo-auth-fields" data-revealed={revealed || undefined}>
+            <label htmlFor="login-email" className="sr-only">Correo</label>
+            <input
+              id="login-email" ref={emailRef} name="email" type="email" required
+              placeholder="Correo electrónico" className="apollo-auth-input apollo-email"
+              onInput={(event) => reveal(event.currentTarget.value)}
+              onFocus={(event) => reveal(event.currentTarget.value)}
+              autoComplete="username" inputMode="email" autoCapitalize="none"
+              autoCorrect="off" spellCheck={false} aria-invalid={invalid || fieldError?.field === 'email'}
+              aria-describedby={fieldError?.field === 'email' ? 'login-field-error' : undefined}
+            />
+            <div className="apollo-password-reveal" aria-hidden={!revealed}>
+              <label htmlFor="login-password" className="sr-only">Contraseña</label>
+              <input
+                id="login-password" ref={passwordRef} name="password" type="password"
+                required={revealed} tabIndex={revealed ? 0 : -1}
+                placeholder="Contraseña" className="apollo-auth-input apollo-password"
+                autoComplete="current-password" aria-invalid={invalid || fieldError?.field === 'password'}
+                aria-describedby={fieldError?.field === 'password' ? 'login-field-error' : undefined}
+                onInput={() => { setInvalid(false); if (fieldError?.field === 'password') setFieldError(null) }}
+              />
             </div>
-          )}
-          <button
-            type="submit"
-            disabled={submitting}
-            className="btn-primary w-full"
-          >
-            {submitting ? 'Enviando…' : 'Entrar'}
-          </button>
-        </form>
-
-        <p className="mt-4 text-center text-sm">
-          <Link to="/recuperar-clave" className="text-brand-700 hover:underline">
-            ¿Olvidaste tu contraseña?
-          </Link>
-        </p>
-      </div>
-    </div>
+          </div>
+          {fieldError && <p id="login-field-error" role="alert" className="mt-2 text-xs text-red-700">{fieldError.message}</p>}
+        </div>
+        <div className="mt-4"><AuthSubmit busy={submitting}>{submitting ? 'Iniciando sesión…' : 'Entrar'}</AuthSubmit></div>
+        <Link to="/recuperar-clave" className="apollo-auth-link self-center">¿Olvidaste tu contraseña?</Link>
+      </form>
+    </AuthLayout>
   )
 }

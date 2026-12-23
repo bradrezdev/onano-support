@@ -63,6 +63,12 @@ Ver [flujo y criterios de aceptación](docs/atenciones-whatsapp.md). El CRM mant
 - Solo los archivos generados con huella de contenido en `/assets/` reciben caché inmutable; el HTML y el service worker mantienen su política de actualización. Brotli ya lo proporciona Vercel.
 - No se añaden colas, índices, pools ni trazas externas sin evidencia de necesidad. El buscador de mensajes ya espera 250 ms, cancela solicitudes anteriores y pagina por cursor; la API de contactos e incidencias ya limita/pagina filas, y el dashboard hace consultas independientes en paralelo.
 
+## Lenguaje visual Apollo (2026-12-23)
+
+- ✅ Inicio de sesión y recuperación sin tarjeta exterior, con logo ONANO, campos fusionados progresivamente al escribir correo, botones principales redondos y avisos compactos accesibles. Los 16 px de los inputs móviles y el flujo de identidad privada se conservan; no permite registro público.
+- ✅ Las pantallas operativas y de administración comparten la paleta azul marino, sus controles, superficies, menús y diálogos redondeados con estados de foco y movimiento reducido. Las confirmaciones de acciones delicadas tienen el estilo de Apollo y enfocan Cancelar inicialmente.
+- ✅ El diseño iOS/macOS de `/inbox` y sus hilos permanece excluido de los cambios de controles y superficies. El proveedor de avisos es común y conserva las reglas de accesibilidad y actualización.
+
 ## Ajustes de bandeja móvil y sesión (2026-12-09)
 
 | Requisito | Estado |

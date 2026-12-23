@@ -67,11 +67,11 @@ function IncidentCard({ ticket, userId, client }: { ticket: TicketSummary; userI
     <Link
       to={`/incidencias/${ticket.id}`}
       aria-labelledby={`incident-card-${ticket.id}`}
-      className="group flex h-full flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-slate-900 transition-colors hover:border-indigo-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+      className="group flex h-full flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-slate-900 transition-colors hover:border-[#062a63]/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#062a63]"
     >
       <div className="flex items-start justify-between gap-2">
-        <h3 id={`incident-card-${ticket.id}`} className="break-words text-sm font-semibold group-hover:text-indigo-800 [overflow-wrap:anywhere]">{ticket.name}</h3>
-        <ArrowUpRight size={15} aria-hidden="true" className="shrink-0 text-slate-400 group-hover:text-indigo-700" />
+        <h3 id={`incident-card-${ticket.id}`} className="break-words text-sm font-semibold group-hover:text-[#062a63] [overflow-wrap:anywhere]">{ticket.name}</h3>
+        <ArrowUpRight size={15} aria-hidden="true" className="shrink-0 text-slate-400 group-hover:text-[#062a63]" />
       </div>
       {(overdue || ticket.is_major || ticket.priority === 'high' || ticket.priority === 'urgent') && (
         <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
@@ -222,7 +222,7 @@ export default function TicketsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[96rem] space-y-5 rounded-3xl bg-[#f0f3f9] p-3 sm:space-y-6 sm:p-6">
+    <div className="mx-auto max-w-[96rem] space-y-5 rounded-3xl bg-transparent p-3 sm:space-y-6 sm:p-6">
       <header className="flex flex-wrap items-start justify-between gap-4 sm:items-center">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-[1.75rem]">Incidencias</h1>
@@ -268,7 +268,7 @@ export default function TicketsPage() {
                   type="button"
                   aria-pressed={view === id}
                   onClick={() => changeView(id)}
-                  className={`btn min-h-10 rounded-lg px-2.5 text-xs sm:text-sm ${view === id ? 'bg-white text-indigo-800 shadow-sm' : 'text-slate-600 hover:text-slate-950'}`}
+                  className={`btn min-h-10 rounded-lg px-2.5 text-xs sm:text-sm ${view === id ? 'bg-white text-[#062a63] shadow-sm' : 'text-slate-600 hover:text-slate-950'}`}
                 >
                   <Icon size={16} aria-hidden="true" /> {label}
                 </button>
@@ -289,7 +289,7 @@ export default function TicketsPage() {
                     else next.set('status', filter)
                     setParams(next)
                   }}
-                  className={`btn min-h-10 rounded-full border px-3 text-xs ${statusFilter === filter ? 'border-indigo-200 bg-indigo-100 text-indigo-900' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+                  className={`btn min-h-10 rounded-full border px-3 text-xs ${statusFilter === filter ? 'border-[#062a63]/20 bg-[#062a63]/10 text-[#062a63]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                 >
                   {filter === 'all' ? 'Todas' : STATUS_LABEL[filter]}
                 </button>
@@ -323,7 +323,7 @@ export default function TicketsPage() {
                   {visibleTickets.map((ticket) => (
                     <tr key={ticket.id} className="transition-colors hover:bg-slate-50 focus-within:bg-slate-50">
                       <td className="break-words px-3 py-3.5 sm:px-4 [overflow-wrap:anywhere]">
-                        <Link to={`/incidencias/${ticket.id}`} className="font-semibold text-slate-900 hover:text-indigo-800 hover:underline">{ticket.name}</Link>
+                        <Link to={`/incidencias/${ticket.id}`} className="font-semibold text-slate-900 hover:text-[#062a63] hover:underline">{ticket.name}</Link>
                         <p className="mt-1 text-xs text-slate-600 sm:hidden">{categoryLabel(ticket)}</p>
                         <p className="mt-1 text-xs text-slate-600 md:hidden">{ticketSubtitle(ticket)}</p>
                         <p className="mt-1 lg:hidden"><UpdatedAt value={ticket.updated_at} /></p>
