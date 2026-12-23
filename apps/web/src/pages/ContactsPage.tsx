@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
 import { api, ApiError } from '@/lib/api'
-import { Plus, Search, X } from 'lucide-react'
+import { ChevronRight, Plus, Search, X } from 'lucide-react'
 
 interface Contact {
   id: string
@@ -102,7 +102,17 @@ export default function ContactsPage() {
           {search.trim() ? 'Sin resultados.' : 'Aún no hay clientes.'}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl bg-white">
+        <>
+        <ul aria-label="Clientes" className="ios-settings-group divide-y divide-slate-100 md:hidden">
+          {contacts.map(c => <li key={c.id}>
+            <Link to={`/contacts/${c.id}`} aria-label={c.name} className="ios-settings-row hover:bg-slate-50">
+              <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-[#062a63]/10 font-semibold text-[#062a63]">{c.name?.trim().slice(0,1).toUpperCase() || '?'}</span>
+              <span className="min-w-0 flex-1"><span className="block break-words font-semibold text-slate-900">{c.name}</span><span className="block break-words text-sm text-slate-500">{c.whatsapp_number}</span></span>
+              <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-slate-400" />
+            </Link>
+          </li>)}
+        </ul>
+        <div className="hidden overflow-hidden rounded-2xl bg-white md:block">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
@@ -139,6 +149,7 @@ export default function ContactsPage() {
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {formOpen && (

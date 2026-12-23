@@ -69,6 +69,15 @@ Ver [flujo y criterios de aceptación](docs/atenciones-whatsapp.md). El CRM mant
 - ✅ Las pantallas operativas y de administración comparten la paleta azul marino, sus controles, superficies, menús y diálogos redondeados con estados de foco y movimiento reducido. Las confirmaciones de acciones delicadas tienen el estilo de Apollo y enfocan Cancelar inicialmente.
 - ✅ El diseño iOS/macOS de `/inbox` y sus hilos permanece excluido de los cambios de controles y superficies. El proveedor de avisos es común y conserva las reglas de accesibilidad y actualización.
 
+## Organización de la experiencia y controles iOS (2026-12-23)
+
+- Inicio según rol y permisos: Soporte tiene acciones y pendientes personales; Supervisor empieza en Supervisión con solicitudes prioritarias, cola y carga del equipo; Admin empieza en Administración con acciones agrupadas de equipo, configuración y auditoría. Los responsables con acceso conservan sus pendientes personales.
+- En móvil no hay topbar redundante; Inicio, Chats, Incidencias y Perfil son accesos directos según permisos, y Más agrupa Clientes y opciones de gestión. Cerrar sesión se encuentra en Perfil, sin cambiar el flujo de revocación. El hilo de chat mantiene sus controles iOS existentes.
+- Fuera del chat, inputs y superficies principales usan radio de 34 px; los campos de autenticación se fusionan con esquinas exteriores de 34 px. Perfil agrupa datos personales, notificaciones y cuenta; los textos de ayuda quedan fuera del grupo. El interruptor de notificaciones refleja el permiso y registro efectivos; la prueba de notificación solo se habilita cuando está activo. Se conservan estados no disponibles y recuperación del registro.
+- La bandeja móvil toma la jerarquía de Mensajes: lista de filas sin fotografías ni avatares, nombre destacado, vista previa hasta dos líneas, fecha breve, responsable y no leídos. Se conservan búsqueda por cliente/mensaje y vistas Abiertas/Cerradas. La búsqueda permanece arriba para no competir con la navegación inferior. El hilo abierto conserva su diseño y comportamiento.
+- Referencias de diseño: [Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables), [Tab bars](https://developer.apple.com/design/human-interface-guidelines/tab-bars), [Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles) y [Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields) de Apple HIG. Se toma la jerarquía y el comportamiento, no se reproduce la interfaz del sistema operativo.
+- Incidencias ofrece accesos rápidos a propias, no asignadas y vencidas; la actividad se puede alcanzar directamente en móvil. Se mantienen Lista/Columnas, categoría, contexto, proyectos y etapas. Clientes en móvil se presenta como filas completas tocables.
+
 ## Ajustes de bandeja móvil y sesión (2026-12-09)
 
 | Requisito | Estado |

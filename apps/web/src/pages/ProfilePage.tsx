@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Save, User } from 'lucide-react'
+import { LogOut, User } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import PushSettings from '@/components/profile/PushSettings'
@@ -19,6 +20,10 @@ export default function ProfilePage() {
   const profile = useAuthStore((s) => s.profile)
   const user = useAuthStore((s) => s.user)
   const refreshProfile = useAuthStore((s) => s.refreshProfile)
+  const signOut = useAuthStore((s) => s.signOut)
+  const navigate = useNavigate()
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState(false)
 
   const [displayName, setDisplayName] = useState('')
   const [phone, setPhone] = useState('')
@@ -56,6 +61,7 @@ export default function ProfilePage() {
       // the new name without a reload.
       await refreshProfile()
       setSaved(true)
+      setDirty(false)
     } catch (err) {
       setError((err as ApiError).message)
     } finally {
@@ -63,24 +69,43 @@ export default function ProfilePage() {
     }
   }
 
+  async function logout() {
+    if (loggingOut) return
+    setLoggingOut(true)
+    setLogoutError(false)
+    try {
+      await signOut()
+      navigate('/login', { replace: true, state: { redirect: '/' } })
+    } catch {
+      setLogoutError(true)
+    } finally {
+      setLoggingOut(false)
+    }
+  }
+
   return (
-    <div className="mx-auto max-w-lg space-y-4">
-      <header className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-100 text-brand-700">
-          <User size={18} />
+    <div className="mx-auto max-w-xl space-y-8 pb-6">
+      <header className="space-y-4 pt-2">
+        <h1 className="px-1 text-3xl font-bold tracking-tight text-slate-900">Mi perfil</h1>
+        <div className="ios-settings-group flex items-center gap-4 px-5 py-5">
+        <div className="grid size-16 shrink-0 place-items-center rounded-full bg-[#062a63]/10 text-[#062a63]">
+          {profile?.display_name?.trim() ? <span className="text-2xl font-semibold">{profile.display_name.trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('')}</span> : <User size={32} aria-hidden="true" />}
         </div>
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Mi perfil</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Así te ven los demás cuando asignan un ticket.
-          </p>
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-lg font-semibold text-slate-900">{profile?.display_name || user?.email}</p>
+          <p className="mt-1 text-sm text-slate-500 capitalize">{profile?.role_key === 'admin' ? 'Administrador' : profile?.role_key}</p>
+        </div>
         </div>
       </header>
 
-      <form onSubmit={save} className="card space-y-4 p-5">
-        <div>
-          <label className="text-xs font-medium text-slate-600" htmlFor="profile-email">
-            Email
+      {profile?.id && <PushSettings key={profile.id} userId={profile.id} />}
+      <section aria-labelledby="profile-data-title" className="space-y-3">
+        <h2 id="profile-data-title" className="ios-settings-title">Datos personales</h2>
+      <form onSubmit={save} className="space-y-3">
+        <div className="ios-settings-group divide-y divide-slate-100">
+        <div className="px-5 py-4">
+          <label className="block text-sm font-medium text-slate-700" htmlFor="profile-email">
+            Correo electrónico
           </label>
           {/* Read-only on purpose: the email is the login identity. Changing it
               is an auth operation, not a profile field. */}
@@ -94,8 +119,8 @@ export default function ProfilePage() {
           />
         </div>
 
-        <div>
-          <label className="text-xs font-medium text-slate-600" htmlFor="profile-name">
+        <div className="px-5 py-4">
+          <label className="block text-sm font-medium text-slate-700" htmlFor="profile-name">
             Nombre
           </label>
           <input
@@ -111,12 +136,12 @@ export default function ProfilePage() {
             }}
           />
           <p className="mt-1 text-xs text-slate-500">
-            Si lo dejás vacío, los listados muestran tu email.
+            Así te verán los demás cuando te asignen una atención.
           </p>
         </div>
 
-        <div>
-          <label className="text-xs font-medium text-slate-600" htmlFor="profile-phone">
+        <div className="px-5 py-4">
+          <label className="block text-sm font-medium text-slate-700" htmlFor="profile-phone">
             Teléfono
           </label>
           <input
@@ -132,10 +157,12 @@ export default function ProfilePage() {
             }}
           />
           <p className="mt-1 text-xs text-slate-500">
-            Para que te localize el equipo. Opcional.
+            Opcional. Facilita que tu equipo pueda contactarte.
           </p>
         </div>
 
+        </div>
+        <p className="ios-settings-description">Tu correo identifica tu cuenta y no se puede editar aquí.</p>
         {error && (
           <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {error}
@@ -147,14 +174,20 @@ export default function ProfilePage() {
           </div>
         )}
 
-        <div className="flex justify-end">
-          <button type="submit" disabled={saving} className="btn-primary">
-            <Save size={16} />
-            {saving ? 'Guardando…' : 'Guardar'}
+        <button type="submit" disabled={saving || !dirty} className="btn-primary w-full min-h-12">
+          {saving ? 'Guardando…' : 'Guardar'}
+        </button>
+      </form>
+      </section>
+      <section aria-labelledby="profile-session-title" className="space-y-3">
+        <h2 id="profile-session-title" className="ios-settings-title">Cuenta</h2>
+        <div className="ios-settings-group">
+          <button type="button" disabled={loggingOut} onClick={() => void logout()} className="ios-settings-row w-full justify-center gap-2 font-semibold text-red-700 hover:bg-red-50">
+            <LogOut size={18} aria-hidden="true" /> {loggingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
           </button>
         </div>
-      </form>
-      {profile?.id && <PushSettings key={profile.id} userId={profile.id} />}
+        {logoutError && <p role="alert" className="ios-settings-description text-red-700">No se pudo cerrar la sesión. Intenta de nuevo.</p>}
+      </section>
     </div>
   )
 }

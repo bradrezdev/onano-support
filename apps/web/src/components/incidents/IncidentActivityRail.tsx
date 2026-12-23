@@ -68,7 +68,7 @@ function ActivityForViewer() {
 
   return (
     <aside aria-labelledby="incident-activity-title" className="min-w-0 self-start rounded-2xl border border-slate-200/75 bg-white/90 p-4 shadow-sm xl:sticky xl:top-3">
-      <h2 id="incident-activity-title" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+      <h2 id="incident-activity-title" tabIndex={-1} className="scroll-mt-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
         <Activity size={16} aria-hidden="true" className="text-cyan-800" /> Actividad reciente
       </h2>
       {loading ? (

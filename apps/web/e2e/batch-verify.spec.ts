@@ -57,7 +57,7 @@ test.describe('lote de fixes', () => {
   test('sidebar reads Proyectos and Clientes', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('link', { name: /clientes/i })).toBeVisible()
-    await expect(page.getByRole('link', { name: /proyectos/i })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Proyectos', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: /^contactos$/i })).toHaveCount(0)
     await expect(page.getByRole('link', { name: /^temas$/i })).toHaveCount(0)
   })
@@ -192,7 +192,7 @@ test.describe('lote de fixes', () => {
     // form seeds its fields when it answers. Typing before that point is a
     // race (the app now keeps what was typed, but the test should not depend
     // on that). The email field only gets a value once the profile arrived.
-    await expect(page.getByLabel(/^email$/i)).toHaveValue(/@/)
+    await expect(page.getByLabel(/^correo electrónico$/i)).toHaveValue(/@/)
 
     // Unique per run: the assertion has to mean "this run saved this name",
     // not "the database happened to contain it".

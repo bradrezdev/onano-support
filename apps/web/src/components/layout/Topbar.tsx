@@ -1,15 +1,11 @@
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, LogOut } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
 
 export function Topbar() {
-  const { profile, signOut, user } = useAuthStore()
+  const { profile, user } = useAuthStore()
   const navigate = useNavigate()
 
-  const handleLogout = async () => {
-    await signOut()
-    navigate('/login', { replace: true, state: { redirect: '/' } })
-  }
 
   if (!profile) {
     return (
@@ -52,15 +48,7 @@ export function Topbar() {
           <ChevronDown size={14} className="text-slate-400" />
         </button>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="btn-ghost"
-          aria-label="Cerrar sesión"
-        >
-          <LogOut size={16} />
-          Cerrar sesión
-        </button>
+
       </div>
     </header>
   )

@@ -222,18 +222,20 @@ export default function TicketsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[96rem] space-y-5 rounded-3xl bg-transparent p-3 sm:space-y-6 sm:p-6">
+    <div className="mx-auto max-w-[96rem] space-y-5 sm:space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4 sm:items-center">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-[1.75rem]">Incidencias</h1>
           <p className="mt-1 text-sm text-slate-600">Da seguimiento a los casos de soporte y a su estado.</p>
         </div>
-        {canWith(profile, 'ticket.create') && (
-          <Link to="/incidencias/nueva" className="btn-primary min-h-11 shrink-0 rounded-xl px-4">
-            <Plus size={17} aria-hidden="true" />
-            Nueva incidencia
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canWith(profile, 'ticket.read') && <button type="button" className="btn-ghost min-h-11 border border-slate-200 bg-white xl:hidden" onClick={() => { const heading = document.getElementById('incident-activity-title'); heading?.focus({ preventScroll: true }); heading?.scrollIntoView({ block: 'start' }) }}>Actividad reciente</button>}
+          {canWith(profile, 'ticket.create') && (
+            <Link to="/incidencias/nueva" className="btn-primary min-h-11 shrink-0 rounded-xl px-4">
+              <Plus size={17} aria-hidden="true" /> Nueva incidencia
+            </Link>
+          )}
+        </div>
       </header>
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_17rem] 2xl:grid-cols-[minmax(0,1fr)_19rem]">
@@ -276,6 +278,13 @@ export default function TicketsPage() {
             </div>
           </div>
 
+          {!showingHits && !hasContextFilter && (
+            <div className="flex flex-wrap gap-2" aria-label="Accesos rápidos a incidencias">
+              <Link to="/incidencias?assigned_to=me&active=1" className="btn-ghost min-h-10 border border-slate-200 bg-white text-xs">Mis incidencias</Link>
+              <Link to="/incidencias?assigned_to=none&active=1" className="btn-ghost min-h-10 border border-slate-200 bg-white text-xs">Sin asignar</Link>
+              <Link to="/incidencias?overdue=1" className="btn-ghost min-h-10 border border-slate-200 bg-white text-xs">Vencidas</Link>
+            </div>
+          )}
           {!showingHits && (
             <div role="group" aria-label="Filtrar incidencias por estado" className="flex flex-wrap items-center gap-1.5">
               {(['all', 'open', 'in_progress', 'closed'] as const).map((filter) => (
@@ -286,7 +295,11 @@ export default function TicketsPage() {
                   onClick={() => {
                     const next = new URLSearchParams(params)
                     if (filter === 'all') next.delete('status')
-                    else next.set('status', filter)
+                    else {
+                      next.set('status', filter)
+                      next.delete('active')
+                      if (filter === 'closed') next.delete('overdue')
+                    }
                     setParams(next)
                   }}
                   className={`btn min-h-10 rounded-full border px-3 text-xs ${statusFilter === filter ? 'border-[#062a63]/20 bg-[#062a63]/10 text-[#062a63]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
@@ -323,10 +336,12 @@ export default function TicketsPage() {
                   {visibleTickets.map((ticket) => (
                     <tr key={ticket.id} className="transition-colors hover:bg-slate-50 focus-within:bg-slate-50">
                       <td className="break-words px-3 py-3.5 sm:px-4 [overflow-wrap:anywhere]">
-                        <Link to={`/incidencias/${ticket.id}`} className="font-semibold text-slate-900 hover:text-[#062a63] hover:underline">{ticket.name}</Link>
-                        <p className="mt-1 text-xs text-slate-600 sm:hidden">{categoryLabel(ticket)}</p>
-                        <p className="mt-1 text-xs text-slate-600 md:hidden">{ticketSubtitle(ticket)}</p>
-                        <p className="mt-1 lg:hidden"><UpdatedAt value={ticket.updated_at} /></p>
+                        <Link to={`/incidencias/${ticket.id}`} aria-label={ticket.name} className="block min-h-11 content-center font-semibold text-slate-900 hover:text-[#062a63] hover:underline lg:min-h-0">
+                          {ticket.name}
+                          <p className="mt-1 text-xs font-normal text-slate-600 sm:hidden">{categoryLabel(ticket)}</p>
+                          <p className="mt-1 text-xs font-normal text-slate-600 md:hidden">{ticketSubtitle(ticket)}</p>
+                          <p className="mt-1 lg:hidden"><UpdatedAt value={ticket.updated_at} /></p>
+                        </Link>
                       </td>
                       <td className="px-3 py-3.5 sm:px-4"><StatusTag status={ticket.status} /></td>
                       <td className="hidden break-words px-4 py-3.5 text-slate-600 sm:table-cell [overflow-wrap:anywhere]">{categoryLabel(ticket)}</td>

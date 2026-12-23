@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Bell } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
 import {
   decodeVapidKey,
@@ -27,6 +26,7 @@ export function PushSettings({ userId }: { userId: string }) {
   const [unavailable, setUnavailable] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [cleanupRequired, setCleanupRequired] = useState(false)
   const [permission, setPermission] = useState<NotificationPermission>('default')
   const toast = useToast()
 
@@ -60,7 +60,7 @@ export function PushSettings({ userId }: { userId: string }) {
             await registerDevice(subscription, userId)
             registered = true
           } catch {
-            if (active) setError('No se pudo sincronizar la suscripción de este dispositivo. Pulsa Activar notificaciones para reintentar.')
+            if (active) setError('No se pudo sincronizar la suscripción de este dispositivo. Vuelve a activar el interruptor para reintentar.')
           }
         }
         if (active) {
@@ -110,6 +110,7 @@ export function PushSettings({ userId }: { userId: string }) {
     try {
       await disablePushOnCurrentBrowser(undefined, belongsToOtherAccount)
       setDevice({ ...device, subscription: null, registered: false })
+      setCleanupRequired(false)
       toast('Notificaciones desactivadas en este dispositivo.', 'success')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudieron desactivar los avisos.')
@@ -131,10 +132,11 @@ export function PushSettings({ userId }: { userId: string }) {
         try {
           await disablePushOnCurrentBrowser(userId, true)
           setDevice({ ...device, subscription: null, registered: false })
-          setError('La suscripción venció. Pulsa Activar notificaciones para volver a registrarla.')
+          setError('La suscripción venció. Activa el interruptor para volver a registrarla.')
         } catch {
           setDevice({ ...device, registered: false })
-          setError('La suscripción venció. Desactiva las notificaciones y vuelve a activarlas.')
+          setCleanupRequired(true)
+          setError('La suscripción venció. Elimina el registro anterior y activa el interruptor.')
         }
       } else {
         setError(e instanceof Error ? e.message : 'No se pudo enviar la prueba.')
@@ -150,31 +152,41 @@ export function PushSettings({ userId }: { userId: string }) {
   const needsRenewal = Boolean(device && currentKey &&
     (currentKey.length !== device.applicationServerKey.byteLength ||
       new Uint8Array(device.applicationServerKey).some((byte, index) => byte !== currentKey[index])))
-  const showActive = device?.registered && permission === 'granted' && !needsRenewal
+  const showActive = Boolean(device?.registered && permission === 'granted' && !needsRenewal && !belongsToOtherAccount)
+  const mustClean = Boolean(device?.subscription && (belongsToOtherAccount || needsRenewal || cleanupRequired || permission === 'denied'))
+  const switchDisabled = !supported || homeScreenRequired || unavailable || !device || busy || permission === 'denied' || mustClean
   return (
-    <section aria-labelledby="push-settings-title" className="card space-y-3 p-5">
-      <h2 id="push-settings-title" className="flex items-center gap-2 font-semibold text-slate-900"><Bell size={18} aria-hidden="true" /> Notificaciones</h2>
-      <p className="text-sm text-slate-600">Recibe avisos de mensajes nuevos en este dispositivo, aun cuando no tengas el CRM abierto.</p>
+    <section aria-labelledby="push-settings-title" className="space-y-3">
+      <h2 id="push-settings-title" className="ios-settings-title">Notificaciones</h2>
+      <div className="ios-settings-group">
+        <div className="ios-settings-row">
+          <div className="min-w-0 flex-1">
+            <span id="push-toggle-label" className="block text-base font-medium text-slate-900">Notificaciones de mensajes</span>
+            <span className="block text-xs text-slate-500">{!device && supported && !homeScreenRequired && !unavailable && !error ? 'Comprobando…' : showActive ? 'Activas' : 'Inactivas'}</span>
+          </div>
+          <button type="button" role="switch" aria-labelledby="push-toggle-label" aria-checked={showActive}
+            aria-describedby="push-settings-description" aria-busy={busy || undefined} disabled={switchDisabled}
+            className="ios-switch" onClick={() => { if (showActive) void disable(); else void enable() }}>
+            <span aria-hidden="true" className="ios-switch-thumb" />
+          </button>
+        </div>
+      </div>
+      <p id="push-settings-description" className="ios-settings-description">Recibe avisos de mensajes nuevos en este dispositivo, aun cuando no tengas el CRM abierto.</p>
       {homeScreenRequired ? (
-        <p className="rounded-lg bg-slate-100 p-3 text-sm">En iPhone o iPad, usa <strong>Compartir → Agregar a pantalla de inicio</strong>, abre ONANO Soporte desde su icono y activa los avisos en esta sección.</p>
+        <p className="ios-settings-description">En iPhone o iPad, usa <strong>Compartir → Agregar a pantalla de inicio</strong>, abre ONANO Soporte desde su icono y activa los avisos en esta sección.</p>
       ) : !supported ? (
-        <p className="text-sm text-slate-600">Este navegador o modo de navegación no admite notificaciones.</p>
+        <p className="ios-settings-description">Este navegador o modo de navegación no admite notificaciones.</p>
       ) : unavailable ? (
-        <p className="text-sm text-slate-600">El envío de avisos aún no está habilitado en el CRM.</p>
+        <p className="ios-settings-description">El envío de avisos aún no está habilitado en el CRM.</p>
       ) : <>
-        {!device && !error && <p role="status" className="text-sm text-slate-600">Comprobando disponibilidad…</p>}
-        {permission === 'denied' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">El navegador bloqueó los avisos. En iPhone o iPad, revisa Ajustes → Notificaciones → ONANO Soporte. En otros equipos, revisa los permisos de este sitio.</p>}
-        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        {!device && error && <button type="button" className="btn-ghost min-h-11" onClick={() => { setError(null); setReload((n) => n + 1) }}>Reintentar</button>}
-        {belongsToOtherAccount && <p className="text-sm text-slate-600">Este dispositivo tiene un registro anterior. Desactívalo antes de activar avisos para tu cuenta.</p>}
-        {needsRenewal && <p className="text-sm text-slate-600">El registro de este dispositivo cambió. Desactiva los avisos y actívalos de nuevo para actualizarlo.</p>}
-        {device && <div className="flex flex-wrap items-center gap-2">
-          {showActive && <span className="mr-auto text-sm font-medium text-emerald-700">Activas</span>}
-          {!device.registered && !belongsToOtherAccount && !needsRenewal && <button type="button" className="btn-primary min-h-11" disabled={busy || permission === 'denied'} onClick={() => void enable()}>Activar notificaciones</button>}
-          {showActive && <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => void sendTest()}>Enviar prueba</button>}
-          {device.subscription && <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => void disable()}>Desactivar notificaciones</button>}
-        </div>}
+        {permission === 'denied' && <p className="ios-settings-description text-amber-900">El navegador bloqueó los avisos. En iPhone o iPad, revisa Ajustes → Notificaciones → ONANO Soporte. En otros equipos, revisa los permisos de este sitio.</p>}
+        {error && <p role="alert" className="ios-settings-description text-red-800">{error}</p>}
+        {!device && error && <button type="button" className="btn-ghost w-full min-h-11" onClick={() => { setError(null); setReload((n) => n + 1) }}>Reintentar</button>}
+        {belongsToOtherAccount && <p className="ios-settings-description">Este dispositivo tiene un registro anterior. Elimínalo antes de activar avisos para tu cuenta.</p>}
+        {needsRenewal && <p className="ios-settings-description">El registro de este dispositivo cambió. Elimínalo y vuelve a activar el interruptor.</p>}
+        {mustClean && <button type="button" className="btn-ghost w-full min-h-11" disabled={busy} onClick={() => void disable()}>Eliminar registro anterior</button>}
       </>}
+      <button type="button" className="btn-primary w-full min-h-12" disabled={busy || !showActive} onClick={() => void sendTest()}>Probar notificación</button>
     </section>
   )
 }
