@@ -33,6 +33,7 @@ interface AuthState {
 }
 
 let generation = 0
+let hydrating: Promise<void> | null = null
 type PrivateProfile = Profile & { email: string }
 async function loadPrivate() {
   const { data } = await api.get<{ data: PrivateProfile }>('/api/me')
@@ -45,20 +46,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   profile: null,
 
-  async hydrate() {
-    if (get().initialized) return
+  hydrate() {
+    if (get().initialized) return Promise.resolve()
+    if (hydrating) return hydrating
     set({ loading: true })
 
     const pending = ++generation
     window.addEventListener('crm:session-expired', clearPrivate)
-    try {
-      const state = await loadPrivate()
-      if (generation === pending) set(state)
-    } catch {
-      if (generation === pending) clearPrivate()
-    } finally {
-      set({ initialized: true, loading: false })
-    }
+    hydrating = (async () => {
+      try {
+        const state = await loadPrivate()
+        if (generation === pending) set(state)
+      } catch {
+        if (generation === pending) clearPrivate()
+      } finally {
+        set({ initialized: true, loading: false })
+        hydrating = null
+      }
+    })()
+    return hydrating
   },
 
   async signIn(email, password) {

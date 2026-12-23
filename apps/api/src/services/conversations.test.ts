@@ -313,6 +313,20 @@ describe('getConversationDetail', () => {
     expect(queries['messages']!.ops.find((o) => o.op === 'gte')).toBeFalsy()
   })
 
+  it('resolves the assignee with the conversation without a separate profiles request', async () => {
+    const queries = setDetail([])
+    const original = mockAdmin.from.getMockImplementation()
+    mockAdmin.from.mockImplementation((table: string) => {
+      const q = original(table)
+      if (table === 'conversations') q.payload = { data: { id: 'conv-1', assigned_agent_id: 'agent-1', assigned_agent: { id: 'agent-1', display_name: 'Ana' } }, error: null }
+      return q
+    })
+    const result = await conv.getConversationDetail('conv-1')
+    expect(result?.conversation.assigned_agent).toEqual({ id: 'agent-1', display_name: 'Ana' })
+    expect(queries.conversations?.ops.find(o => o.op === 'select')?.args[0]).toContain('assigned_agent:profiles!conversations_assigned_agent_id_fkey(id, display_name)')
+    expect(mockAdmin.from.mock.calls.map(([table]: string[]) => table)).toEqual(['messages', 'conversations'])
+  })
+
   it('con cursor filtra los mensajes por created_at', async () => {
     const queries = setDetail([{ id: 'm-2' }])
     await conv.getConversationDetail('conv-1', '2026-12-04T01:47:31.984Z')

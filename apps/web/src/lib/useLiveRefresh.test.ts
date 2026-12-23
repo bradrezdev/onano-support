@@ -73,6 +73,21 @@ describe('useLiveRefresh', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
+  it('no superpone un refresco lento al volver a la pestaña', async () => {
+    let finish!: () => void
+    const refresh = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    renderHook(() => useLiveRefresh(refresh, { intervalMs: 1000 }))
+    await vi.advanceTimersByTimeAsync(1000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    finish()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    finish()
+  })
+
   it('al desmontar deja de refrescar', async () => {
     const refresh = vi.fn().mockResolvedValue(undefined)
     const { unmount } = renderHook(() => useLiveRefresh(refresh, { intervalMs: 1000 }))

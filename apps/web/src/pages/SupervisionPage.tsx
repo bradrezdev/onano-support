@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { useToast } from '@/components/ui/Toast'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -62,7 +63,7 @@ export default function SupervisionPage() {
     }
   }
 
-  if (!data && !error) return <div className="rounded-2xl bg-white p-6 text-sm text-slate-500">Cargando supervisión…</div>
+  if (!data && !error) return <LoadingSkeleton label="Cargando supervisión…" />
   return <div className="space-y-5">
     <header className="rounded-2xl bg-white p-5">
       <h1 className="text-2xl font-semibold text-slate-900">Supervisión</h1>

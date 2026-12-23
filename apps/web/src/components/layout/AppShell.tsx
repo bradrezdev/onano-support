@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { useChatVisualViewport } from './useChatVisualViewport'
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { ToastProvider } from '@/components/ui/Toast'
 import { api } from '@/lib/api'
 import { canWith } from '@/lib/permissions'
@@ -49,7 +50,7 @@ export function AppShell() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className={chatOpen ? 'hidden shrink-0 lg:block' : 'shrink-0'}><Topbar /></div>
           <main className={`min-h-0 min-w-0 flex-1 ${chatOpen ? 'overflow-hidden bg-white p-0 sm:bg-[#f4f6f7] sm:p-4' : 'overflow-y-auto bg-[#f4f6f7] p-2 sm:p-4'}`}>
-            <Outlet />
+            <Suspense fallback={<LoadingSkeleton variant={chatOpen ? 'chat' : 'page'} />}><Outlet /></Suspense>
           </main>
           <Sidebar mobile hasUnread={hasUnread} />
         </div>

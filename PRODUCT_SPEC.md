@@ -54,6 +54,15 @@ Ver [flujo y criterios de aceptación](docs/atenciones-whatsapp.md). El CRM mant
 - ✅ El chat comparte en móvil, tablet y escritorio un encabezado centrado con iniciales, acceso al perfil desde el nombre (si cuenta con permiso), burbujas azules y grises agrupadas y un compositor redondeado con el botón «+» para adjuntar.
 - ✅ El menú «…» concentra Solicitar apoyo, Adjuntar incidencia y Finalizar atención según permisos; conserva Reasignar para quien puede hacerlo y Detalles del contacto en pantallas estrechas. La asignación, el archivo, la selección de evidencia, los permisos, la descarga y la escritura de hasta cuatro renglones no cambian.
 
+## Rendimiento de carga (2026-12-23)
+
+- La SPA se divide por ruta; el login no descarga los módulos privados y las pantallas cargan bajo demanda con esqueletos accesibles.
+- Un refresco en vivo no se superpone a sí mismo. La hidratación concurrente comparte una solicitud; un chat espera la carga inicial antes de consultar novedades. Los mensajes idénticos conservan sus referencias para no volver a renderizar el historial al escribir.
+- En pantallas estrechas, las notas, incidencias e historial cerrado se consultan al abrir los detalles, sin perder formularios por cerrar el panel. La lista de agentes se consulta al desplegar la opción que la necesita.
+- El responsable se resuelve por la relación existente de la conversación, sin una consulta adicional. Se mantienen las verificaciones de sesión y permisos en cada petición (no hay caché de datos privados compartida).
+- Solo los archivos generados con huella de contenido en `/assets/` reciben caché inmutable; el HTML y el service worker mantienen su política de actualización. Brotli ya lo proporciona Vercel.
+- No se añaden colas, índices, pools ni trazas externas sin evidencia de necesidad. El buscador de mensajes ya espera 250 ms, cancela solicitudes anteriores y pagina por cursor; la API de contactos e incidencias ya limita/pagina filas, y el dashboard hace consultas independientes en paralelo.
+
 ## Ajustes de bandeja móvil y sesión (2026-12-09)
 
 | Requisito | Estado |

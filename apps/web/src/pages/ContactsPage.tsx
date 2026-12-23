@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
@@ -95,7 +96,7 @@ export default function ContactsPage() {
       )}
 
       {loading ? (
-        <div className="card p-6 text-sm text-slate-500">Cargando…</div>
+        <LoadingSkeleton label="Cargando clientes…" variant="list" />
       ) : contacts.length === 0 ? (
         <div className="card p-8 text-center text-sm text-slate-500">
           {search.trim() ? 'Sin resultados.' : 'Aún no hay clientes.'}

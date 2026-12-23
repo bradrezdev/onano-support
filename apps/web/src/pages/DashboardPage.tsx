@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -65,7 +66,7 @@ export default function DashboardPage() {
   }, [])
 
   if (loading) {
-    return <div className="card p-6 text-sm text-slate-500">Cargando…</div>
+    return <LoadingSkeleton label="Cargando pendientes…" />
   }
   if (error) {
     return (

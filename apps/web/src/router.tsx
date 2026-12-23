@@ -1,29 +1,32 @@
+import { lazy } from 'react'
 import { createBrowserRouter, Navigate, useLocation, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
 import { RoleGuard } from '@/components/layout/RoleGuard'
 import LoginPage from '@/pages/LoginPage'
-import PasswordResetPage from '@/pages/PasswordResetPage'
-import DashboardPage from '@/pages/DashboardPage'
-import ConversationDetailPage from '@/pages/ConversationDetailPage'
-import ContactsPage from '@/pages/ContactsPage'
-import ContactDetailPage from '@/pages/ContactDetailPage'
-import CategoriesPage from '@/pages/CategoriesPage'
-import TicketsPage from '@/pages/TicketsPage'
-import TicketNewPage from '@/pages/TicketNewPage'
-import TicketDetailPage from '@/pages/TicketDetailPage'
 import { NotFoundPage, ForbiddenPage } from '@/pages/NotFoundPage'
-import ThemesPage from '@/pages/ThemesPage'
-import FlowEditorPage from '@/pages/FlowEditorPage'
-import UsersPage from '@/pages/UsersPage'
-import UserDetailPage from '@/pages/UserDetailPage'
-import AuditPage from '@/pages/AuditPage'
-import TrashPage from '@/pages/TrashPage'
-import RolesPage from '@/pages/RolesPage'
-import RoleColorsPage from '@/pages/RoleColorsPage'
-import ProfilePage from '@/pages/ProfilePage'
-import SupervisionPage from '@/pages/SupervisionPage'
-import AdminHomePage from '@/pages/AdminHomePage'
+
+// Keep the login eager; authenticated routes load their own JS on demand.
+const PasswordResetPage = lazy(() => import('@/pages/PasswordResetPage'))
+const DashboardPage = lazy(() => import('@/pages/DashboardPage'))
+const ConversationDetailPage = lazy(() => import('@/pages/ConversationDetailPage'))
+const ContactsPage = lazy(() => import('@/pages/ContactsPage'))
+const ContactDetailPage = lazy(() => import('@/pages/ContactDetailPage'))
+const CategoriesPage = lazy(() => import('@/pages/CategoriesPage'))
+const TicketsPage = lazy(() => import('@/pages/TicketsPage'))
+const TicketNewPage = lazy(() => import('@/pages/TicketNewPage'))
+const TicketDetailPage = lazy(() => import('@/pages/TicketDetailPage'))
+const ThemesPage = lazy(() => import('@/pages/ThemesPage'))
+const FlowEditorPage = lazy(() => import('@/pages/FlowEditorPage'))
+const UsersPage = lazy(() => import('@/pages/UsersPage'))
+const UserDetailPage = lazy(() => import('@/pages/UserDetailPage'))
+const AuditPage = lazy(() => import('@/pages/AuditPage'))
+const TrashPage = lazy(() => import('@/pages/TrashPage'))
+const RolesPage = lazy(() => import('@/pages/RolesPage'))
+const RoleColorsPage = lazy(() => import('@/pages/RoleColorsPage'))
+const ProfilePage = lazy(() => import('@/pages/ProfilePage'))
+const SupervisionPage = lazy(() => import('@/pages/SupervisionPage'))
+const AdminHomePage = lazy(() => import('@/pages/AdminHomePage'))
 
 function IncidentDetailRoute() {
   const { id } = useParams()

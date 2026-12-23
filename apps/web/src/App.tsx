@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { RouterProvider } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
-import { loadRoleColors } from '@/lib/roleColors'
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { router } from '@/router'
 
 export default function App() {
@@ -9,8 +9,7 @@ export default function App() {
 
   useEffect(() => {
     void hydrate()
-    void loadRoleColors()
   }, [hydrate])
 
-  return <RouterProvider router={router} />
+  return <Suspense fallback={<LoadingSkeleton />}><RouterProvider router={router} /></Suspense>
 }

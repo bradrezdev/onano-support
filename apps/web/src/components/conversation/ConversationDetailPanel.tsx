@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import clsx from 'clsx'
 import type { Conversation } from '@/lib/conversations'
@@ -65,6 +65,18 @@ export function ConversationDetailPanel({
 }: ConversationDetailPanelProps) {
   const panelRef = useRef<HTMLElement>(null)
   const backButtonRef = useRef<HTMLButtonElement>(null)
+  const [desktop, setDesktop] = useState(() => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1280px)').matches)
+  const [shown, setShown] = useState(open || desktop)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia('(min-width: 1280px)')
+    const update = () => setDesktop(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  // Load on demand on phones; preserve forms when the drawer is closed.
+  useEffect(() => { if (open || desktop) setShown(true) }, [open, desktop])
 
   // Al abrirse, el foco entra al panel; al cerrarse, la página lo devuelve
   // al botón que lo abrió.
@@ -101,6 +113,8 @@ export function ConversationDetailPanel({
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [open])
+
+  if (!open && !desktop && !shown) return null
 
   const contact = conversation?.contact ?? null
   const contactName = contact?.name?.trim() || contact?.whatsapp_number || 'Cliente'

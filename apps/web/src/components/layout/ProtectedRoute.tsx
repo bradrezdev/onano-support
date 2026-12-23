@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton'
 import { useAuthStore } from '@/stores/auth'
 
 export function ProtectedRoute() {
@@ -7,9 +8,7 @@ export function ProtectedRoute() {
 
   if (!initialized) {
     return (
-      <div className="flex h-screen items-center justify-center text-slate-500">
-        Cargando…
-      </div>
+      <div className="mx-auto max-w-3xl p-4"><LoadingSkeleton label="Cargando sesión…" /></div>
     )
   }
 
