@@ -5,12 +5,12 @@
   --apollo-text: #383a3f;
   --apollo-muted: #667085;
   --apollo-border: #d1d5db;
-  --apollo-surface: #f9fafb;
+  --apollo-surface: #f2f2f7;
   --apollo-card-border: #eaecf0;
   --apollo-focus: #062a63;
-  --apollo-radius-input: 12px;
-  --apollo-radius-panel: 24px;
-  --apollo-radius-menu: 16px;
+  --apollo-radius-input: 34px;
+  --apollo-radius-panel: 34px;
+  --apollo-radius-menu: 24px;
 }
 
 .apollo-auth {
@@ -32,23 +32,24 @@
 }
 .apollo-auth-description { color: var(--apollo-muted); font-size: 13px; line-height: 1.55; }
 .apollo-auth-input {
-  display: block; width: 100%; min-width: 0; min-height: 44px;
-  border: 1px solid var(--apollo-border); background: transparent;
-  padding: 10px 16px; border-radius: var(--apollo-radius-input);
+  display: block; width: 100%; min-width: 0; min-height: 52px;
+  border: 1px solid #e0e0e5; background: #e8e8ed;
+  padding: 13px 20px; border-radius: var(--apollo-radius-input);
   font-size: 16px; line-height: 1.5; color: var(--apollo-text);
   transition: border-radius 400ms ease-out, border-color 150ms ease, background-color 150ms ease;
 }
 .apollo-auth-input::placeholder { color: #667085; }
 .apollo-auth-input:focus { position: relative; z-index: 1; outline: none; border-color: var(--apollo-primary); box-shadow: 0 0 0 1px var(--apollo-primary); }
 .apollo-auth-input[aria-invalid="true"] { border-color: #e78c8c; background: #fff5f5; }
-.apollo-auth-fields[data-revealed="true"] .apollo-email { border-radius: 12px 12px 0 0; }
-.apollo-password-reveal { max-height: 0; overflow: hidden; opacity: 0; transition: max-height 500ms ease-out, opacity 420ms ease-out, margin-top 500ms ease-out; }
+.apollo-auth-fields[data-revealed="true"] .apollo-email { border-radius: var(--apollo-radius-input) var(--apollo-radius-input) 0 0; border-bottom-color: transparent; }
+.apollo-password-reveal { position: relative; max-height: 0; overflow: hidden; opacity: 0; transition: max-height 500ms ease-out, opacity 420ms ease-out, margin-top 500ms ease-out; }
 .apollo-auth-fields[data-revealed="true"] .apollo-password-reveal { max-height: 80px; opacity: 1; margin-top: -1px; }
-.apollo-auth-fields .apollo-password { border-radius: 0 0 12px 12px; }
+.apollo-auth-fields .apollo-password { border-radius: 0 0 var(--apollo-radius-input) var(--apollo-radius-input); border-top-color: transparent; }
+.apollo-auth-fields[data-revealed="true"] .apollo-password-reveal::before { content: ""; position: absolute; height: 1px; background: #cfcfd5; left: 20px; right: 20px; top: 0; z-index: 2; pointer-events: none; }
 .apollo-auth-submit {
   display: flex; align-items: center; justify-content: center; gap: 8px;
-  width: 100%; min-height: 44px; padding: 10px 16px;
-  border-radius: 9999px; font-size: 16px; line-height: 1.4; font-weight: 600;
+  width: 100%; min-height: 52px; padding: 12px 20px;
+  border-radius: var(--apollo-radius-input); font-size: 16px; line-height: 1.4; font-weight: 600;
   color: white; background: var(--apollo-primary);
   transition: background-color 150ms ease, transform 150ms ease;
 }
@@ -77,14 +78,14 @@
 .app-shell[data-appearance="apollo"] .card {
   border-radius: var(--apollo-radius-panel); border-color: var(--apollo-card-border); box-shadow: 0 1px 2px rgb(16 24 40 / .035);
 }
-.app-shell[data-appearance="apollo"] .rounded-2xl.bg-white {
+.app-shell[data-appearance="apollo"] :is(.rounded-2xl,.rounded-xl).bg-white {
   border-radius: var(--apollo-radius-panel);
 }
 .app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost) {
   border-radius: var(--apollo-radius-input);
   font-weight: 500; transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
-.app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost):not([class*="min-h-"]) { min-height: 36px; }
+.app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost):not([class*="min-h-"]) { min-height: 44px; }
 .app-shell[data-appearance="apollo"] .apollo-profile-control { border-radius: 9999px; }
 .app-shell[data-appearance="apollo"] .btn.rounded-full { border-radius: 9999px; }
 .app-shell[data-appearance="apollo"] .btn-primary { background-color: var(--apollo-primary); font-weight: 600; color: #fff; }
@@ -99,7 +100,9 @@
   background-color: #fff; box-shadow: none; color: var(--apollo-text);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
-.app-shell[data-appearance="apollo"] .input:not([class*="min-h-"]) { min-height: 40px; }
+.app-shell[data-appearance="apollo"] .input:not([class*="min-h-"]) { min-height: 48px; }
+.app-shell[data-appearance="apollo"] .input:not([class*="pl-"]):not([class*="pr-"]):not([class*="px-"]) { padding-inline: 18px; }
+.app-shell[data-appearance="apollo"] .input:disabled { background: #f1f1f4; color: #73737c; }
 .app-shell[data-appearance="apollo"] .input:focus {
   outline: none; border-color: var(--apollo-primary); box-shadow: 0 0 0 1px var(--apollo-primary);
 }
@@ -133,7 +136,7 @@
 .apollo-confirm[open] { animation: apollo-enter 180ms ease-out both; }
 .apollo-confirm::backdrop { background: rgb(15 23 42 / .16); backdrop-filter: blur(3px); }
 .apollo-confirm button {
-  flex: 1; min-width: 0; min-height: 48px; border-radius: 24px; padding: 10px 12px;
+  flex: 1; min-width: 0; min-height: 50px; border-radius: var(--apollo-radius-input); padding: 10px 12px;
   font-size: 14px; font-weight: 600; transition: background-color 150ms ease, transform 150ms ease;
 }
 .apollo-confirm button:active { transform: scale(.98); }
@@ -154,7 +157,7 @@
 .apollo-toast {
   pointer-events: auto; display: flex; align-items: center; gap: 9px;
   max-width: min(350px, 100%); width: max-content; min-height: 44px;
-  padding: 7px 10px; border-radius: 24px; border: 1px solid transparent;
+  padding: 7px 10px; border-radius: var(--apollo-radius-input); border: 1px solid transparent;
   background: var(--apollo-primary); color: #fff;
   font-size: 13px; line-height: 1.35; font-weight: 500;
   box-shadow: 0 5px 18px rgb(16 24 40 / .15);
@@ -180,7 +183,7 @@
 }
 @media (max-width: 1023px), (pointer: coarse) {
   .app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost):not([class*="min-h-"]) { min-height: 44px; }
-  .app-shell[data-appearance="apollo"] .input:not([class*="min-h-"]) { min-height: 44px; }
+  .app-shell[data-appearance="apollo"] .input:not([class*="min-h-"]) { min-height: 52px; }
   .app-shell[data-appearance="apollo"] .input { font-size: 16px; }
 }
 @keyframes apollo-enter { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
@@ -189,4 +192,37 @@
   .apollo-auth-input, .apollo-password-reveal, .apollo-auth-submit,
   .apollo-confirm button, .app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost,.input) { transition: none; }
   .apollo-toast, .apollo-confirm[open], .app-shell[data-appearance="apollo"] :is(.apollo-menu,.apollo-modal-panel,.apollo-nav-menu) { animation: none; }
+}
+
+/* Settings grouped by intent; helper text stays outside the white surfaces. */
+.ios-settings-title { margin-inline: 14px; font-size: 15px; font-weight: 600; color: #383a3f; }
+.ios-settings-group {
+  overflow: hidden; border: 1px solid #e4e4e9; border-radius: var(--apollo-radius-panel);
+  background: #fff; min-width: 0;
+}
+.ios-settings-row {
+  display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 14px 20px;
+  color: var(--apollo-text);
+}
+.ios-settings-row:focus-visible { outline: 2px solid var(--apollo-focus); outline-offset: -3px; border-radius: var(--apollo-radius-input); }
+.ios-settings-description { margin-inline: 14px; font-size: 13px; line-height: 1.5; color: #667085; }
+.ios-settings-description.text-red-800, .ios-settings-description.text-red-700 { color: #991b1b; }
+.ios-settings-description.text-amber-900 { color: #78350f; }
+.ios-switch {
+  display: flex; align-items: center; width: 62px; height: 32px; padding: 3px;
+  flex-shrink: 0; position: relative; border-radius: 34px;
+  background: #b9b9bf; transition: background-color 180ms ease; cursor: pointer;
+}
+.ios-switch[aria-checked="true"] { background: #28a745; }
+.ios-switch-thumb {
+  display: block; width: 26px; height: 26px; background: white; border-radius: 50%;
+  box-shadow: 0 1px 3px #0002; transition: transform 180ms ease;
+}
+.ios-switch[aria-checked="true"] .ios-switch-thumb { transform: translateX(30px); }
+.ios-switch:disabled { opacity: .55; cursor: not-allowed; }
+.ios-switch:focus-visible { outline: 2px solid var(--apollo-primary); outline-offset: 3px; }
+/* Effective 44px tap target without inflating the visible switch. */
+.ios-switch::after { content: ""; position: absolute; inset: -6px 0; }
+@media (prefers-reduced-motion: reduce) {
+  .ios-switch, .ios-switch-thumb { transition: none; }
 }

@@ -13,7 +13,8 @@ function message(id: string, sequence: number) {
 async function mockInbox(page: Page) {
   const messages = Object.fromEntries(ids.map((id) => [id, Array.from({ length: 35 }, (_, i) => message(id, i + 1))]))
   const conversations = ids.map((id, index) => ({
-    id, status: index === 0 ? 'open' : 'closed', assigned_agent_id: 'agent', unread_count: 0, assignment_version: 0,
+    id, status: index === 0 ? 'open' : 'closed', assigned_agent_id: 'agent', unread_count: index === 0 ? 2 : 0, assignment_version: 0,
+    last_message_at: '2026-11-02T12:35:00Z',
     contact: { name: names[index], whatsapp_number: `+52000000000${index}` },
     last_message_preview: messages[id]!.at(-1)!.body,
   }))
@@ -47,7 +48,14 @@ for (const width of [390, 1440]) {
     const views = page.getByRole('navigation', { name: 'Estado de las conversaciones' })
     await expect(views.getByRole('link', { name: 'Abiertas' })).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('link', { name: /Cliente Dos/ })).toHaveCount(0)
-    await page.getByRole('link', { name: /Cliente Uno/ }).click()
+    const row = page.getByRole('link', { name: /Cliente Uno/ })
+    await expect(row.getByText('Mensajes sin leer:', { exact: false })).toBeAttached()
+    if (width === 390) {
+      await expect(row.locator('[data-conversation-avatar]')).toBeHidden()
+      await expect(row.getByText('Cliente Uno')).toHaveCSS('font-size', '16px')
+      await expect(page.getByRole('searchbox', { name: 'Buscar clientes o mensajes' })).toHaveCSS('font-size', '16px')
+    }
+    await row.click()
     await expect.poll(() => bottomGap(page, 'chat-1')).toBeLessThanOrEqual(1)
     if (width === 390) await page.getByRole('link', { name: 'Volver a conversaciones' }).click()
     await views.getByRole('link', { name: 'Cerradas' }).click()

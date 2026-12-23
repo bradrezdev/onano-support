@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import ProfilePage from './ProfilePage'
+import { MemoryRouter } from 'react-router-dom'
 
 /**
  * El perfil se resuelve asíncrono (/api/me). Mientras llega, la persona
@@ -46,13 +47,13 @@ beforeEach(() => {
 describe('ProfilePage — siembra de los campos', () => {
   it('siembra el nombre cuando el perfil llega antes de que se escriba', () => {
     store.profile = { display_name: 'E2E Administrador', phone: '+52 555 000 0000' }
-    render(<ProfilePage />)
+    render(<ProfilePage />, { wrapper: MemoryRouter })
     expect(valueOf('Nombre')).toBe('E2E Administrador')
     expect(valueOf('Teléfono')).toBe('+52 555 000 0000')
   })
 
   it('NO borra lo escrito mientras el perfil llega', () => {
-    const { rerender } = render(<ProfilePage />)
+    const { rerender } = render(<ProfilePage />, { wrapper: MemoryRouter })
     // La persona escribe antes de que /api/me responda.
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Nombre E2E' } })
     // Ahora llega el perfil con el nombre viejo.
@@ -63,7 +64,7 @@ describe('ProfilePage — siembra de los campos', () => {
   })
 
   it('NO borra lo escrito en el teléfono mientras el perfil llega', () => {
-    const { rerender } = render(<ProfilePage />)
+    const { rerender } = render(<ProfilePage />, { wrapper: MemoryRouter })
     fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '+52 555 999 0000' } })
     store.profile = { display_name: 'E2E Administrador', phone: '+52 555 000 0000' }
     rerender(<ProfilePage />)

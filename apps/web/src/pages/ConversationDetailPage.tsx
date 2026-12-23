@@ -19,7 +19,7 @@ import {
   Search,
   UserRound,
 } from 'lucide-react'
-import { formatDistanceToNow } from 'date-fns'
+import { format, formatDistanceToNow, isToday } from 'date-fns'
 import { es } from 'date-fns/locale'
 import clsx from 'clsx'
 import { apiFetch, apiFetchRaw, api, ApiError } from '@/lib/api'
@@ -1167,10 +1167,10 @@ function ConversationRail({
     (item.status === 'closed') === archiveView && (!unreadOnly || item.unread_count > 0 || item.id === activeId))
 
   return (
-    <aside className={clsx('min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white xl:flex xl:w-[260px]', activeId ? 'hidden' : 'flex w-full')}>
+    <aside className={clsx('conversation-rail min-h-0 shrink-0 flex-col overflow-hidden rounded-none bg-white sm:rounded-2xl xl:flex xl:w-[260px]', activeId ? 'hidden' : 'flex w-full')}>
       <header className="shrink-0 px-4 pb-3 pt-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">Conversaciones</h2>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900 xl:text-sm xl:font-semibold xl:tracking-normal">Conversaciones</h2>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
         </div>
         {!query && (
@@ -1193,14 +1193,14 @@ function ConversationRail({
             <button type="button" onClick={onClearUnread} className="btn-ghost min-h-11">Quitar filtro</button>
           </div>
         )}
-        <label className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-400 focus-within:ring-2 focus-within:ring-[#9ec8cb]">
+        <label className="mt-3 flex min-h-12 items-center gap-2 rounded-[34px] bg-[#f2f2f7] px-4 py-2 text-slate-500 focus-within:ring-2 focus-within:ring-[#9ec8cb] xl:min-h-0 xl:rounded-xl xl:bg-slate-50 xl:px-3">
           <Search size={15} />
           <input
             type="search"
             value={search}
             onChange={(event) => onSearch(event.target.value)}
             maxLength={MESSAGE_SEARCH_MAX_LENGTH}
-            className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"
+            className="min-w-0 flex-1 bg-transparent text-base text-slate-700 outline-none placeholder:text-slate-500 xl:text-xs"
             placeholder="Buscar cliente o mensaje"
             aria-label="Buscar clientes o mensajes"
           />
@@ -1227,30 +1227,33 @@ function ConversationRail({
                 to={`/inbox/${item.id}${archiveView ? '?estado=cerradas' : unreadOnly ? '?unread=1' : ''}`}
                 aria-current={item.id === activeId ? 'page' : undefined}
                 className={clsx(
-                  'mb-1 flex gap-3 rounded-xl px-3 py-3 transition-colors',
+                  'conversation-list-row relative flex min-h-[86px] items-start gap-2 border-b border-slate-100 px-3 py-3 transition-colors xl:mb-1 xl:min-h-0 xl:gap-3 xl:rounded-xl xl:border-0',
                   item.id === activeId ? 'bg-[#fbede5]' : 'hover:bg-slate-50',
                 )}
               >
                 <span
                   aria-hidden="true"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e7f2f2] text-xs font-semibold text-[#286f76]"
+                  data-conversation-avatar
+                  className="hidden h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e7f2f2] text-xs font-semibold text-[#286f76] xl:grid"
                 >
                   {initialsOf(name)}
                 </span>
+                <span aria-hidden="true" className={clsx('mt-2.5 size-2.5 shrink-0 rounded-full xl:hidden', !archiveView && item.unread_count > 0 ? 'bg-[#2f7f85]' : 'invisible')} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-slate-800">{name}</span>
-                    <span className="shrink-0 text-[10px] text-slate-400">
-                      {listDate
-                        ? formatDistanceToNow(new Date(listDate), { addSuffix: true, locale: es })
-                        : ''}
+                    <span className="truncate text-base font-semibold text-slate-900 xl:text-xs xl:text-slate-800">{name}</span>
+                    <span className="shrink-0 text-xs text-slate-500 xl:text-[10px] xl:text-slate-400">
+                      {listDate && <>
+                        <span className="xl:hidden">{format(new Date(listDate), isToday(new Date(listDate)) ? 'HH:mm' : 'dd/MM/yy')}</span>
+                        <span className="hidden xl:inline">{formatDistanceToNow(new Date(listDate), { addSuffix: true, locale: es })}</span>
+                      </>}
                     </span>
                   </span>
-                  <span className="mt-1 block truncate text-[11px] leading-4 text-slate-500">
-                    {previewSnippet(item.last_message_preview, 58)}
+                  <span className="mt-0.5 block line-clamp-2 break-words text-sm leading-5 text-slate-500 xl:mt-1 xl:line-clamp-none xl:truncate xl:text-[11px] xl:leading-4">
+                    {previewSnippet(item.last_message_preview, 120)}
                   </span>
-                  <span className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
-                    <MessageCircle size={10} />
+                  <span className="mt-1.5 flex items-center gap-1 text-xs text-slate-500 xl:mt-1 xl:text-[10px] xl:text-slate-400">
+                    <MessageCircle size={10} className="hidden xl:block" />
                     {item.assigned_agent?.display_name ??
                       (item.assigned_agent_id ? 'Asignada' : 'Sin asignar')}
                     {!archiveView && item.unread_count > 0 && (
@@ -1260,6 +1263,7 @@ function ConversationRail({
                     )}
                   </span>
                 </span>
+                <ChevronRight size={16} aria-hidden="true" className="mt-1 shrink-0 text-slate-300 xl:hidden" />
               </Link>
             )
           })

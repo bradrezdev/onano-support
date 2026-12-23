@@ -13,6 +13,7 @@ import { CONVERSATION_READ_EVENT } from '@/lib/conversations'
 export function AppShell() {
   const { pathname } = useLocation()
   const chatOpen = /^\/inbox\/.+/.test(pathname)
+  const isInbox = /^\/inbox(?:\/|$)/.test(pathname)
   const shellRef = useRef<HTMLDivElement>(null)
   useChatVisualViewport(shellRef, chatOpen)
 
@@ -43,11 +44,11 @@ export function AppShell() {
   const hasUnread = mayRead && unread?.agentId === agentId && unread?.value === true
 
   return (
-      <div ref={shellRef} data-chat-open={chatOpen || undefined} data-appearance={/^\/inbox(?:\/|$)/.test(pathname) ? 'chat' : 'apollo'} className="app-shell flex h-dvh min-h-0 overflow-hidden">
+      <div ref={shellRef} data-chat-open={chatOpen || undefined} data-appearance={isInbox ? 'chat' : 'apollo'} className="app-shell flex h-dvh min-h-0 overflow-hidden">
         <Sidebar hasUnread={hasUnread} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className={chatOpen ? 'hidden shrink-0 lg:block' : 'shrink-0'}><Topbar /></div>
-          <main className={`min-h-0 min-w-0 flex-1 ${chatOpen ? 'overflow-hidden bg-white p-0 sm:bg-[#f4f6f7] sm:p-4' : 'overflow-y-auto bg-[#f4f6f7] p-2 sm:p-4'}`}>
+          <div className="hidden shrink-0 lg:block" data-desktop-topbar><Topbar /></div>
+          <main className={`min-h-0 min-w-0 flex-1 ${chatOpen ? 'overflow-hidden bg-white p-0 sm:bg-[#f4f6f7] sm:p-4' : isInbox ? 'overflow-y-auto bg-white p-0 sm:bg-[#f4f6f7] sm:p-4' : 'overflow-y-auto bg-[#f4f6f7] p-4'}`}>
             <Suspense fallback={<LoadingSkeleton variant={chatOpen ? 'chat' : 'page'} />}><Outlet /></Suspense>
           </main>
           <Sidebar mobile hasUnread={hasUnread} />

@@ -1,5 +1,8 @@
 import { lazy } from 'react'
-import { createBrowserRouter, Navigate, useLocation, useParams } from 'react-router-dom'
+import { createBrowserRouter, Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { homeKind } from '@/lib/home'
+import { canWith } from '@/lib/permissions'
+import { useAuthStore } from '@/stores/auth'
 import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
 import { RoleGuard } from '@/components/layout/RoleGuard'
@@ -28,6 +31,22 @@ const ProfilePage = lazy(() => import('@/pages/ProfilePage'))
 const SupervisionPage = lazy(() => import('@/pages/SupervisionPage'))
 const AdminHomePage = lazy(() => import('@/pages/AdminHomePage'))
 
+function HomeRoute() {
+  const profile = useAuthStore(state => state.profile)
+  const kind = homeKind(profile)
+  if (kind === 'administration') return <AdminHomePage />
+  if (kind === 'supervision') return <SupervisionPage />
+  if (kind === 'pending') return <DashboardPage />
+  return <div className="mx-auto max-w-xl space-y-4">
+    <h1 className="text-2xl font-semibold">Inicio</h1>
+    <div className="ios-settings-group">
+      {canWith(profile, 'ticket.read') && <Link className="ios-settings-row" to="/incidencias">Incidencias</Link>}
+      {canWith(profile, 'contact.read') && <Link className="ios-settings-row" to="/contacts">Clientes</Link>}
+      <Link className="ios-settings-row" to="/profile">Mi perfil</Link>
+    </div>
+  </div>
+}
+
 function IncidentDetailRoute() {
   const { id } = useParams()
   // Drafts and open attachments belong to one case, even when moving
@@ -54,7 +73,8 @@ export const router = createBrowserRouter(
         {
           element: <AppShell />,
           children: [
-            { path: '/', element: <DashboardPage /> },
+            { path: '/', element: <HomeRoute /> },
+            { element: <RoleGuard allow={['conversation.read']} />, children: [{ path: '/pendientes', element: <DashboardPage /> }] },
             { path: '/profile', element: <ProfilePage /> },
             { element: <RoleGuard allow={['conversation.reassign']} />, children: [{ path: '/supervision', element: <SupervisionPage /> }] },
             { element: <RoleGuard allow={['admin.viewAccounts', 'admin.manageRoles', 'admin.viewAudit', 'category.create', 'theme.create']} />, children: [{ path: '/administracion', element: <AdminHomePage /> }] },

@@ -32,5 +32,6 @@ test('iPhone sin instalar indica cómo agregar la web y no pide permiso', async 
   })
   await page.goto('/profile')
   await expect(page.getByText('Compartir → Agregar a pantalla de inicio')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Activar notificaciones' })).toHaveCount(0)
+  await expect(page.getByRole('switch', { name: 'Notificaciones de mensajes' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Probar notificación' })).toBeDisabled()
 })

@@ -7,11 +7,14 @@ import {
   UserPlus,
   MessageSquare,
   ChevronRight,
+  Plus,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { formatDistanceToNow } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { api, ApiError } from '@/lib/api'
+import { canWith } from '@/lib/permissions'
+import { useAuthStore } from '@/stores/auth'
 
 interface TicketSummary {
   id: string
@@ -44,6 +47,7 @@ interface InboxBucket {
  * an empty box is noise, an empty count is information.
  */
 export default function DashboardPage() {
+  const profile = useAuthStore(s => s.profile)
   const [data, setData] = useState<InboxBucket | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -82,14 +86,18 @@ export default function DashboardPage() {
   const current = data.mine.rows.filter(({ id }) => !overdueIds.has(id))
 
   return (
-    <div className="space-y-6">
-      <header className="rounded-2xl bg-white p-5">
+    <div className="mx-auto max-w-3xl space-y-7">
+      <header>
         <h1 className="text-2xl font-semibold text-slate-900">Pendientes</h1>
-        <p className="mt-1 text-sm text-slate-500">Retoma conversaciones sin leer y revisa las incidencias que requieren atención.</p>
+        <p className="mt-1 text-sm text-slate-500">Tu atención de hoy, primero lo que requiere respuesta.</p>
       </header>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Link to="/inbox" className="btn-primary min-h-12"><MessageSquare size={18} aria-hidden="true" /> Abrir conversaciones</Link>
+        {canWith(profile, 'ticket.create') && <Link to="/incidencias/nueva" className="btn-ghost min-h-12 border border-slate-200 bg-white"><Plus size={18} aria-hidden="true" /> Nueva incidencia</Link>}
+      </div>
 
       {data.unread.count > 0 && (
-        <Section title="Conversaciones sin leer" icon={MessageSquare} tone="violet" to="/inbox?unread=1">
+        <Section title="Conversaciones sin leer" count={data.unread.count} icon={MessageSquare} tone="violet" to="/inbox?unread=1">
           {data.unread.rows.map((c) => (
             <li key={c.id}>
               <Link
@@ -113,6 +121,7 @@ export default function DashboardPage() {
       {data.overdue.count > 0 && (
         <Section
           title="Incidencias vencidas"
+          count={data.overdue.count}
           icon={AlertTriangle}
           tone="red"
           to="/incidencias?assigned_to=me&overdue=1&status=open"
@@ -123,8 +132,9 @@ export default function DashboardPage() {
         </Section>
       )}
 
-      {current.length > 0 && (
-        <Section title="Mis incidencias" icon={Inbox} to="/incidencias?assigned_to=me&status=open">
+      {data.mine.count > data.overdue.count && (
+        <Section title="Mis incidencias" count={Math.max(0, data.mine.count - data.overdue.count)} icon={Inbox} to="/incidencias?assigned_to=me&status=open">
+          {current.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">Consulta las demás incidencias en la lista completa.</li>}
           {current.map((t) => (
             <TicketRow key={t.id} ticket={t} />
           ))}
@@ -134,6 +144,7 @@ export default function DashboardPage() {
       {data.unassigned.count > 0 && (
         <Section
           title="Incidencias sin asignar"
+          count={data.unassigned.count}
           icon={UserPlus}
           tone="amber"
           to="/incidencias?assigned_to=none&status=open"
@@ -168,6 +179,7 @@ type Tone = keyof typeof TONES
 function Section({
   title,
   icon: Icon,
+  count,
   tone = 'brand',
   to,
   hint,
@@ -175,6 +187,7 @@ function Section({
 }: {
   title: string
   icon: typeof Inbox
+  count: number
   tone?: Tone
   to: string
   hint?: string
@@ -187,7 +200,7 @@ function Section({
           <span className={clsx('rounded p-1', TONES[tone])}>
             <Icon size={14} />
           </span>
-          {title}
+          {title} <span className="rounded-full bg-[#062a63]/10 px-2 py-0.5 text-xs text-[#062a63]">{count}</span>
         </h2>
         <Link
           to={to}
@@ -198,7 +211,7 @@ function Section({
         </Link>
       </div>
       {hint && <p className="text-xs text-slate-500">{hint}</p>}
-      <ul className="overflow-hidden rounded-2xl bg-white">{children}</ul>
+      <ul className="ios-settings-group divide-y divide-slate-100">{children}</ul>
     </section>
   )
 }
