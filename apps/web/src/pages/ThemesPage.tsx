@@ -1,4 +1,5 @@
 import { useToast } from '@/components/ui/Toast'
+import { useAppConfirm } from '@/components/ui/ConfirmDialog'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, Palette, Pencil, Trash2, ArrowRight, GripVertical } from 'lucide-react'
@@ -9,6 +10,7 @@ import type { ThemeWithFlows } from '@/lib/themes'
 
 export default function ThemesPage() {
   const toast = useToast()
+  const confirmAction = useAppConfirm()
   const profile = useAuthStore((s) => s.profile)
   const isAdmin = profile?.role === 'admin'
 
@@ -40,12 +42,7 @@ export default function ThemesPage() {
       toast(`Elimina primero las etapas de «${theme.name}».`, 'info')
       return
     }
-    if (
-      !confirm(
-        `¿Eliminar el proyecto "${theme.name}"? Esta acción no se puede deshacer.`,
-      )
-    )
-      return
+    if (!(await confirmAction({ title: `¿Eliminar el proyecto "${theme.name}"?`, description: 'Esta acción no se puede deshacer.', confirmLabel: 'Eliminar', destructive: true }))) return
     try {
       await api.del(`/api/themes/${theme.id}`)
       toast('Proyecto eliminado.', 'success')
@@ -193,7 +190,7 @@ function ThemeCard({
         </span>
         <Link
           to={`/themes/${theme.id}`}
-          className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:text-indigo-700"
+          className="inline-flex items-center gap-1 font-medium text-[#062a63] hover:underline"
         >
           Editar flujos
           <ArrowRight size={12} />
@@ -273,11 +270,11 @@ function ThemeFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
+      className="apollo-modal-backdrop fixed inset-0 z-50 flex items-center justify-center px-4"
       onClick={onClose}
     >
       <div
-        className="card w-full max-w-md p-6"
+        className="apollo-modal-panel card w-full max-w-md p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-lg font-semibold text-slate-900">

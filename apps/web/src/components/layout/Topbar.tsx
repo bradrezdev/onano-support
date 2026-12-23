@@ -37,7 +37,7 @@ export function Topbar() {
         <button
           type="button"
           onClick={() => navigate('/profile')}
-          className="flex items-center gap-2 rounded-md px-2 py-1 text-left transition-colors hover:bg-slate-100"
+          className="apollo-profile-control flex items-center gap-2 rounded-md px-2 py-1 text-left transition-colors hover:bg-slate-100"
           aria-label="Abrir mi perfil"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-medium text-brand-700">

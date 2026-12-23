@@ -1,4 +1,5 @@
 import { useToast } from '@/components/ui/Toast'
+import { useAppConfirm } from '@/components/ui/ConfirmDialog'
 import { useEffect, useMemo, useState } from 'react'
 import { KeyRound, Plus, Trash2, Lock, Check } from 'lucide-react'
 import clsx from 'clsx'
@@ -16,6 +17,7 @@ import { groupPermissions, type Role, type PermissionMeta } from '@/lib/roles'
  */
 export default function RolesPage() {
   const toast = useToast()
+  const confirmAction = useAppConfirm()
   const profile = useAuthStore((s) => s.profile)
   const canManage = canWith(profile, 'admin.manageRoles')
 
@@ -90,7 +92,7 @@ export default function RolesPage() {
   }
 
   async function removeRole(role: Role) {
-    if (!confirm(`¿Eliminar el rol "${role.name}"?`)) return
+    if (!(await confirmAction({ title: `¿Eliminar el rol "${role.name}"?`, description: 'Esta acción no se puede deshacer.', confirmLabel: 'Eliminar', destructive: true }))) return
     setSaving(true)
     setError(null)
     try {

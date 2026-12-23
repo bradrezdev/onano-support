@@ -47,6 +47,9 @@ test('login page renders with no network errors', async ({ page }) => {
 
   // Title + form visible.
   await expect(page.locator('input[type="email"]')).toBeVisible()
+  await expect(page.locator('.apollo-password-reveal')).toHaveAttribute('aria-hidden', 'true')
+  await page.getByLabel('Correo', { exact: true }).fill('synthetic@example.test')
+  await expect(page.locator('.apollo-password-reveal')).toHaveAttribute('aria-hidden', 'false')
   await expect(page.locator('input[type="password"]')).toBeVisible()
 
   // No "Load failed" should appear anywhere.

@@ -1,29 +1,30 @@
 import { Link } from 'react-router-dom'
+import { AuthLayout } from '@/components/auth/AuthLayout'
 
 export function NotFoundPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
-      <div className="card max-w-sm p-6 text-center">
-        <h1 className="text-xl font-semibold text-slate-900">404</h1>
-        <p className="mt-1 text-sm text-slate-500">No encontramos esa ruta.</p>
-        <Link to="/inbox" className="btn-primary mt-4 inline-flex">
+    <AuthLayout>
+      <div className="text-center">
+        <h1 className="apollo-auth-title">404</h1>
+        <p className="apollo-auth-description mt-1">No encontramos esa ruta.</p>
+        <Link to="/inbox" className="apollo-auth-submit mt-5">
           Ir a bandeja
         </Link>
       </div>
-    </div>
+    </AuthLayout>
   )
 }
 
 export function ForbiddenPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
-      <div className="card max-w-sm p-6 text-center">
-        <h1 className="text-xl font-semibold text-slate-900">403</h1>
-        <p className="mt-1 text-sm text-slate-500">No tienes permisos para esa sección.</p>
-        <Link to="/inbox" className="btn-primary mt-4 inline-flex">
+    <AuthLayout>
+      <div className="text-center">
+        <h1 className="apollo-auth-title">403</h1>
+        <p className="apollo-auth-description mt-1">No tienes permisos para esa sección.</p>
+        <Link to="/inbox" className="apollo-auth-submit mt-5">
           Volver a bandeja
         </Link>
       </div>
-    </div>
+    </AuthLayout>
   )
 }

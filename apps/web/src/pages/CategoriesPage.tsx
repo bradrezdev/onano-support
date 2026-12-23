@@ -1,4 +1,5 @@
 import { useToast } from '@/components/ui/Toast'
+import { useAppConfirm } from '@/components/ui/ConfirmDialog'
 import { useEffect, useState } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import { api, ApiError } from '@/lib/api'
@@ -16,6 +17,7 @@ interface Category {
 
 export default function CategoriesPage() {
   const toast = useToast()
+  const confirmAction = useAppConfirm()
   const profile = useAuthStore((s) => s.profile)
   // Permission keys, not the legacy role column: each route already gates on a
   // specific key, so a custom role that holds `category.update` must be able
@@ -73,7 +75,7 @@ export default function CategoriesPage() {
       toast(`Elimina primero las subcategorías de «${cat.name}».`, 'info')
       return
     }
-    if (!confirm(`¿Eliminar la categoría "${cat.name}"?`)) return
+    if (!(await confirmAction({ title: `¿Eliminar la categoría "${cat.name}"?`, description: 'Esta acción no se puede deshacer.', confirmLabel: 'Eliminar', destructive: true }))) return
     try {
       await api.del(`/api/categories/${cat.id}`)
       toast('Categoría eliminada.', 'success')
@@ -394,11 +396,11 @@ function CategoryFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
+      className="apollo-modal-backdrop fixed inset-0 z-50 flex items-center justify-center px-4"
       onClick={onClose}
     >
       <div
-        className="card w-full max-w-md p-6"
+        className="apollo-modal-panel card w-full max-w-md p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-lg font-semibold text-slate-900">

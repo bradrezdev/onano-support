@@ -192,10 +192,10 @@ function CreateUserModal({
   if (created) {
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
+        className="apollo-modal-backdrop fixed inset-0 z-50 flex items-center justify-center px-4"
         onClick={onCreated}
       >
-        <div className="card w-full max-w-md space-y-3 p-6" onClick={(e) => e.stopPropagation()}>
+        <div className="apollo-modal-panel card w-full max-w-md space-y-3 p-6" onClick={(e) => e.stopPropagation()}>
           <h2 className="text-lg font-semibold text-slate-900">Usuario creado</h2>
           <p className="text-sm text-slate-600">
             Pasale estas credenciales a <strong>{created.email}</strong>. La contraseña
@@ -227,10 +227,10 @@ function CreateUserModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
+      className="apollo-modal-backdrop fixed inset-0 z-50 flex items-center justify-center px-4"
       onClick={onClose}
     >
-      <div className="card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+      <div className="apollo-modal-panel card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-semibold text-slate-900">Nuevo usuario</h2>
         <form className="mt-4 space-y-3" onSubmit={submit}>
           <div>

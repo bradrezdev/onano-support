@@ -1,0 +1,192 @@
+/* Shared ONANO / Apollo design language. Chat content deliberately opts out. */
+:root {
+  --apollo-primary: #062a63;
+  --apollo-primary-hover: #123b79;
+  --apollo-text: #383a3f;
+  --apollo-muted: #667085;
+  --apollo-border: #d1d5db;
+  --apollo-surface: #f9fafb;
+  --apollo-card-border: #eaecf0;
+  --apollo-focus: #062a63;
+  --apollo-radius-input: 12px;
+  --apollo-radius-panel: 24px;
+  --apollo-radius-menu: 16px;
+}
+
+.apollo-auth {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
+  background: var(--apollo-surface);
+  padding: max(32px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+}
+.apollo-auth-content { width: 100%; max-width: 384px; min-width: 0; }
+.apollo-auth-logo { display: flex; justify-content: center; margin-bottom: 32px; }
+.apollo-auth-logo img { width: min(240px, 100%); height: auto; user-select: none; }
+.apollo-auth-title {
+  color: var(--apollo-primary);
+  font-family: "Avenir Next", Inter, system-ui, sans-serif;
+  font-size: 18px; line-height: 1.45; font-weight: 600;
+}
+.apollo-auth-description { color: var(--apollo-muted); font-size: 13px; line-height: 1.55; }
+.apollo-auth-input {
+  display: block; width: 100%; min-width: 0; min-height: 44px;
+  border: 1px solid var(--apollo-border); background: transparent;
+  padding: 10px 16px; border-radius: var(--apollo-radius-input);
+  font-size: 16px; line-height: 1.5; color: var(--apollo-text);
+  transition: border-radius 400ms ease-out, border-color 150ms ease, background-color 150ms ease;
+}
+.apollo-auth-input::placeholder { color: #667085; }
+.apollo-auth-input:focus { position: relative; z-index: 1; outline: none; border-color: var(--apollo-primary); box-shadow: 0 0 0 1px var(--apollo-primary); }
+.apollo-auth-input[aria-invalid="true"] { border-color: #e78c8c; background: #fff5f5; }
+.apollo-auth-fields[data-revealed="true"] .apollo-email { border-radius: 12px 12px 0 0; }
+.apollo-password-reveal { max-height: 0; overflow: hidden; opacity: 0; transition: max-height 500ms ease-out, opacity 420ms ease-out, margin-top 500ms ease-out; }
+.apollo-auth-fields[data-revealed="true"] .apollo-password-reveal { max-height: 80px; opacity: 1; margin-top: -1px; }
+.apollo-auth-fields .apollo-password { border-radius: 0 0 12px 12px; }
+.apollo-auth-submit {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-height: 44px; padding: 10px 16px;
+  border-radius: 9999px; font-size: 16px; line-height: 1.4; font-weight: 600;
+  color: white; background: var(--apollo-primary);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+.apollo-auth-submit:enabled:hover { background: var(--apollo-primary-hover); }
+.apollo-auth-submit:enabled:active { transform: scale(.98); }
+.apollo-auth-submit:disabled { opacity: .6; cursor: not-allowed; }
+.apollo-auth-link {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; border-radius: 8px; padding: 4px 12px;
+  font-size: 14px; font-weight: 500; color: var(--apollo-primary);
+  text-decoration: underline; text-underline-offset: 4px;
+}
+.apollo-auth-link:hover { color: var(--apollo-primary-hover); }
+.apollo-auth-submit:focus-visible, .apollo-auth-link:focus-visible,
+.apollo-confirm button:focus-visible, .apollo-toast-close:focus-visible {
+  outline: 2px solid var(--apollo-focus); outline-offset: 3px;
+}
+
+/* The shared controls in every non-chat route use the same geometry and palette,
+   without changing status colors, tables' structure, or workflow semantics. */
+.app-shell[data-appearance="apollo"] main { background-color: var(--apollo-surface); }
+.app-shell[data-appearance="apollo"] h1,
+.app-shell[data-appearance="apollo"] h2,
+.app-shell[data-appearance="apollo"] h3 { font-family: "Avenir Next", Inter, system-ui, sans-serif; }
+.app-shell[data-appearance="apollo"] main h1 { color: var(--apollo-primary); letter-spacing: -.015em; }
+.app-shell[data-appearance="apollo"] .card {
+  border-radius: var(--apollo-radius-panel); border-color: var(--apollo-card-border); box-shadow: 0 1px 2px rgb(16 24 40 / .035);
+}
+.app-shell[data-appearance="apollo"] .rounded-2xl.bg-white {
+  border-radius: var(--apollo-radius-panel);
+}
+.app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost) {
+  border-radius: var(--apollo-radius-input);
+  font-weight: 500; transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+.app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost):not([class*="min-h-"]) { min-height: 36px; }
+.app-shell[data-appearance="apollo"] .apollo-profile-control { border-radius: 9999px; }
+.app-shell[data-appearance="apollo"] .btn.rounded-full { border-radius: 9999px; }
+.app-shell[data-appearance="apollo"] .btn-primary { background-color: var(--apollo-primary); font-weight: 600; color: #fff; }
+.app-shell[data-appearance="apollo"] .btn-primary:enabled:hover { background-color: var(--apollo-primary-hover); }
+.app-shell[data-appearance="apollo"] :is(.btn-primary,.btn-ghost):enabled:active { transform: scale(.98); }
+.app-shell[data-appearance="apollo"] .btn-ghost:enabled:hover { background-color: #062a630c; }
+.app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost):focus-visible {
+  outline: 2px solid var(--apollo-focus); outline-offset: 2px;
+}
+.app-shell[data-appearance="apollo"] .input {
+  border-radius: var(--apollo-radius-input); border-color: var(--apollo-border);
+  background-color: #fff; box-shadow: none; color: var(--apollo-text);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.app-shell[data-appearance="apollo"] .input:not([class*="min-h-"]) { min-height: 40px; }
+.app-shell[data-appearance="apollo"] .input:focus {
+  outline: none; border-color: var(--apollo-primary); box-shadow: 0 0 0 1px var(--apollo-primary);
+}
+.app-shell[data-appearance="apollo"] .input[aria-invalid="true"] { background: #fff5f5; border-color: #e78c8c; }
+.app-shell[data-appearance="apollo"] .text-brand-700 { color: var(--apollo-primary); }
+.app-shell[data-appearance="apollo"] nav a[aria-current="page"] {
+  color: var(--apollo-primary); background: #062a630d;
+}
+.app-shell[data-appearance="apollo"] :is(.apollo-menu,.apollo-nav-menu) {
+  border: 1px solid var(--apollo-card-border); border-radius: var(--apollo-radius-menu);
+  background: rgb(255 255 255 / .94); backdrop-filter: blur(16px); box-shadow: 0 8px 24px rgb(16 24 40 / .12);
+}
+.app-shell[data-appearance="apollo"] .apollo-menu:not([hidden]),
+.app-shell[data-appearance="apollo"] details[open] .apollo-nav-menu { animation: apollo-enter 180ms ease-out both; }
+.app-shell[data-appearance="apollo"] .apollo-modal-backdrop {
+  background: rgb(15 23 42 / .16); backdrop-filter: blur(3px);
+}
+.app-shell[data-appearance="apollo"] .apollo-modal-panel {
+  border-radius: var(--apollo-radius-panel); border: 1px solid var(--apollo-card-border);
+  background: rgb(255 255 255 / .97); box-shadow: 0 12px 36px rgb(16 24 40 / .2);
+  max-height: calc(100dvh - 32px); overflow-y: auto;
+  animation: apollo-enter 180ms ease-out both;
+}
+.apollo-existing-dialog::backdrop { background: rgb(15 23 42 / .16); backdrop-filter: blur(3px); }
+
+.apollo-confirm {
+  margin: auto; width: calc(100% - 32px); max-width: 384px; padding: 20px;
+  border: 1px solid var(--apollo-card-border); border-radius: var(--apollo-radius-panel);
+  background: rgb(255 255 255 / .97); box-shadow: 0 12px 36px rgb(16 24 40 / .2);
+}
+.apollo-confirm[open] { animation: apollo-enter 180ms ease-out both; }
+.apollo-confirm::backdrop { background: rgb(15 23 42 / .16); backdrop-filter: blur(3px); }
+.apollo-confirm button {
+  flex: 1; min-width: 0; min-height: 48px; border-radius: 24px; padding: 10px 12px;
+  font-size: 14px; font-weight: 600; transition: background-color 150ms ease, transform 150ms ease;
+}
+.apollo-confirm button:active { transform: scale(.98); }
+.apollo-confirm-primary { color: white; background: var(--apollo-primary); }
+.apollo-confirm-primary:hover { background: var(--apollo-primary-hover); }
+.apollo-confirm-danger { color: white; background: #dc2626; }
+.apollo-confirm-danger:hover { background: #b91c1c; }
+.apollo-confirm-cancel { color: var(--apollo-text); background: #383a3f10; }
+.apollo-confirm-cancel:hover { background: #383a3f1f; }
+
+/* Sileo-inspired compact, spring-like notices. No dependency or global cache. */
+.apollo-toast-viewport {
+  position: fixed; z-index: 50; top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right)); left: max(12px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  pointer-events: none;
+}
+.apollo-toast {
+  pointer-events: auto; display: flex; align-items: center; gap: 9px;
+  max-width: min(350px, 100%); width: max-content; min-height: 44px;
+  padding: 7px 10px; border-radius: 24px; border: 1px solid transparent;
+  background: var(--apollo-primary); color: #fff;
+  font-size: 13px; line-height: 1.35; font-weight: 500;
+  box-shadow: 0 5px 18px rgb(16 24 40 / .15);
+  animation: apollo-toast-enter 300ms cubic-bezier(.2,.8,.2,1.15) both;
+}
+.apollo-toast[data-tone="error"] { background: #fff; color: #991b1b; border-color: #fecaca; }
+.apollo-toast-badge {
+  display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0;
+  border-radius: 9999px; background: rgb(255 255 255 / .2); color: inherit;
+}
+.apollo-toast[data-tone="error"] .apollo-toast-badge { background: #fee2e2; }
+.apollo-toast-close {
+  display: grid; place-items: center; flex-shrink: 0; min-width: 28px; min-height: 28px;
+  color: inherit; border-radius: 9999px; opacity: .8;
+}
+.apollo-toast-close:hover { background: rgb(255 255 255 / .16); opacity: 1; }
+.apollo-toast[data-tone="error"] .apollo-toast-close:hover { background: #fee2e2; }
+.apollo-toast-close:focus-visible { outline-color: currentColor; }
+@media (min-width: 1024px) {
+  /* Do not move the chat's toasts over its action menu. */
+  body:has(.app-shell[data-chat-open]) .apollo-toast-viewport,
+  .apollo-toast-viewport[data-chat-open] { top: auto; bottom: 16px; }
+}
+@media (max-width: 1023px), (pointer: coarse) {
+  .app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost):not([class*="min-h-"]) { min-height: 44px; }
+  .app-shell[data-appearance="apollo"] .input:not([class*="min-h-"]) { min-height: 44px; }
+  .app-shell[data-appearance="apollo"] .input { font-size: 16px; }
+}
+@keyframes apollo-enter { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes apollo-toast-enter { from { opacity: 0; transform: translateY(-6px) scale(.95); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .apollo-auth-input, .apollo-password-reveal, .apollo-auth-submit,
+  .apollo-confirm button, .app-shell[data-appearance="apollo"] :is(.btn,.btn-primary,.btn-ghost,.input) { transition: none; }
+  .apollo-toast, .apollo-confirm[open], .app-shell[data-appearance="apollo"] :is(.apollo-menu,.apollo-modal-panel,.apollo-nav-menu) { animation: none; }
+}

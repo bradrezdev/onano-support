@@ -14,6 +14,7 @@ test.describe('Tamaño de los campos en pantallas táctiles', () => {
       await expect(field).not.toBeFocused()
       await field.tap()
       await expect(field).toBeFocused()
+      if (label === 'Correo') await field.fill('synthetic@example.test')
     }
     await expect(page.locator('meta[name="viewport"]')).not.toHaveAttribute('content', /user-scalable|maximum-scale/)
     await page.getByRole('link', { name: '¿Olvidaste tu contraseña?' }).click()

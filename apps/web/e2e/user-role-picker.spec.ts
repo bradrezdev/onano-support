@@ -58,18 +58,18 @@ test('shows the server role names at iPhone width and sends the stable role key'
   await expect(trigger).toBeFocused()
   await trigger.click()
 
-  page.once('dialog', (dialog) => dialog.dismiss())
   await custom.click()
+  const confirmation = page.getByRole('alertdialog', { name: '¿Cambiar el rol?' })
+  await expect(confirmation).toBeVisible()
+  await confirmation.getByRole('button', { name: 'Cancelar' }).click()
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   expect(changes).toEqual([])
   await trigger.click()
 
   const response = page.waitForResponse((res) => res.url().endsWith(`/api/users/${userId}`) && res.request().method() === 'PATCH')
-  page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toContain('Coordinación de calidad')
-    await dialog.accept()
-  })
   await custom.click()
+  await expect(confirmation).toContainText('Coordinación de calidad')
+  await confirmation.getByRole('button', { name: 'Cambiar rol', exact: true }).click()
   await response
   expect(changes).toEqual([{ role: 'quality_lead' }])
   await expect(page.getByRole('button', { name: 'Cambiar rol Coordinación de calidad' })).toBeVisible()

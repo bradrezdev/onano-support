@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
+import { AuthLayout, AuthSubmit } from '@/components/auth/AuthLayout'
 import { api } from '@/lib/api'
 import { passwordPolicyMessage } from '@/lib/password-policy'
 
@@ -181,8 +182,8 @@ function PasswordResetForm() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
-      <div className="card w-full max-w-sm p-6">
+    <AuthLayout>
+      <div>
         {/* Una sola región viva para toda la página. */}
         <div aria-live="polite" className="sr-only">
           {announcement}
@@ -190,10 +191,10 @@ function PasswordResetForm() {
 
         {phase === 'request' && (
           <>
-            <h1 className="mb-1 text-xl font-semibold text-slate-900">
+            <h1 className="apollo-auth-title">
               Recuperar contraseña
             </h1>
-            <p className="mb-5 text-sm text-slate-500">
+            <p className="apollo-auth-description mb-4">
               Escribe tu correo y te enviamos un enlace para cambiar la
               contraseña.
             </p>
@@ -204,7 +205,7 @@ function PasswordResetForm() {
                 nuestro sí, y mueve el foco al campo que falla. */}
             <form className="space-y-3" onSubmit={requestLink} noValidate>
               <div>
-                <label htmlFor="reset-email" className="mb-1 block text-sm text-slate-600">
+                <label htmlFor="reset-email" className="sr-only">
                   Correo
                 </label>
                 <input
@@ -234,7 +235,7 @@ function PasswordResetForm() {
                   spellCheck={false}
                   aria-invalid={emailError ? 'true' : 'false'}
                   aria-describedby={emailError ? 'reset-email-error' : undefined}
-                  className="input min-h-12"
+                  placeholder="Correo electrónico" className="apollo-auth-input"
                 />
                 {/* El mensaje vive siempre en la página y reserva su alto: si
                     apareciera de golpe, el layout se movería y el primer clic
@@ -245,13 +246,11 @@ function PasswordResetForm() {
                 </p>
               </div>
 
-              <button type="submit" disabled={submitting} className="btn-primary w-full">
-                {submitting ? 'Enviando…' : 'Enviar enlace'}
-              </button>
+              <AuthSubmit busy={submitting}>{submitting ? 'Enviando…' : 'Enviar enlace'}</AuthSubmit>
             </form>
 
             <p className="mt-4 text-center text-sm">
-              <Link to="/login" className="text-brand-700 hover:underline">
+              <Link to="/login" className="apollo-auth-link">
                 Volver a iniciar sesión
               </Link>
             </p>
@@ -260,20 +259,20 @@ function PasswordResetForm() {
 
         {phase === 'sent' && (
           <>
-            <h1 className="mb-1 text-xl font-semibold text-slate-900">
+            <h1 className="apollo-auth-title">
               Revisa tu correo
             </h1>
             {/* El texto es el MISMO exista o no la cuenta, y también si el
                 envío falló: cualquier diferencia sería un oráculo de
                 existencia. */}
-            <p className="mb-5 text-sm text-slate-600" role="status">
+            <p className="apollo-auth-description mb-5" role="status">
               Si ese correo tiene una cuenta, te enviamos un enlace para cambiar
               la contraseña. Revisa también la carpeta de spam. Si no te llega
               en unos minutos, escríbenos y lo vemos.
             </p>
             <button
               type="button"
-              className="btn-primary w-full"
+              className="apollo-auth-submit"
               onClick={() => {
                 setPhase('request')
                 setFieldError('email', null)
@@ -282,7 +281,7 @@ function PasswordResetForm() {
               Usar otro correo
             </button>
             <p className="mt-4 text-center text-sm">
-              <Link to="/login" className="text-brand-700 hover:underline">
+              <Link to="/login" className="apollo-auth-link">
                 Volver a iniciar sesión
               </Link>
             </p>
@@ -291,16 +290,16 @@ function PasswordResetForm() {
 
         {phase === 'new-password' && (
           <>
-            <h1 className="mb-1 text-xl font-semibold text-slate-900">
+            <h1 className="apollo-auth-title">
               Elige tu nueva contraseña
             </h1>
-            <p className="mb-5 text-sm text-slate-500">
+            <p className="apollo-auth-description mb-4">
               Entre 10 y 50 caracteres, con mayúscula, minúscula, número y símbolo.
             </p>
 
             <form className="space-y-3" onSubmit={savePassword} noValidate>
               <div>
-                <label htmlFor="reset-password" className="mb-1 block text-sm text-slate-600">
+                <label htmlFor="reset-password" className="sr-only">
                   Nueva contraseña
                 </label>
                 <div className="relative">
@@ -328,7 +327,7 @@ function PasswordResetForm() {
                     enterKeyHint="done"
                     aria-invalid={passwordError ? 'true' : 'false'}
                     aria-describedby={passwordError ? 'reset-password-error' : undefined}
-                    className="input min-h-12 pr-11"
+                    placeholder="Nueva contraseña" className="apollo-auth-input pr-12"
                   />
                   <button
                     type="button"
@@ -354,24 +353,22 @@ function PasswordResetForm() {
                 </div>
               )}
 
-              <button type="submit" disabled={submitting} className="btn-primary w-full">
-                {submitting ? 'Guardando…' : 'Guardar la nueva contraseña'}
-              </button>
+              <AuthSubmit busy={submitting}>{submitting ? 'Guardando…' : 'Guardar la nueva contraseña'}</AuthSubmit>
             </form>
           </>
         )}
 
         {phase === 'done' && (
           <>
-            <h1 className="mb-1 text-xl font-semibold text-slate-900">
+            <h1 className="apollo-auth-title">
               Contraseña cambiada
             </h1>
-            <p className="mb-5 text-sm text-slate-600" role="status">
+            <p className="apollo-auth-description mb-5" role="status">
               Ya puedes entrar con la contraseña nueva.
             </p>
             <button
               type="button"
-              className="btn-primary w-full"
+              className="apollo-auth-submit"
               onClick={() => navigate('/login', { replace: true })}
             >
               Entrar al CRM
@@ -379,6 +376,6 @@ function PasswordResetForm() {
           </>
         )}
       </div>
-    </div>
+    </AuthLayout>
   )
 }

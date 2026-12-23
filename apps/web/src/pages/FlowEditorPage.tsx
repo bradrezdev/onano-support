@@ -1,4 +1,5 @@
 import { useToast } from '@/components/ui/Toast'
+import { useAppConfirm } from '@/components/ui/ConfirmDialog'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, Link as RouterLink } from 'react-router-dom'
 import {
@@ -28,6 +29,7 @@ export default function FlowEditorPage() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const toast = useToast()
+  const confirmAction = useAppConfirm()
   const profile = useAuthStore((s) => s.profile)
   const isAdmin = profile?.role === 'admin'
   const canReorder = profile?.role === 'admin' || profile?.role === 'supervisor'
@@ -100,7 +102,7 @@ export default function FlowEditorPage() {
   }
 
   async function handleDelete(flow: Flow) {
-    if (!confirm(`¿Eliminar el flujo "${flow.name}"?`)) return
+    if (!(await confirmAction({ title: `¿Eliminar el flujo "${flow.name}"?`, description: 'Esta acción no se puede deshacer.', confirmLabel: 'Eliminar', destructive: true }))) return
     try {
       await api.del(`/api/flows/${flow.id}`)
       toast('Etapa eliminada.', 'success')
@@ -360,11 +362,11 @@ function FlowFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
+      className="apollo-modal-backdrop fixed inset-0 z-50 flex items-center justify-center px-4"
       onClick={onClose}
     >
       <div
-        className="card w-full max-w-md p-6"
+        className="apollo-modal-panel card w-full max-w-md p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-lg font-semibold text-slate-900">

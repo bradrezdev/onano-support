@@ -14,6 +14,6 @@ export default function AdminHomePage() {
   ].filter((item) => canWith(profile, item.permission))
   return <div className="space-y-5">
     <header className="rounded-2xl bg-white p-5"><h1 className="text-2xl font-semibold text-slate-900">Administración</h1><p className="mt-1 text-sm text-slate-500">Gestiona el equipo, el acceso y la configuración de soporte.</p></header>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{sections.map(({to,title,description,icon:Icon}) => <Link key={to} to={to} className="group rounded-2xl bg-white p-5 transition-colors hover:bg-[#f7fbfb]"><span className="mb-4 inline-flex rounded-xl bg-[#e7f2f2] p-2 text-[#246c72]"><Icon size={19}/></span><h2 className="font-semibold text-slate-900">{title}</h2><p className="mt-1 text-sm text-slate-500">{description}</p></Link>)}</div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{sections.map(({to,title,description,icon:Icon}) => <Link key={to} to={to} className="group rounded-2xl bg-white p-5 transition-colors hover:bg-[#062a63]/5"><span className="mb-4 inline-flex rounded-xl bg-[#062a63]/10 p-2 text-[#062a63]"><Icon size={19}/></span><h2 className="font-semibold text-slate-900">{title}</h2><p className="mt-1 text-sm text-slate-500">{description}</p></Link>)}</div>
   </div>
 }
