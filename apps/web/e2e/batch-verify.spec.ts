@@ -137,7 +137,7 @@ test.describe('lote de fixes', () => {
     // run hit 409 email_taken and failed. A test that creates real rows has to
     // be re-runnable.
     const email = `creado.e2e.${Date.now()}@example.test`
-    await page.getByLabel(/^correo electrónico$/i).fill(email)
+    await page.getByLabel(/^email$/i).fill(email)
     await page.getByLabel(/contraseña temporal/i).fill('Aa1!e2e-creado')
     await page.getByRole('button', { name: /crear usuario/i }).click()
     await expect(page.getByRole('heading', { name: /usuario creado/i })).toBeVisible()
