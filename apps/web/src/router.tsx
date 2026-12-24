@@ -62,8 +62,18 @@ function LegacyIncidentRedirect({ destination }: { destination?: string }) {
   return <Navigate to={{ pathname, search, hash }} replace state={state} />
 }
 
+function RouteErrorPage() {
+  return <main className="grid min-h-dvh place-items-center bg-slate-50 p-6">
+    <section className="w-full max-w-sm space-y-4 text-center" role="alert">
+      <h1 className="text-2xl font-semibold text-slate-900">No se pudo cargar la página</h1>
+      <p className="text-sm text-slate-600">Comprueba tu conexión o vuelve a cargar la aplicación. Es posible que haya una versión nueva.</p>
+      <button type="button" className="btn-primary min-h-12 w-full rounded-full" onClick={() => window.location.reload()}>Volver a cargar</button>
+    </section>
+  </main>
+}
+
 export const router = createBrowserRouter(
-  [
+  [{ errorElement: <RouteErrorPage />, children: [
     { path: '/login', element: <LoginPage /> },
     { path: '/recuperar-clave', element: <PasswordResetPage /> },
     { path: '/403', element: <ForbiddenPage /> },
@@ -120,7 +130,7 @@ export const router = createBrowserRouter(
       ],
     },
     { path: '*', element: <NotFoundPage /> },
-  ],
+  ] }],
   {
     future: {
       v7_relativeSplatPath: true,
