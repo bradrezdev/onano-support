@@ -969,12 +969,12 @@ export default function ConversationDetailPage() {
 
       {newConversationOpen && <NewConversationDialog close={() => setNewConversationOpen(false)} canCreate={canWith(profile, 'contact.create')} />}
       {templateOpen && id && conversation && !archived && !accessLost &&
-        <StartTemplateDialog key={id} id={id} close={() => setTemplateOpen(false)} sent={(message) => {
+        <StartTemplateDialog key={`template:${id}`} id={id} close={() => setTemplateOpen(false)} sent={(message) => {
           setTemplateOpen(false)
           setDetail(prev => prev?.conversation.id === id ? { ...prev, messages: mergeConversationMessages(prev.messages, [message]) } : prev)
         }} />}
       {forwardMessage && forwardMessage.conversation_id === id && !accessLost && agentId &&
-        <ForwardDialog key={forwardMessage.id} message={forwardMessage} close={() => setForwardMessage(null)} agentId={agentId} elevated={elevated} />}
+        <ForwardDialog key={`forward:${forwardMessage.id}`} message={forwardMessage} close={() => setForwardMessage(null)} agentId={agentId} elevated={elevated} />}
       {!id && (
         <aside className="hidden w-[280px] shrink-0 rounded-2xl bg-white p-5 xl:block">
           <h2 className="font-semibold text-slate-900">Detalles del contacto</h2>
@@ -1103,7 +1103,12 @@ const MessageHistory = memo(function MessageHistory({
       }}
       onPointerUp={finishSwipe}
       onPointerCancel={finishSwipe}
-      onLostPointerCapture={finishSwipe}
+      onLostPointerCapture={(event) => {
+        // Touch implicitly captures its initial child; taking capture on the
+        // viewport emits a bubbling lostpointercapture from that child.
+        // Only reset when the viewport itself loses capture.
+        if (event.target === event.currentTarget) finishSwipe()
+      }}
       onScroll={({ currentTarget }) => {
         followingLatest.current = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop <= FOLLOW_DISTANCE_PX
       }}

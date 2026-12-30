@@ -40,6 +40,7 @@ test('iniciar conversación y plantilla con consentimiento; reenviar a otro chat
   await page.getByRole('checkbox', { name: /Confirmo que el destinatario/ }).check()
   await send.click()
   await expect.poll(() => outgoing).toEqual([{ start_template: { confirmed_body: 'Hola, somos ONANO.', opt_in: true } }])
+  await expect(page.getByRole('dialog', { name: 'Enviar plantilla de WhatsApp' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Reenviar mensaje', exact: true }).first().click()
   const forward = page.getByRole('button', { name: 'Confirmar y reenviar' })
   await expect(forward).toBeDisabled()

@@ -88,7 +88,7 @@ test.describe('teclado móvil', () => {
     await composer.press('S')
     await expect(composer).toHaveValue('Primera línea\nS')
     expect(sent).toHaveLength(0)
-    await page.getByRole('button', { name: 'Enviar' }).click()
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click()
     await expect.poll(() => sent).toEqual(['Primera línea\nS'])
   })
 })
