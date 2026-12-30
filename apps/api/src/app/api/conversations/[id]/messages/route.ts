@@ -8,8 +8,14 @@ import { sendOutboundReply, WhatsappOutboundError } from '@/services/whatsapp-ou
 
 type Params = { params: Promise<{ id: string }> }
 
-const ReplyBody = z.object({
-  body: z.string().min(1).max(4096),
+const ReplyBody = z.strictObject({
+  body: z.string().min(1).max(4096).optional(),
+  start_template: z.strictObject({ confirmed_body: z.string().min(1).max(1024), opt_in: z.literal(true) }).optional(),
+}).superRefine((data, ctx) => {
+  if (data.body === undefined && data.start_template === undefined)
+    ctx.addIssue({ code: 'custom', path: ['body'], message: 'Escribe un mensaje.' })
+  if (data.body !== undefined && data.start_template !== undefined)
+    ctx.addIssue({ code: 'custom', path: ['body'], message: 'Envía texto o plantilla, no ambos.' })
 })
 
 /**
@@ -28,6 +34,7 @@ export async function POST(request: Request, ctx: Params) {
 
   let file: File | undefined
   let body: string
+  let startTemplate: { confirmed_body: string; opt_in: true } | undefined
   if (request.headers.get('content-type')?.startsWith('multipart/form-data')) {
     const form = await request.formData()
     const attachment = form.get('file')
@@ -39,7 +46,10 @@ export async function POST(request: Request, ctx: Params) {
   } else {
     const parsed = await parseJson(request, ReplyBody)
     if ('error' in parsed) return parsed.error
-    body = parsed.data.body
+    if (parsed.data.start_template) {
+      startTemplate = parsed.data.start_template
+      body = ''
+    } else body = parsed.data.body!
   }
 
   try {
@@ -47,6 +57,7 @@ export async function POST(request: Request, ctx: Params) {
       conversation_id: id,
       body,
       ...(file && { file }),
+      ...(startTemplate && { start_template: startTemplate }),
       sent_by_id: auth.user.id,
       actor_role: auth.user.role,
     })

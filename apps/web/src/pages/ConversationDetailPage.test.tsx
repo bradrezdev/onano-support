@@ -633,3 +633,44 @@ describe('ConversationDetailPage — diseño de chat', () => {
     expect(screen.getByRole('heading', { name: 'Juan', level: 1 }).querySelector('a')).toBeNull()
   })
 })
+
+describe('ConversationDetailPage — adjuntos por arrastre y horas', () => {
+  it('prepara el PDF sin enviar y rechaza formatos no admitidos', async () => {
+    store.profile = { ...adminProfile, id: 'agent-1' }
+    await renderLoaded()
+    const dropZone = document.querySelector('[data-chat-drop-target]')!
+    const pdf = new File(['%PDF-1.7'], 'guia.pdf', { type: 'application/pdf' })
+    const dataTransfer = { types: ['Files'], files: [pdf], dropEffect: 'none' }
+    fireEvent.dragEnter(dropZone, { dataTransfer })
+    expect(screen.getByText('Suelta el archivo para adjuntarlo')).toBeTruthy()
+    fireEvent.drop(dropZone, { dataTransfer })
+    expect(screen.getByText('guia.pdf')).toBeTruthy()
+    expect(mockedApi.post).not.toHaveBeenCalledWith('/api/conversations/conv-1/messages', expect.anything())
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }))
+    expect(screen.queryByText('guia.pdf')).toBeNull()
+    fireEvent.drop(dropZone, { dataTransfer: { ...dataTransfer, files: [new File(['x'], 'file.txt', { type: 'text/plain' })] } })
+    expect(screen.getByText('Formato no admitido. Elige una imagen, video, audio o PDF.')).toBeTruthy()
+  })
+
+  it('no prepara archivos cuando el usuario no tiene la asignación', async () => {
+    await renderLoaded()
+    const dropZone = document.querySelector('[data-chat-drop-target]')!
+    const dataTransfer = { types: ['Files'], files: [new File(['%PDF-1.7'], 'privado.pdf', { type: 'application/pdf' })] }
+    fireEvent.dragEnter(dropZone, { dataTransfer })
+    expect(screen.queryByText('Suelta el archivo para adjuntarlo')).toBeNull()
+    fireEvent.drop(dropZone, { dataTransfer })
+    expect(screen.queryByText('privado.pdf')).toBeNull()
+  })
+
+  it('ofrece un control de horas exactas accesible que restaura la vista', async () => {
+    await renderLoaded()
+    const button = screen.getByRole('button', { name: 'Mostrar horas exactas de los mensajes' })
+    const viewport = document.querySelector<HTMLElement>('.chat-timestamp-viewport')!
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+    expect(viewport.style.getPropertyValue('--timestamp-reveal')).toBe('112px')
+    fireEvent.click(button)
+    expect(viewport.style.getPropertyValue('--timestamp-reveal')).toBe('0px')
+  })
+})

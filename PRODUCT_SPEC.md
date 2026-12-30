@@ -366,3 +366,8 @@ Todos los requisitos en ✅, los criterios técnicos cumplidos y la sección "Po
 
 15. **Evitar clientes duplicados, usando el teléfono como identificador y ofreciendo "crear cliente" cuando escriba un número desconocido.** Dos carpetas para el mismo cliente parten su historial.
     → Estado: ✅ parcial. `contacts.whatsapp_number` es UNIQUE y se normaliza a E.164 antes de guardar (`normalizePhone`), así que "+34 612 345 678" y "612345678" son la misma persona. La búsqueda (C3) usa la misma normalización, y T3 ofrece "crear contacto" inline con el botón deshabilitado si el teléfono ya existe. Falta el diálogo proactivo en el inbox cuando llega un número desconocido por webhook (hoy el webhook salta silenciosamente si no encuentra el contacto).
+
+## Operación de chat y archivos (2026-12-30)
+
+- Nueva conversación desde la bandeja: busca un cliente o registra una persona por su teléfono internacional. Se conserva la atención activa, la toma y la asignación. La primera comunicación fuera de ventana solo admite una plantilla de texto fija aprobada por WhatsApp, verificada en Twilio, y confirmación del consentimiento. No se modifica el plazo de 24 horas para mensajes libres.
+- Reenvío de texto o de un adjunto seleccionado a otra atención activa accesible: confirma el destinatario, verifica autorización de origen y destino y vuelve a validar formato y límite. Se envía como un nuevo mensaje, sin compartir referencias privadas de almacenamiento.

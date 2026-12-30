@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>ONANO Soporte</title>
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#062A63"/>
+      <stop offset="1" stop-color="#0A4582"/>
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed background leaves Android's maskable safe zone free of clipping. -->
+  <path fill="url(#brand)" d="M0 0h512v512H0z"/>
+  <!-- The headset wraps the chat, representing personal customer care. -->
+  <path d="M129 265v-13c0-70 57-127 127-127s127 57 127 127v13"
+        fill="none" stroke="#FFF" stroke-width="25" stroke-linecap="round"/>
+  <rect x="101" y="242" width="49" height="94" rx="24.5" fill="#0CBCE5"/>
+  <rect x="362" y="242" width="49" height="94" rx="24.5" fill="#0CBCE5"/>
+  <!-- Friendly speech bubble; three connected nanoparticles form the message mark. -->
+  <path fill="#FFF" d="M203 193h105c25 0 45 20 45 45v37c0 25-20 45-45 45h-29l-40 31c-6 5-15 1-15-7v-24h-21c-25 0-45-20-45-45v-37c0-25 20-45 45-45z"/>
+  <path d="M218 263l38-25 38 25" stroke="#062A63" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="218" cy="263" r="15" fill="#062A63"/>
+  <circle cx="256" cy="238" r="18" fill="#0CBCE5"/>
+  <circle cx="294" cy="263" r="15" fill="#062A63"/>
+  <path d="M383 327v7c0 22-17 40-40 40h-39" fill="none" stroke="#FFF" stroke-width="19" stroke-linecap="round"/>
+  <rect x="281" y="360" width="38" height="28" rx="14" fill="#0CBCE5"/>
+</svg>

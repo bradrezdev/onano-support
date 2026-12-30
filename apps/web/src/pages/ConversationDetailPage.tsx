@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ChevronLeft,
+  Clock,
   ChevronRight,
   ArrowUp,
   Plus,
@@ -15,6 +16,7 @@ import {
   LifeBuoy,
   MessageCircle,
   MoreHorizontal,
+  Forward,
   Paperclip,
   Search,
   UserRound,
@@ -28,6 +30,7 @@ import { canWith } from '@/lib/permissions'
 import { clearDraft, draftKey, readDraft, writeDraft } from '@/lib/drafts'
 import { useLiveRefresh } from '@/lib/useLiveRefresh'
 import { splitChatLinks } from '@/lib/chatLinks'
+import { NewConversationDialog, StartTemplateDialog, ForwardDialog } from '@/components/conversation/OutboundDialogs'
 import { ConversationDetailPanel } from '@/components/conversation/ConversationDetailPanel'
 import { MESSAGE_SEARCH_MAX_LENGTH, MessageSearchResults } from '@/components/conversation/MessageSearchResults'
 import {
@@ -119,6 +122,8 @@ export default function ConversationDetailPage() {
   const [inboxSearch, setInboxSearch] = useState('')
   const [loadedArchive, setLoadedArchive] = useState<boolean | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const dragDepth = useRef(0)
+  const [draggingChat, setDraggingChat] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const readInFlight = useRef(new Set<string>())
   const [error, setError] = useState<string | null>(null)
@@ -127,6 +132,10 @@ export default function ConversationDetailPage() {
   const [draft, setDraft] = useState('')
   /** The panel is an overlay on narrow screens and a column on desktop. */
   const [panelOpen, setPanelOpen] = useState(false)
+  const [newConversationOpen, setNewConversationOpen] = useState(false)
+  const [templateOpen, setTemplateOpen] = useState(false)
+  const [forwardMessage, setForwardMessage] = useState<ConversationMessage | null>(null)
+  const chooseForward = useCallback((message: ConversationMessage) => setForwardMessage(message), [])
   /**
    * The draft belongs to ONE (agent, chat) pair. The agent id comes from the
    * resolved profile (the API decides who the agent is, never the browser),
@@ -587,6 +596,28 @@ export default function ConversationDetailPage() {
   const contactName = conversation?.contact?.name?.trim() || conversation?.contact?.whatsapp_number || 'Conversación'
   const contactId = conversation?.contact?.id || conversation?.contact_id
   const canOpenProfile = Boolean(contactId && canWith(profile, 'contact.read'))
+  const canStageFile = Boolean(agentId && id && conversation?.id === id && !archived && canReply && !busy &&
+    !accessLost && !error && !loading && conversation.assigned_agent_id === agentId)
+  function stageFiles(files: File[]) {
+    if (!canStageFile || !agentId || !files.length) return
+    if (files.length !== 1) {
+      setSendError('Adjunta un archivo a la vez.')
+      return
+    }
+    const selected = files[0]
+    if (!selected) return
+    if (selected.size > 4000000) {
+      setSendError('El máximo por archivo es 4 MB.')
+      return
+    }
+    if (!selected.size || !isAcceptedChatFile(selected)) {
+      setSendError('Formato no admitido. Elige una imagen, video, audio o PDF.')
+      return
+    }
+    setSelection({ chat: id, agent: agentId, file: selected })
+    setSendError(null)
+  }
+
   const hasChatActions = canAttach || showTransfer || showHelp || canFinalize
   const inboxHref = archiveView ? '/inbox?estado=cerradas' : unreadOnly ? '/inbox?unread=1' : '/inbox'
 
@@ -603,9 +634,41 @@ export default function ConversationDetailPage() {
         archiveView={archiveView}
         unreadOnly={unreadOnly}
         onClearUnread={() => setSearchParams({})}
+        onNew={canReply && canWith(profile, 'contact.read') ? () => setNewConversationOpen(true) : undefined}
       />
 
-      <div className={clsx("min-h-0 min-w-0 flex-1 flex-col overflow-hidden", id ? "flex bg-white sm:rounded-2xl" : "hidden xl:flex")}>
+      <div className={clsx("relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden", id ? "flex bg-white sm:rounded-2xl" : "hidden xl:flex")}
+            data-chat-drop-target
+            onDragEnter={(event) => {
+              if (!event.dataTransfer.types.includes('Files')) return
+              event.preventDefault()
+              dragDepth.current += 1
+              if (canStageFile) setDraggingChat(id)
+            }}
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes('Files')) return
+              event.preventDefault()
+              event.dataTransfer.dropEffect = canStageFile ? 'copy' : 'none'
+            }}
+            onDragLeave={() => {
+              dragDepth.current = Math.max(0, dragDepth.current - 1)
+              if (!dragDepth.current) setDraggingChat(null)
+            }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.types.includes('Files')) return
+              event.preventDefault()
+              dragDepth.current = 0
+              setDraggingChat(null)
+              stageFiles(Array.from(event.dataTransfer.files))
+            }}>
+            {canStageFile && draggingChat === id && (
+              <div role="status" className="pointer-events-none absolute inset-2 z-20 grid place-content-center rounded-3xl border-2 border-dashed border-brand-500 bg-white/90 text-center text-brand-800 backdrop-blur-sm">
+                <Paperclip aria-hidden="true" size={28} className="mx-auto mb-2" />
+                <p className="font-semibold">Suelta el archivo para adjuntarlo</p>
+                <p className="text-xs">Máximo 4 MB. No se enviará aún.</p>
+              </div>
+            )}
+
         {!id ? (
           <div className="hidden flex-1 place-content-center rounded-2xl bg-white p-6 text-center xl:grid">
             <MessageCircle size={25} className="mx-auto mb-3 text-[#286f76]" />
@@ -777,7 +840,7 @@ export default function ConversationDetailPage() {
               </div>
           </header>
 
-          <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+          <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
             {attachMode && (
               <div className="flex shrink-0 flex-wrap items-center gap-2 bg-[#f3f7f8] px-4 py-3">
                 <span className="text-xs font-medium text-brand-800">
@@ -823,7 +886,7 @@ export default function ConversationDetailPage() {
               </div>
             )}
             <MessageHistory key={detailKey} messages={messages} attachMode={attachMode}
-              targetMessage={targetMessage} selectedMessages={selectedMessages} onToggle={toggleMessage} />
+              targetMessage={targetMessage} selectedMessages={selectedMessages} onToggle={toggleMessage} onForward={canReply && canReadNotes ? chooseForward : undefined} />
           </section>
 
           {archived && (
@@ -865,15 +928,9 @@ export default function ConversationDetailPage() {
                   accept="image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr,application/pdf,.pdf"
                   disabled={busy}
                   onChange={(event) => {
-                    const selected = event.target.files?.[0]
+                    const files = Array.from(event.target.files ?? [])
                     event.target.value = ''
-                    if (!selected || !agentId) return
-                    if (selected.size > 4000000) {
-                      setSendError('El máximo por archivo es 4 MB.')
-                      return
-                    }
-                    setSelection({ chat: id, agent: agentId, file: selected })
-                    setSendError(null)
+                    stageFiles(files)
                   }}
                 />
                 <div className="chat-composer-shell flex min-w-0 flex-1 items-end gap-1 rounded-[24px] border border-slate-200 bg-white pl-2 pr-1">
@@ -892,6 +949,10 @@ export default function ConversationDetailPage() {
                   </button>
                 </div>
               </div>
+              {!isUnassigned && (elevated || conversation.assigned_agent_id === agentId) && (
+                <button type="button" className="mt-2 ml-14 text-xs font-semibold text-brand-700 underline"
+                  onClick={() => setTemplateOpen(true)} disabled={busy}>Enviar plantilla de WhatsApp</button>
+              )}
               {sendingPdf && draft.trim() && (
                 <p className="mt-2 px-2 text-xs text-slate-600">El PDF se envía por separado. Tu texto quedará en el campo.</p>
               )}
@@ -906,6 +967,14 @@ export default function ConversationDetailPage() {
         )}
       </div>
 
+      {newConversationOpen && <NewConversationDialog close={() => setNewConversationOpen(false)} canCreate={canWith(profile, 'contact.create')} />}
+      {templateOpen && id && conversation && !archived && !accessLost &&
+        <StartTemplateDialog key={id} id={id} close={() => setTemplateOpen(false)} sent={(message) => {
+          setTemplateOpen(false)
+          setDetail(prev => prev?.conversation.id === id ? { ...prev, messages: mergeConversationMessages(prev.messages, [message]) } : prev)
+        }} />}
+      {forwardMessage && forwardMessage.conversation_id === id && !accessLost && agentId &&
+        <ForwardDialog key={forwardMessage.id} message={forwardMessage} close={() => setForwardMessage(null)} agentId={agentId} elevated={elevated} />}
       {!id && (
         <aside className="hidden w-[280px] shrink-0 rounded-2xl bg-white p-5 xl:block">
           <h2 className="font-semibold text-slate-900">Detalles del contacto</h2>
@@ -935,21 +1004,39 @@ export default function ConversationDetailPage() {
   )
 }
 
+const ACCEPTED_CHAT_TYPES = new Set('image/jpeg,image/png,video/mp4,audio/mpeg,audio/mp4,audio/ogg,audio/aac,audio/amr,application/pdf'.split(','))
+function isAcceptedChatFile(file: File): boolean {
+  return ACCEPTED_CHAT_TYPES.has(file.type) ||
+    ((!file.type || file.type === 'application/octet-stream') && /\.pdf$/i.test(file.name))
+}
 const FOLLOW_DISTANCE_PX = 48
+const TIMESTAMP_WIDTH = 112
+
 
 const MessageHistory = memo(function MessageHistory({
-  messages, attachMode, selectedMessages, onToggle, targetMessage,
+  messages, attachMode, selectedMessages, onToggle, targetMessage, onForward,
 }: {
   messages: ConversationMessage[]
   attachMode: boolean
   selectedMessages: Set<string>
   onToggle: (id: string) => void
   targetMessage: string | null
+  onForward?: (message: ConversationMessage) => void
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const targetRef = useRef<HTMLLIElement>(null)
   const followingLatest = useRef(!targetMessage)
+  const swipe = useRef<{ pointer: number; x: number; y: number; horizontal: boolean } | null>(null)
+  const [timestampsVisible, setTimestampsVisible] = useState(false)
+  function setReveal(distance: number) {
+    viewportRef.current?.style.setProperty('--timestamp-reveal', `${distance}px`)
+  }
+  function finishSwipe() {
+    swipe.current = null
+    setReveal(timestampsVisible ? TIMESTAMP_WIDTH : 0)
+  }
+
   const targetLoaded = targetMessage !== null && messages.some(({ id }) => id === targetMessage)
   const lastMessageId = messages.at(-1)?.id
 
@@ -982,14 +1069,47 @@ const MessageHistory = memo(function MessageHistory({
   }, [targetMessage])
 
   return (
+    <>
+      {messages.length > 0 && (
+        <div className="flex shrink-0 justify-end px-4 sm:px-5">
+          <button type="button" aria-label="Mostrar horas exactas de los mensajes" aria-pressed={timestampsVisible}
+            title="Mostrar horas exactas" className="rounded-full px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 focus-visible:outline-brand-600"
+            onClick={() => {
+              setTimestampsVisible(!timestampsVisible)
+              setReveal(timestampsVisible ? 0 : TIMESTAMP_WIDTH)
+            }}>
+            <Clock size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     <div
       ref={viewportRef}
+      onPointerDown={(event) => {
+        if (event.pointerType === 'mouse' || timestampsVisible || !event.isPrimary) return
+        swipe.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false }
+      }}
+      onPointerMove={(event) => {
+        const start = swipe.current
+        if (!start || start.pointer !== event.pointerId) return
+        const dx = start.x - event.clientX
+        const dy = Math.abs(start.y - event.clientY)
+        if (!start.horizontal) {
+          if (dy > 10 && dy >= Math.abs(dx)) { swipe.current = null; return }
+          if (dx < 10 || dx <= dy * 1.5) return
+          start.horizontal = true
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        }
+        setReveal(Math.min(TIMESTAMP_WIDTH, Math.max(0, dx)))
+      }}
+      onPointerUp={finishSwipe}
+      onPointerCancel={finishSwipe}
+      onLostPointerCapture={finishSwipe}
       onScroll={({ currentTarget }) => {
         followingLatest.current = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop <= FOLLOW_DISTANCE_PX
       }}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      className="chat-timestamp-viewport min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
-      <ol ref={listRef} aria-label="Historial de mensajes" className="flex min-h-full flex-col px-4 pb-4 pt-2 sm:px-5">
+      <ol ref={listRef} aria-label="Historial de mensajes" className="chat-timestamp-list flex min-h-full flex-col px-4 pb-4 pt-2 sm:px-5">
         {messages.length === 0 ? (
           <li className="m-auto text-center text-sm text-slate-500">
             Aún no hay mensajes.
@@ -1005,11 +1125,13 @@ const MessageHistory = memo(function MessageHistory({
             attachMode={attachMode}
             selected={selectedMessages.has(message.id)}
             onToggle={() => onToggle(message.id)}
+            onForward={onForward ? () => onForward(message) : undefined}
             targetRef={message.id === targetMessage ? targetRef : undefined}
           />
         ))}
       </ol>
     </div>
+    </>
   )
 })
 
@@ -1030,6 +1152,7 @@ function Bubble({
   selected,
   onToggle,
   targetRef,
+  onForward,
 }: {
   message: ConversationMessage
   startsGroup: boolean
@@ -1038,6 +1161,7 @@ function Bubble({
   selected?: boolean
   onToggle?: () => void
   targetRef?: React.Ref<HTMLLIElement>
+  onForward?: () => void
 }) {
   const isInbound = message.direction === 'in'
   return (
@@ -1046,12 +1170,18 @@ function Bubble({
       tabIndex={targetRef ? -1 : undefined}
       data-search-target={targetRef ? message.id : undefined}
       className={clsx(
-        'flex flex-col gap-0.5',
+        'chat-timestamp-row relative flex flex-col gap-0.5',
         startsGroup ? 'mt-4 first:mt-auto' : 'mt-1',
         isInbound ? 'items-start' : 'items-end',
         targetRef && 'rounded-lg bg-amber-50 outline outline-2 outline-amber-400',
       )}
     >
+      <time aria-hidden="true" className="chat-exact-timestamp" dateTime={message.created_at}>
+        {Date.now() - new Date(message.created_at).getTime() >= 86_400_000 && (
+          <span>{format(new Date(message.created_at), 'dd/MM/yy')}</span>
+        )}
+        <span>{format(new Date(message.created_at), 'HH:mm')}</span>
+      </time>
       {attachMode && (
         <label className="inline-flex min-h-7 items-center gap-1 text-xs text-brand-700">
           <input type="checkbox" checked={Boolean(selected)} onChange={onToggle}
@@ -1081,6 +1211,10 @@ function Bubble({
         ) : text) : (!message.media_urls?.length && '(sin contenido)')}
         {message.media_urls?.map((_, i) => <ChatMedia key={message.id + ':' + i} messageId={message.id} index={i} />)}
       </div>
+      {onForward && !attachMode && ((message.body?.trim()) || message.media_urls?.length) && (
+        <button type="button" className="flex min-h-8 items-center gap-1 px-2 text-xs text-slate-500 hover:text-brand-700" onClick={onForward}
+          aria-label="Reenviar mensaje"><Forward size={14} aria-hidden="true" /> Reenviar</button>
+      )}
       <div className={clsx(
         'max-w-[82%] px-1 text-[11px] text-slate-500',
         !endsGroup && message.twilio_status !== 'failed' && 'sr-only',
@@ -1089,6 +1223,7 @@ function Bubble({
           {deliveryLabels[message.twilio_status]} · </span>}
         <time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString('es-MX')}>
           {formatDistanceToNow(new Date(message.created_at), { addSuffix: true, locale: es })}
+          <span className="sr-only"> · {new Date(message.created_at).toLocaleString('es-MX')}</span>
         </time>
       </div>
     </li>
@@ -1150,6 +1285,7 @@ function ConversationRail({
   archiveView,
   unreadOnly,
   onClearUnread,
+  onNew,
 }: {
   items: Conversation[]
   activeId: string
@@ -1161,6 +1297,7 @@ function ConversationRail({
   archiveView: boolean
   unreadOnly: boolean
   onClearUnread: () => void
+  onNew?: () => void
 }) {
   const query = search.trim()
   const visible = items.filter((item) =>
@@ -1171,7 +1308,10 @@ function ConversationRail({
       <header className="shrink-0 px-4 pb-3 pt-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 xl:text-sm xl:font-semibold xl:tracking-normal">Conversaciones</h2>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
+          <div className="flex items-center gap-1">
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{items.length}</span>
+            {onNew && <button type="button" onClick={onNew} aria-label="Nueva conversación" title="Nueva conversación" className="chat-icon-button"><Plus size={20} aria-hidden="true" /></button>}
+          </div>
         </div>
         {!query && (
           <nav aria-label="Estado de las conversaciones" className="relative mt-2 grid grid-cols-2 px-1 text-xs font-medium">
