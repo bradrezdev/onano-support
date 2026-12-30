@@ -60,6 +60,8 @@ const mockAdmin: any = {
 vi.mock('@/lib/supabase/admin', () => ({ createSupabaseAdminClient: () => mockAdmin }))
 
 const mockCreate = vi.fn()
+const mockContent = vi.fn()
+const mockApproval = vi.fn()
 const mockNotConfigured = vi.hoisted(() =>
   class TwilioNotConfiguredError extends Error {
     missing: string[]
@@ -81,7 +83,10 @@ const mockSettings = vi.hoisted(() =>
 
 vi.mock('@/lib/twilio', () => ({
   twilioSettings: mockSettings,
-  twilioClient: () => ({ messages: { create: mockCreate } }),
+  twilioClient: () => ({ messages: { create: mockCreate }, content: { v1: { contents: () => ({
+    fetch: mockContent,
+    approvalFetch: { get: () => ({ fetch: mockApproval }) },
+  }) } } }),
   statusCallbackUrl: () => undefined,
   whatsappAddress: (phone: string) => `whatsapp:${phone.replace(/^whatsapp:/, '')}`,
   twilioErrorCode: (error: unknown) => {
@@ -353,5 +358,48 @@ describe('el fallo de Twilio se nombra', () => {
     expect(registrado).toContain("actor doesn't have any assertions")
 
     log.mockRestore()
+  })
+})
+
+describe('plantilla de inicio fuera de ventana', () => {
+  const sid = 'HX' + '1'.repeat(32)
+  const body = 'Hola, somos ONANO. ¿Podemos ayudarte?'
+  const input = { conversation_id: 'conv-1', sent_by_id: 'agent-1', actor_role: 'soporte', body: '',
+    start_template: { confirmed_body: body, opt_in: true as const } }
+  beforeEach(() => {
+    vi.stubEnv('TWILIO_START_TEMPLATE_SID', sid)
+    tables['conversations'] = { data: [{ assigned_agent_id: 'agent-1', status: 'open', contact: { whatsapp_number: '+525551234567' } }] }
+    mockContent.mockResolvedValue({ types: { 'twilio/text': { body } }, variables: {} })
+    mockApproval.mockResolvedValue({ whatsapp: { status: 'approved' } })
+  })
+  it('solo usa ContentSid aprobado y registra el texto exacto', async () => {
+    try {
+      await sendOutboundReply(input)
+      expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ contentSid: sid, to: 'whatsapp:+525551234567' }))
+      expect(mockCreate.mock.calls[0][0]).not.toHaveProperty('body')
+      expect(rpcCalls[0].args).toMatchObject({ p_body: body })
+    } finally { vi.unstubAllEnvs() }
+  })
+  it('rechaza plantilla no aprobada antes de escribir', async () => {
+    try {
+      mockApproval.mockResolvedValue({ whatsapp: { status: 'pending' } })
+      await expect(sendOutboundReply(input)).rejects.toMatchObject({ code: 'template_unavailable' })
+      expect(rpcCalls).toHaveLength(0)
+      expect(mockCreate).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+  it('rechaza falta de consentimiento antes de consultar el proveedor', async () => {
+    try {
+      await expect(sendOutboundReply({ ...input, start_template: { ...input.start_template, opt_in: false as unknown as true } })).rejects.toMatchObject({ code: 'template_unavailable' })
+      expect(mockContent).not.toHaveBeenCalled()
+      expect(mockApproval).not.toHaveBeenCalled()
+      expect(mockCreate).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+  it('rechaza una vista previa antigua', async () => {
+    try {
+      await expect(sendOutboundReply({ ...input, start_template: { ...input.start_template, confirmed_body: 'Otro texto' } })).rejects.toMatchObject({ code: 'template_unavailable' })
+      expect(mockCreate).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
   })
 })

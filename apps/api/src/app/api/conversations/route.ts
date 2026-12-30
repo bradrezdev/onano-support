@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { requirePermission } from '@/lib/auth'
+import { requirePermission, requireAllPermissions } from '@/lib/auth'
+import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { parseJson, getQuery } from '@/lib/validate'
 import {
   listConversations,
   isPrivileged,
+  canAccessConversation,
   findOrCreateConversationForContact,
   ConversationError,
 } from '@/services/conversations'
@@ -65,18 +67,24 @@ export async function GET(request: Request) {
 }
 
 /**
- * Admin creates a conversation for a contact (testing / seed flow).
- * Production conversations are created automatically by the inbound webhook.
+ * Open or reuse the active WhatsApp thread for a registered person. It
+ * stays unassigned until claimed; the reply path enforces the service window.
  */
 export async function POST(request: Request) {
-  const auth = await requirePermission(['conversation.assign'], request)
+  const auth = await requireAllPermissions(['conversation.assign', 'contact.read'], request)
   if ('error' in auth) return auth.error
 
   const parsed = await parseJson(request, CreateBody)
   if ('error' in parsed) return parsed.error
 
   try {
+    const { data: contact, error } = await createSupabaseAdminClient().from('contacts')
+      .select('id').eq('id', parsed.data.contact_id).is('deleted_at', null).maybeSingle()
+    if (error) throw error
+    if (!contact) return NextResponse.json({ message: 'Cliente no disponible.' }, { status: 404 })
     const conversation = await findOrCreateConversationForContact(parsed.data.contact_id)
+    if (!canAccessConversation(auth.user, conversation))
+      return NextResponse.json({ code: 'assignment_changed', message: 'Esta conversación ya pertenece a otro agente.' }, { status: 409 })
     return NextResponse.json({ data: conversation }, { status: 201 })
   } catch (err) {
     if (err instanceof ConversationError) {

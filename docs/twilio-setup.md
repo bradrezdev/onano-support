@@ -276,3 +276,7 @@ curl -u "$TWILIO_ACCOUNT_SID:$TWILIO_AUTH_TOKEN" \
 El `Auth Token` sirve aquí para leer; la API Key no siempre tiene permiso de
 lectura, y eso no significa que esté rota para enviar.
 
+
+## Inicio de conversación saliente
+
+Configurar `TWILIO_START_TEMPLATE_SID` en el entorno **API** con el Content SID HX de una plantilla de texto fijo, sin variables ni contenido adicional, aprobada para WhatsApp en la cuenta Twilio. La aplicación comprueba el contenido y el estado de aprobación antes de mostrar y enviar la plantilla. No se habilita por defecto sin SID y no se crea ni solicita aprobación de plantillas automáticamente. El agente confirma que tiene autorización del destinatario para escribirle. Debe tomar el chat antes de enviarlo; la plantilla no abre por sí sola la ventana de 24 horas. No pegar texto libre en variables. Referencia: https://www.twilio.com/docs/api/errors/63016

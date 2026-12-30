@@ -16,7 +16,7 @@ self.addEventListener('push', (event) => {
   const test = data?.tag === 'onano-push-test'
   event.waitUntil(self.registration.showNotification('ONANO Soporte', {
     body: test ? 'Esta es una notificación de prueba.' : 'Tienes un mensaje nuevo.',
-    icon: '/onano-support-192.png',
+    icon: '/onano-support-v2-192.png',
     tag: test ? 'onano-push-test' : `onano-push-${url}`,
     data: { url },
   }))

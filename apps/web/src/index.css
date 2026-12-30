@@ -154,3 +154,28 @@ body {
 }
 .chat-composer-shell { box-shadow: 0 1px 7px rgb(15 23 42 / .05); }
 .chat-composer-shell:focus-within { border-color: #b9cde3; }
+
+/* Reveal exact timestamps by moving the conversation as one track, without
+   changing its layout/scroll position. Vertical gestures remain native. */
+.chat-timestamp-viewport {
+  --timestamp-reveal: 0px;
+  touch-action: pan-y pinch-zoom;
+  overflow-x: hidden;
+}
+.chat-timestamp-list {
+  transform: translateX(calc(-1 * var(--timestamp-reveal)));
+}
+.chat-exact-timestamp {
+  position: absolute;
+  right: -112px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 96px;
+  display: grid;
+  justify-items: center;
+  font-size: 11px;
+  line-height: 1.25;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}

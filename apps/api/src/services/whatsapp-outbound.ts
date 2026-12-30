@@ -139,6 +139,20 @@ function classifyTwilioFailure(error: unknown): TwilioFailure {
   }
 }
 
+/** Fixed, pre-approved WhatsApp text template. No user-controlled variables. */
+export async function configuredStartTemplate() {
+  const sid = process.env.TWILIO_START_TEMPLATE_SID?.trim() ?? ''
+  if (!/^HX[0-9a-f]{32}$/i.test(sid)) return null
+  const context = twilioClient().content.v1.contents(sid)
+  const [content, approval] = await Promise.all([context.fetch(), context.approvalFetch.get().fetch()])
+  const type = content.types?.['twilio/text'] as { body?: string } | undefined
+  const body = type?.body
+  if (String(approval.whatsapp?.status).toLowerCase() !== 'approved' ||
+      Object.keys(content.types ?? {}).length !== 1 || Object.keys(content.variables ?? {}).length ||
+      typeof body !== 'string' || !body.trim() || body.length > 1024 || /[{}]/.test(body)) return null
+  return { sid, body }
+}
+
 export interface OutboundReplyResult {
   message: MessageRow
   twilio_sid: string
@@ -221,6 +235,7 @@ export async function sendOutboundReply(input: {
   sent_by_id: string
   actor_role: string
   file?: File
+  start_template?: { confirmed_body: string; opt_in: true }
 }): Promise<OutboundReplyResult> {
   // 0 · La AUTORIZACIÓN va primero, y es una lectura. Si el actor no es el
   //     titular, el error tiene que ser `assignment_changed`: si se
@@ -234,17 +249,30 @@ export async function sendOutboundReply(input: {
     actor_role: input.actor_role,
   })
 
+  let template: Awaited<ReturnType<typeof configuredStartTemplate>> = null
+  if (input.start_template) {
+    if (input.start_template.opt_in !== true || input.file || input.body) {
+      throw new WhatsappOutboundError('template_unavailable', 'Confirma la autorización del destinatario y envía únicamente la plantilla.', 400)
+    }
+    try { template = await configuredStartTemplate() }
+    catch { throw new WhatsappOutboundError('template_unavailable', 'No se pudo verificar la plantilla aprobada en Twilio. No se envió nada.', 503) }
+  }
+  if (input.start_template && (!template || template.body !== input.start_template.confirmed_body ||
+      input.start_template.opt_in !== true || input.file || input.body)) {
+    throw new WhatsappOutboundError('template_unavailable', 'La plantilla no está disponible o cambió. Confirma nuevamente la autorización del destinatario.', 409)
+  }
+
   // 1 · La ventana de atención se comprueba antes de escribir nada.
-  const inbound = await lastInboundAt(input.conversation_id)
-  if (!inbound) {
+  const inbound = template ? null : await lastInboundAt(input.conversation_id)
+  if (!template && !inbound) {
     throw new WhatsappOutboundError(
       'window_closed',
       'Ese cliente no ha escrito en las últimas 24 horas: WhatsApp exige una plantilla aprobada.',
       409,
     )
   }
-  const elapsed = Date.now() - new Date(inbound).getTime()
-  if (!Number.isFinite(elapsed) || elapsed > SERVICE_WINDOW_MS) {
+  const elapsed = inbound ? Date.now() - new Date(inbound).getTime() : Infinity
+  if (!template && (!Number.isFinite(elapsed) || elapsed >= SERVICE_WINDOW_MS)) {
     throw new WhatsappOutboundError(
       'window_closed',
       'La ventana de atención de 24 horas está cerrada: WhatsApp exige una plantilla aprobada.',
@@ -276,12 +304,19 @@ export async function sendOutboundReply(input: {
   const attachment = input.file ? await storeChatFile(input.conversation_id, input.file) : null
   const message = await appendOutboundMessage({
     conversation_id: input.conversation_id,
-    body: input.body || 'Archivo multimedia',
+    body: template?.body || input.body || 'Archivo multimedia',
     sent_by_id: input.sent_by_id,
     ...(attachment && { media_paths: [attachment.path] }),
   }).catch(async error => {
     if (attachment) await createSupabaseAdminClient().storage.from('whatsapp-media').remove([attachment.path])
     throw error
+  })
+
+  // A template requires affirmative recipient consent. Record the actor,
+  // conversation, message, and template without the phone number or text.
+  if (template) console.info('[whatsapp-outbound] template_opt_in_confirmed', {
+    actor_id: input.sent_by_id, conversation_id: input.conversation_id,
+    message_id: message.id, template_sid: template.sid, confirmed_at: new Date().toISOString(),
   })
 
   // 3 · El envío a Twilio.
@@ -291,7 +326,7 @@ export async function sendOutboundReply(input: {
     created = await client.messages.create({
       from: settings.from,
       to: whatsappAddress(phone),
-      ...(input.body && { body: input.body }),
+      ...(template ? { contentSid: template.sid } : input.body ? { body: input.body } : {}),
       ...(attachment && { mediaUrl: [attachment.url] }),
       ...(statusCallbackUrl() ? { statusCallback: statusCallbackUrl() } : {}),
     })

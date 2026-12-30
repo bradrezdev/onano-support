@@ -88,7 +88,7 @@ test.describe('teclado móvil', () => {
     await composer.press('S')
     await expect(composer).toHaveValue('Primera línea\nS')
     expect(sent).toHaveLength(0)
-    await page.getByRole('button', { name: 'Enviar' }).click()
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click()
     await expect.poll(() => sent).toEqual(['Primera línea\nS'])
   })
 })
@@ -130,3 +130,42 @@ for (const width of [320, 390, 800, 1440]) {
     await expect(page.getByRole('heading', { name: 'Cliente de prueba', exact: true })).toBeVisible()
   })
 }
+
+test('muestra la fecha y hora exactas por teclado y restaura el historial', async ({ page }) => {
+  await openChat(page)
+  const toggle = page.getByRole('button', { name: 'Mostrar horas exactas de los mensajes' })
+  const viewport = page.locator('.chat-timestamp-viewport')
+  await toggle.focus()
+  await toggle.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(viewport).toHaveCSS('--timestamp-reveal', '112px')
+  const timestamp = viewport.locator('.chat-exact-timestamp')
+  await expect(timestamp).toHaveAttribute('datetime', '2026-12-10T12:00:00.000Z')
+  await expect(timestamp).toContainText('10/12/26')
+  await toggle.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(viewport).toHaveCSS('--timestamp-reveal', '0px')
+})
+test.describe('gesto de fechas en móvil', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  test('deslizar a la izquierda revela horas; desplazamiento vertical no las abre', async ({ page, context }) => {
+    await openChat(page)
+    const viewport = page.locator('.chat-timestamp-viewport')
+    await expect(viewport).toBeVisible()
+    const bounds = (await viewport.boundingBox())!
+    const client = await context.newCDPSession(page)
+    const x = bounds.x + bounds.width - 30, y = bounds.y + bounds.height / 2
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', tx: number, ty: number) =>
+      client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: tx, y: ty }] })
+    await touch('touchStart', x, y)
+    await touch('touchMove', x - 40, y)
+    await touch('touchMove', x - 145, y)
+    await expect(viewport).toHaveCSS('--timestamp-reveal', '112px')
+    await touch('touchEnd', x - 145, y)
+    await expect(viewport).toHaveCSS('--timestamp-reveal', '0px')
+    await touch('touchStart', x, y)
+    await touch('touchMove', x - 2, y - 80)
+    await expect(viewport).toHaveCSS('--timestamp-reveal', '0px')
+    await touch('touchEnd', x - 2, y - 80)
+  })
+})

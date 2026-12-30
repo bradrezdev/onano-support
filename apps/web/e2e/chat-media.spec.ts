@@ -55,7 +55,30 @@ test('envía PDF sin perder el borrador y descarga los adjuntos del chat', async
   await composer.fill('Conserva este borrador')
   const input = page.locator('input[type=file]')
   await expect(input).toHaveAttribute('accept', /application\/pdf/)
-  await input.setInputFiles({ name: 'guia.pdf', mimeType: 'application/pdf', buffer: pdf })
+  const dropZone = page.locator('[data-chat-drop-target]')
+  const dropped = await page.evaluateHandle((bytes) => {
+    const data = new DataTransfer()
+    data.items.add(new File([new Uint8Array(bytes)], 'guia.pdf', { type: 'application/pdf' }))
+    return data
+  }, Array.from(pdf))
+  await dropZone.dispatchEvent('dragenter', { dataTransfer: dropped })
+  await expect(page.getByText('Suelta el archivo para adjuntarlo')).toBeVisible()
+  await dropZone.dispatchEvent('drop', { dataTransfer: dropped })
+  await expect(page.getByText('guia.pdf', { exact: true })).toBeVisible()
+  expect(submitted).toBeUndefined()
+  await page.getByRole('button', { name: 'Quitar' }).click()
+  await expect(page.getByText('guia.pdf', { exact: true })).toHaveCount(0)
+  const invalid = await page.evaluateHandle(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['text'], 'invalid.txt', { type: 'text/plain' }))
+    return data
+  })
+  await dropZone.dispatchEvent('drop', { dataTransfer: invalid })
+  await expect(page.getByText('Formato no admitido. Elige una imagen, video, audio o PDF.')).toBeVisible()
+  expect(submitted).toBeUndefined()
+  await dropZone.dispatchEvent('drop', { dataTransfer: dropped })
+  await expect(page.getByText('guia.pdf', { exact: true })).toBeVisible()
+  expect(submitted).toBeUndefined()
   await page.getByRole('button', { name: 'Enviar PDF', exact: true }).click()
   await expect.poll(() => submitted).toMatchObject({
     type: expect.stringMatching(/^multipart\/form-data/),
@@ -63,4 +86,6 @@ test('envía PDF sin perder el borrador y descarga los adjuntos del chat', async
   })
   await expect(page.getByRole('button', { name: 'Enviar PDF', exact: true })).toHaveCount(0)
   await expect(composer).toHaveValue('Conserva este borrador')
+  await input.setInputFiles({ name: 'selector.pdf', mimeType: 'application/pdf', buffer: pdf })
+  await expect(page.getByText('selector.pdf', { exact: true })).toBeVisible()
 })
