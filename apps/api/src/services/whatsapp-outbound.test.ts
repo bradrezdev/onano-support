@@ -388,6 +388,14 @@ describe('plantilla de inicio fuera de ventana', () => {
       expect(mockCreate).not.toHaveBeenCalled()
     } finally { vi.unstubAllEnvs() }
   })
+  it('rechaza falta de consentimiento antes de consultar el proveedor', async () => {
+    try {
+      await expect(sendOutboundReply({ ...input, start_template: { ...input.start_template, opt_in: false as unknown as true } })).rejects.toMatchObject({ code: 'template_unavailable' })
+      expect(mockContent).not.toHaveBeenCalled()
+      expect(mockApproval).not.toHaveBeenCalled()
+      expect(mockCreate).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
   it('rechaza una vista previa antigua', async () => {
     try {
       await expect(sendOutboundReply({ ...input, start_template: { ...input.start_template, confirmed_body: 'Otro texto' } })).rejects.toMatchObject({ code: 'template_unavailable' })
