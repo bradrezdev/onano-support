@@ -251,6 +251,9 @@ export async function sendOutboundReply(input: {
 
   let template: Awaited<ReturnType<typeof configuredStartTemplate>> = null
   if (input.start_template) {
+    if (input.start_template.opt_in !== true || input.file || input.body) {
+      throw new WhatsappOutboundError('template_unavailable', 'Confirma la autorización del destinatario y envía únicamente la plantilla.', 400)
+    }
     try { template = await configuredStartTemplate() }
     catch { throw new WhatsappOutboundError('template_unavailable', 'No se pudo verificar la plantilla aprobada en Twilio. No se envió nada.', 503) }
   }
@@ -307,6 +310,13 @@ export async function sendOutboundReply(input: {
   }).catch(async error => {
     if (attachment) await createSupabaseAdminClient().storage.from('whatsapp-media').remove([attachment.path])
     throw error
+  })
+
+  // A template requires affirmative recipient consent. Record the actor,
+  // conversation, message, and template without the phone number or text.
+  if (template) console.info('[whatsapp-outbound] template_opt_in_confirmed', {
+    actor_id: input.sent_by_id, conversation_id: input.conversation_id,
+    message_id: message.id, template_sid: template.sid, confirmed_at: new Date().toISOString(),
   })
 
   // 3 · El envío a Twilio.

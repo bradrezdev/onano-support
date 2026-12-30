@@ -128,11 +128,13 @@ export function ForwardDialog({ message, close, agentId, elevated }: { message: 
   const inFlight = useRef(false)
   useEffect(() => {
     let current = true
-    api.get<{ data: Conversation[] }>('/api/conversations?limit=200').then(({ data }) => {
-      if (current) setItems(data.filter(c => c.id !== message.conversation_id && c.status !== 'closed' && c.assigned_agent_id && (elevated || c.assigned_agent_id === agentId)))
-    }).catch((e: Error) => { if (current) setError(e.message) }).finally(() => { if (current) setLoading(false) })
-    return () => { current = false }
-  }, [message.conversation_id, agentId, elevated])
+    const timer = setTimeout(() => {
+      api.get<{ data: Conversation[] }>('/api/conversations/forward-recipients?q=' + encodeURIComponent(q.trim())).then(({ data }) => {
+        if (current) setItems(data.filter(c => c.id !== message.conversation_id && c.status !== 'closed' && c.assigned_agent_id && (elevated || c.assigned_agent_id === agentId)))
+      }).catch((e: Error) => { if (current) { setItems([]); setError(e.message) } }).finally(() => { if (current) setLoading(false) })
+    }, 250)
+    return () => { current = false; clearTimeout(timer) }
+  }, [message.conversation_id, agentId, elevated, q])
   const recipient = items.find(c => c.id === destination)
   async function send() {
     if (!recipient || inFlight.current || done || uncertain) return
@@ -151,10 +153,10 @@ export function ForwardDialog({ message, close, agentId, elevated }: { message: 
         {message.media_urls?.map((_, i) => <option key={i} value={String(i)}>Adjunto {i + 1}</option>)}
       </select></label>
       {part === 'text' && <p className="my-2 line-clamp-4 rounded-xl bg-slate-50 p-3 text-sm">{message.body}</p>}
-      <label className="my-3 block text-sm">Buscar destinatario<input className="input mt-1 w-full" type="search" value={q} onChange={e => { setQ(e.target.value); setDestination('') }} disabled={busy} /></label>
+      <label className="my-3 block text-sm">Buscar destinatario<input className="input mt-1 w-full" type="search" value={q} onChange={e => { setQ(e.target.value); setDestination(''); setItems([]); setLoading(true); setError('') }} disabled={busy} /></label>
       {loading && <p role="status">Cargando conversaciones…</p>}
       <div className="max-h-48 space-y-1 overflow-y-auto">
-        {items.filter(c => [c.contact?.name, c.contact?.whatsapp_number].join(' ').toLowerCase().includes(q.toLowerCase())).map(c =>
+        {items.map(c =>
           <label key={c.id} className="flex gap-2 rounded-xl border p-3 text-sm"><input type="radio" name="forwardDestination" checked={destination === c.id} onChange={() => setDestination(c.id)} disabled={busy} />
             <span>{c.contact?.name || c.contact?.whatsapp_number}<span className="block text-xs text-slate-500">{c.contact?.whatsapp_number}</span></span>
           </label>)}

@@ -14,6 +14,7 @@ test('iniciar conversación y plantilla con consentimiento; reenviar a otro chat
     else if (path === '/api/contacts' && method === 'POST') data = contact
     else if (path === '/api/conversations') data = method === 'POST' ? conversation : [conversation, target]
     else if (path === '/api/conversations/chat-new/take') { conversation.assigned_agent_id = 'operator'; data = conversation }
+    else if (path === '/api/conversations/forward-recipients') data = [target]
     else if (path === '/api/conversations/start-template') data = { body: 'Hola, somos ONANO.' }
     else if (path === '/api/conversations/chat-new') data = { conversation, messages: [{ id: 'message-1', conversation_id: conversation.id, direction: 'in', body: 'Pedido de prueba', created_at: '2026-12-10T12:00:00Z' }] }
     else if (path === '/api/conversations/chat-new/messages' && method === 'POST') {
