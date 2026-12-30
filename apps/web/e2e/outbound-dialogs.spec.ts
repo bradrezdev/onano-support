@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test'
 
 test('iniciar conversación y plantilla con consentimiento; reenviar a otro chat explícitamente', async ({ page }) => {
   const contact = { id: 'customer-new', name: 'Persona nueva', whatsapp_number: '+525550000000' }
-  const conversation = { id: 'chat-new', contact_id: contact.id, status: 'open', assigned_agent_id: 'operator', unread_count: 0, assignment_version: 1, contact }
-  const target = { ...conversation, id: 'chat-other', contact: { id: 'other', name: 'Otro destinatario', whatsapp_number: '+525551111111' } }
+  const conversation = { id: 'chat-new', contact_id: contact.id, status: 'open', assigned_agent_id: null as string | null, unread_count: 0, assignment_version: 1, contact }
+  const target = { ...conversation, assigned_agent_id: 'operator', id: 'chat-other', contact: { id: 'other', name: 'Otro destinatario', whatsapp_number: '+525551111111' } }
   const outgoing: unknown[] = []
   const forwards: unknown[] = []
   await page.route(url => url.pathname.startsWith('/api/'), route => {
@@ -13,6 +13,7 @@ test('iniciar conversación y plantilla con consentimiento; reenviar a otro chat
     if (path === '/api/me') data = { id: 'operator', display_name: 'Operador', email: 'test@example.test', role: 'soporte', role_key: 'soporte', permissions: ['conversation.read', 'conversation.assign', 'contact.read', 'contact.create'] }
     else if (path === '/api/contacts' && method === 'POST') data = contact
     else if (path === '/api/conversations') data = method === 'POST' ? conversation : [conversation, target]
+    else if (path === '/api/conversations/chat-new/take') { conversation.assigned_agent_id = 'operator'; data = conversation }
     else if (path === '/api/conversations/start-template') data = { body: 'Hola, somos ONANO.' }
     else if (path === '/api/conversations/chat-new') data = { conversation, messages: [{ id: 'message-1', conversation_id: conversation.id, direction: 'in', body: 'Pedido de prueba', created_at: '2026-12-10T12:00:00Z' }] }
     else if (path === '/api/conversations/chat-new/messages' && method === 'POST') {
@@ -31,7 +32,8 @@ test('iniciar conversación y plantilla con consentimiento; reenviar a otro chat
   await page.getByLabel('WhatsApp (con código de país)').fill(contact.whatsapp_number)
   await page.getByRole('button', { name: 'Abrir conversación' }).click()
   await expect(page).toHaveURL(/\/inbox\/chat-new$/)
-  await page.getByRole('button', { name: 'Enviar plantilla de WhatsApp' }).click()
+  await page.getByRole('button', { name: 'Tomar', exact: true }).click()
+  await page.getByRole('button', { name: 'Usar plantilla de WhatsApp' }).click()
   const send = page.getByRole('button', { name: 'Enviar plantilla', exact: true })
   await expect(send).toBeDisabled()
   await page.getByRole('checkbox', { name: /Confirmo que el destinatario/ }).check()

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { Conversation, ConversationContact, ConversationMessage } from '@/lib/conversations'
 
 function Popup({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
@@ -84,6 +84,7 @@ export function StartTemplateDialog({ id, close, sent }: { id: string; close: ()
   const [body, setBody] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [consent, setConsent] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
@@ -96,19 +97,19 @@ export function StartTemplateDialog({ id, close, sent }: { id: string; close: ()
     return () => { current = false }
   }, [])
   async function send() {
-    if (inFlight.current || !body || !consent) return
+    if (inFlight.current || !body || !consent || uncertain) return
     inFlight.current = true; setBusy(true); setError('')
     try {
       const { data } = await api.post<{ data: ConversationMessage }>('/api/conversations/' + id + '/messages', { start_template: { confirmed_body: body, opt_in: true } })
       sent(data)
-    } catch (e) { setError((e as Error).message); setConsent(false) }
+    } catch (e) { setError((e as Error).message); setConsent(false); if (e instanceof ApiError && e.code === 'send_unrecorded') setUncertain(true) }
     finally { setBusy(false); inFlight.current = false }
   }
   return <Popup title="Enviar plantilla de WhatsApp" close={() => { if (!busy) close() }}>
     {loading ? <p role="status">Cargando plantilla…</p> : body ? <>
       <p className="rounded-xl bg-slate-50 p-3 text-sm whitespace-pre-wrap">{body}</p>
       <label className="my-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={busy} /> Confirmo que el destinatario autorizó recibir mensajes de ONANO por WhatsApp.</label>
-      <button type="button" className="btn-primary min-h-11 w-full" disabled={busy || !consent} onClick={() => void send()}>Enviar plantilla</button>
+      <button type="button" className="btn-primary min-h-11 w-full" disabled={busy || !consent || uncertain} onClick={() => void send()}>Enviar plantilla</button>
     </> : <p className="text-sm text-slate-600">No hay una plantilla de inicio configurada. Contacta a un administrador para habilitar una plantilla aprobada en Twilio.</p>}
     {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
   </Popup>
@@ -123,6 +124,7 @@ export function ForwardDialog({ message, close, agentId, elevated }: { message: 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
   const inFlight = useRef(false)
   useEffect(() => {
     let current = true
@@ -133,12 +135,12 @@ export function ForwardDialog({ message, close, agentId, elevated }: { message: 
   }, [message.conversation_id, agentId, elevated])
   const recipient = items.find(c => c.id === destination)
   async function send() {
-    if (!recipient || inFlight.current || done) return
+    if (!recipient || inFlight.current || done || uncertain) return
     inFlight.current = true; setError(''); setBusy(true)
     try {
       await api.post('/api/messages/' + message.id + '/forward', { destination_id: recipient.id, ...(part !== 'text' && { media_index: Number(part) }) })
       setDone(true)
-    } catch (e) { setError((e as Error).message) }
+    } catch (e) { setError((e as Error).message); if (e instanceof ApiError && e.code === 'send_unrecorded') setUncertain(true) }
     finally { setBusy(false); inFlight.current = false }
   }
   return <Popup title="Reenviar mensaje" close={() => { if (!busy) close() }}>
@@ -158,7 +160,7 @@ export function ForwardDialog({ message, close, agentId, elevated }: { message: 
           </label>)}
       </div>
       {recipient && <p className="my-3 text-sm">¿Confirmas el envío a {recipient.contact?.name || recipient.contact?.whatsapp_number}?</p>}
-      <button type="button" className="btn-primary min-h-11 w-full" disabled={!recipient || busy} onClick={() => void send()}>Confirmar y reenviar</button>
+      <button type="button" className="btn-primary min-h-11 w-full" disabled={!recipient || busy || uncertain} onClick={() => void send()}>Confirmar y reenviar</button>
     </>}
     {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
   </Popup>

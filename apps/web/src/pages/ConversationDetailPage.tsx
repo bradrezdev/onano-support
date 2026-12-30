@@ -951,7 +951,7 @@ export default function ConversationDetailPage() {
               </div>
               {!isUnassigned && (elevated || conversation.assigned_agent_id === agentId) && (
                 <button type="button" className="mt-2 ml-14 text-xs font-semibold text-brand-700 underline"
-                  onClick={() => setTemplateOpen(true)} disabled={busy}>Enviar plantilla de WhatsApp</button>
+                  onClick={() => setTemplateOpen(true)} disabled={busy}>Usar plantilla de WhatsApp</button>
               )}
               {sendingPdf && draft.trim() && (
                 <p className="mt-2 px-2 text-xs text-slate-600">El PDF se envía por separado. Tu texto quedará en el campo.</p>
